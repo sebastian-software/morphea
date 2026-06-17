@@ -1,5 +1,8 @@
 use crate::{
-    fixtures::{ExpectedMetrics, FixtureBundle, FixtureError, GroundTruth, render_svg_to_rgba},
+    fixtures::{
+        ExpectedMetrics, FixtureBundle, FixtureError, GroundTruth, MetricDirection, MetricGate,
+        render_svg_to_rgba,
+    },
     schema::{ArtifactRef, ExportProfile, Metadata, ProducerInfo, Warning, default_schema_version},
 };
 use serde::{Deserialize, Serialize};
@@ -18,11 +21,14 @@ pub struct EvaluationReport {
     pub profile: ExportProfile,
     pub producer: ProducerInfo,
     pub source_metadata: SourceMetadata,
+    pub passed: bool,
     pub render_metrics: RenderMetrics,
     pub topology_metrics: TopologyMetrics,
     pub primitive_metrics: PrimitiveMetrics,
     pub editability_metrics: EditabilityMetrics,
     pub ai_proposal_metrics: AiProposalMetrics,
+    #[serde(default)]
+    pub gate_results: Vec<MetricGateResult>,
     pub timing: TimingMetrics,
     #[serde(default)]
     pub warnings: Vec<Warning>,
@@ -52,6 +58,27 @@ pub struct RenderMetrics {
     pub edge_error: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_max_error: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MetricGateResult {
+    pub metric: String,
+    pub direction: MetricDirection,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actual: Option<f64>,
+    pub blocking: bool,
+    pub status: MetricGateStatus,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MetricGateStatus {
+    Passed,
+    Failed,
+    Skipped,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -129,11 +156,13 @@ impl EvaluationReport {
                 input_height: first_input.map_or(0, |input| input.height),
                 ground_truth_shapes: bundle.ground_truth.shapes.len(),
             },
+            passed: true,
             render_metrics: RenderMetrics::default(),
             topology_metrics: TopologyMetrics::from_ground_truth(&bundle.ground_truth),
             primitive_metrics: PrimitiveMetrics::from_expected_metrics(&bundle.expected_metrics),
             editability_metrics: EditabilityMetrics::default(),
             ai_proposal_metrics: AiProposalMetrics::default(),
+            gate_results: vec![],
             timing: TimingMetrics {
                 elapsed_ms: elapsed.as_millis(),
                 render_calls: 0,
@@ -164,6 +193,11 @@ impl EvaluationReport {
         report.render_metrics = comparison.metrics;
         report.timing.render_calls = 1;
         report.artifacts = comparison.artifacts;
+        report.gate_results = evaluate_metric_gates(&bundle.expected_metrics.gates, &report);
+        report.passed = !report
+            .gate_results
+            .iter()
+            .any(|gate| gate.blocking && matches!(gate.status, MetricGateStatus::Failed));
         report.timing.elapsed_ms = started.elapsed().as_millis();
         Ok(report)
     }
@@ -286,6 +320,66 @@ fn diff_heatmap(source: &[u8], rendered: &[u8]) -> Vec<u8> {
     image
 }
 
+fn evaluate_metric_gates(gates: &[MetricGate], report: &EvaluationReport) -> Vec<MetricGateResult> {
+    gates
+        .iter()
+        .map(|gate| evaluate_metric_gate(gate, report))
+        .collect()
+}
+
+fn evaluate_metric_gate(gate: &MetricGate, report: &EvaluationReport) -> MetricGateResult {
+    let actual = metric_value(&gate.metric, report);
+    let status = match (actual, gate.value) {
+        (Some(actual), Some(expected)) => {
+            if metric_passes(actual, expected, &gate.direction) {
+                MetricGateStatus::Passed
+            } else {
+                MetricGateStatus::Failed
+            }
+        }
+        _ => MetricGateStatus::Skipped,
+    };
+
+    let message = match status {
+        MetricGateStatus::Passed => "metric satisfied expected gate".to_owned(),
+        MetricGateStatus::Failed => "metric violated expected gate".to_owned(),
+        MetricGateStatus::Skipped => {
+            "metric gate skipped because actual or expected value is unavailable".to_owned()
+        }
+    };
+
+    MetricGateResult {
+        metric: gate.metric.clone(),
+        direction: gate.direction.clone(),
+        expected: gate.value,
+        actual,
+        blocking: gate.blocking,
+        status,
+        message,
+    }
+}
+
+fn metric_value(metric: &str, report: &EvaluationReport) -> Option<f64> {
+    match metric {
+        "pixel_error" => report.render_metrics.pixel_error,
+        "edge_error" => report.render_metrics.edge_error,
+        "local_max_error" => report.render_metrics.local_max_error,
+        "primitive_recovery" => report.primitive_metrics.primitive_recovery,
+        "path_count" => report.editability_metrics.path_count.map(f64::from),
+        "node_count" => report.editability_metrics.node_count.map(f64::from),
+        "render_calls" => Some(f64::from(report.timing.render_calls)),
+        _ => None,
+    }
+}
+
+fn metric_passes(actual: f64, expected: f64, direction: &MetricDirection) -> bool {
+    match direction {
+        MetricDirection::Max => actual <= expected,
+        MetricDirection::Min => actual >= expected,
+        MetricDirection::Equal => (actual - expected).abs() <= f64::EPSILON,
+    }
+}
+
 impl TopologyMetrics {
     pub fn from_ground_truth(ground_truth: &GroundTruth) -> Self {
         Self {
@@ -380,5 +474,99 @@ mod tests {
         let rendered = vec![255, 255, 255, 255];
         let heatmap = diff_heatmap(&source, &rendered);
         assert_eq!(heatmap, vec![191, 0, 64, 255]);
+    }
+
+    #[test]
+    fn metric_gate_passes_max_threshold() {
+        let mut report = EvaluationReport::empty_for_fixture(&test_bundle(), Duration::ZERO);
+        report.render_metrics.pixel_error = Some(0.0);
+        let gate = MetricGate {
+            metric: "pixel_error".to_owned(),
+            direction: MetricDirection::Max,
+            value: Some(0.0),
+            family: "visual".to_owned(),
+            blocking: true,
+        };
+
+        let result = evaluate_metric_gate(&gate, &report);
+        assert_eq!(result.status, MetricGateStatus::Passed);
+    }
+
+    #[test]
+    fn metric_gate_fails_blocking_threshold() {
+        let mut report = EvaluationReport::empty_for_fixture(&test_bundle(), Duration::ZERO);
+        report.render_metrics.pixel_error = Some(0.5);
+        let gate = MetricGate {
+            metric: "pixel_error".to_owned(),
+            direction: MetricDirection::Max,
+            value: Some(0.1),
+            family: "visual".to_owned(),
+            blocking: true,
+        };
+
+        let result = evaluate_metric_gate(&gate, &report);
+        assert_eq!(result.status, MetricGateStatus::Failed);
+    }
+
+    #[test]
+    fn metric_gate_skips_missing_threshold() {
+        let mut report = EvaluationReport::empty_for_fixture(&test_bundle(), Duration::ZERO);
+        report.render_metrics.pixel_error = Some(0.0);
+        let gate = MetricGate {
+            metric: "pixel_error".to_owned(),
+            direction: MetricDirection::Max,
+            value: None,
+            family: "visual".to_owned(),
+            blocking: true,
+        };
+
+        let result = evaluate_metric_gate(&gate, &report);
+        assert_eq!(result.status, MetricGateStatus::Skipped);
+    }
+
+    fn test_bundle() -> FixtureBundle {
+        FixtureBundle {
+            base_path: std::path::PathBuf::new(),
+            manifest: FixtureManifest {
+                schema_version: default_schema_version(),
+                fixture_id: "circle-basic".to_owned(),
+                title: "Circle Basic".to_owned(),
+                family: "primitive".to_owned(),
+                source_svg: "source.svg".to_owned(),
+                inputs: vec![RasterInput {
+                    path: "input-512.png".to_owned(),
+                    width: 512,
+                    height: 512,
+                    background: None,
+                }],
+                ground_truth: "ground_truth.json".to_owned(),
+                expected_metrics: "expected_metrics.json".to_owned(),
+                artifacts: vec![],
+                metadata: Metadata::new(),
+            },
+            ground_truth: GroundTruth {
+                schema_version: default_schema_version(),
+                fixture_id: "circle-basic".to_owned(),
+                viewport: Viewport {
+                    width: 512,
+                    height: 512,
+                },
+                palette: vec!["#1f6feb".to_owned()],
+                shapes: vec![],
+                groups: vec![],
+                topology: TopologyTruth {
+                    connected_components: 1,
+                    holes: 0,
+                },
+                metadata: Metadata::new(),
+            },
+            expected_metrics: ExpectedMetrics {
+                schema_version: default_schema_version(),
+                fixture_id: "circle-basic".to_owned(),
+                gates: vec![],
+                expected_primitives: vec!["circle".to_owned()],
+                metadata: Metadata::new(),
+            },
+        }
     }
 }

@@ -119,10 +119,16 @@ fn eval_fixture(args: EvalArgs) -> anyhow::Result<()> {
             fs::create_dir_all(parent)
                 .with_context(|| format!("failed to create {}", parent.display()))?;
         }
-        fs::write(&output, encoded).with_context(|| format!("failed to write {}", output.display()))
+        fs::write(&output, encoded)
+            .with_context(|| format!("failed to write {}", output.display()))?;
     } else {
         println!("{encoded}");
+    }
+
+    if report.passed {
         Ok(())
+    } else {
+        anyhow::bail!("evaluation failed blocking metric gates")
     }
 }
 
