@@ -53,6 +53,7 @@ Morphea is intentionally different from a conventional tracing tool.
 - Treat AI as a hypothesis layer, not as the final SVG authority.
 - Keep deterministic geometry and rendering checks in the loop.
 - Prefer primitives when fidelity is comparable: circles, ellipses, rectangles, rounded rectangles, polygons, strokes, and symbols.
+- Learn from existing tools and research without copying their assumptions blindly.
 - Preserve ambiguity until the renderer, topology checks, and editability cost can decide between candidates.
 - Optimize for fewer cleanup steps in real vector editors.
 - Make intermediate data inspectable: segments, groups, shape candidates, inferred layers, render errors, and editability metrics.

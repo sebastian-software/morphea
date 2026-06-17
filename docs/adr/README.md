@@ -35,3 +35,4 @@ ADRs are used to capture durable decisions about goals, architecture, modeling c
 | [0014](0014-use-evidence-preserving-preprocessing.md) | Accepted | Use evidence-preserving preprocessing |
 | [0015](0015-detect-transformed-primitive-families.md) | Accepted | Detect transformed primitive families |
 | [0016](0016-preserve-latent-gaps-between-elements.md) | Accepted | Preserve latent gaps between elements |
+| [0017](0017-use-reference-informed-not-reference-driven-design.md) | Accepted | Use reference-informed, not reference-driven design |

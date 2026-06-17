@@ -4,7 +4,7 @@ Date: 2026-06-17
 
 This directory contains competitor and baseline dossiers for the pixel-to-vector engine. For a deeper technical analysis of AI models and procedures that can support segmentation, grounding, grouping, and layer inference, see [AI models and methods](../ai-models-and-methods.md). For contour tracing, Potrace, VTracer, and preprocessing procedures, see [Tracing algorithms and preprocessing](../tracing-algorithms-and-preprocessing.md). For a broader independent method map, see [Research branches](../research-branches.md). For public founder, academic, and research lineage behind competitors, see [People and research lineage](../people-and-research-lineage.md).
 
-The main sorting principle is implementation idea, not company size. The goal is to understand which techniques are worth copying, benchmarking, or deliberately avoiding.
+The main sorting principle is implementation idea, not company size. The goal is to understand which techniques are worth learning from, benchmarking, adapting, or deliberately avoiding. Competitor behavior is evidence, not a design authority.
 
 ## Research Template
 
@@ -116,9 +116,9 @@ These are relevant to renderer-in-the-loop optimization and candidate refinement
 | [DiffVG](diffvg.md) | Technical reference | Differentiable vector graphics rasterization family of methods. |
 | [VectorFusion](vectorfusion.md) | Research reference | Uses differentiable rendering and diffusion priors for SVG generation. |
 
-## Best Ideas to Steal
+## Reference Ideas to Evaluate
 
-Initial candidates:
+Initial candidates to test, adapt, or reject:
 
 1. From Vectorizer.AI: vector graph, whole-shape fitting, symmetry modeling, sub-pixel antialias handling, adaptive simplification.
 2. From VTracer: color clustering, stacked hierarchy, compact color vector output, Rust/WASM architecture, CLI-first library design.
