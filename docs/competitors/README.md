@@ -2,7 +2,7 @@
 
 Date: 2026-06-17
 
-This directory contains competitor and baseline dossiers for the pixel-to-vector engine. For a deeper technical analysis of AI models and procedures that can support segmentation, grounding, grouping, and layer inference, see [AI models and methods](../ai-models-and-methods.md).
+This directory contains competitor and baseline dossiers for the pixel-to-vector engine. For a deeper technical analysis of AI models and procedures that can support segmentation, grounding, grouping, and layer inference, see [AI models and methods](../ai-models-and-methods.md). For a broader independent method map, see [Research branches](../research-branches.md). For public founder, academic, and research lineage behind competitors, see [People and research lineage](../people-and-research-lineage.md).
 
 The main sorting principle is implementation idea, not company size. The goal is to understand which techniques are worth copying, benchmarking, or deliberately avoiding.
 

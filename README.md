@@ -87,6 +87,8 @@ The default target is `faithful-editable`.
 - [ADRs](docs/adr/README.md): durable architecture decisions.
 - [Competitor landscape](docs/competitors.md): broad competitor and baseline overview.
 - [AI models and methods](docs/ai-models-and-methods.md): research on segmentation, grounding, grouping, amodal reconstruction, SVG-specific VLMs, and Morphea-specific training procedures.
+- [Research branches](docs/research-branches.md): broader method map for segmentation, shape understanding, primitive detection, amodal layering, differentiable optimization, and synthetic training data.
+- [People and research lineage](docs/people-and-research-lineage.md): public founder, academic, paper, and company lineage behind relevant competitors.
 - [Competitor research index](docs/competitors/README.md): grouping by implementation idea and research queue.
 
 ## Primary Research Baselines
