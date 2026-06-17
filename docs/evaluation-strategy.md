@@ -10,7 +10,7 @@ Morphea should answer these questions for every run:
 
 1. Did the rendered SVG match the source raster?
 2. Did it preserve topology: holes, separations, containment, alpha edges, and occlusions?
-3. Did it recover editable structure: primitives, strokes, groups, layers, repeated symbols, and gradients?
+3. Did it recover editable structure: primitives, strokes, groups, layers, and repeated symbols?
 4. Did it avoid excessive nodes and tiny artifact paths?
 5. Did it choose the right local strategy for each region?
 6. Did AI proposals help, harm, or do nothing?
@@ -150,9 +150,9 @@ Required metrics:
 - render error after symbolization
 - group purity
 
-### Gradients, Shadows, and Alpha
+### Deferred Material Regions
 
-Purpose: prevent palette explosion and texture-like tracing.
+Purpose: detect gradients, shadows, and alpha-heavy regions so the shape-first MVP does not explode them into many tiny paths. Full reconstruction is a later phase.
 
 Cases:
 
@@ -164,10 +164,9 @@ Cases:
 
 Required metrics:
 
-- gradient classification accuracy
+- deferred-material classification accuracy
 - alpha error
-- color stop error
-- raster fallback area
+- raster fallback or unsupported-region area
 - path explosion penalty
 
 ### Text-Like Regions
@@ -338,7 +337,7 @@ The first implementation should make `smoke` and `core` cheap enough to run loca
 
 ## Open Questions
 
-- Which renderer should be the canonical evaluator for SVG output?
+- `resvg` is the canonical evaluator for SVG output; which browser compatibility checks should be added later?
 - Should browser rendering differences be part of compatibility testing?
 - Which perceptual metric is worth adding beyond pixel, edge, and OKLab error?
 - How strict should synthetic ground truth be when multiple SVG constructions are visually equivalent?

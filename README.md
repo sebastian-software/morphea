@@ -2,7 +2,7 @@
 
 Morphea is a research and engineering project for rebuilding editable SVG structure from raster images.
 
-The goal is not just to convert pixels into paths. The goal is to infer the vector artwork that most likely produced the pixels: shapes, layers, primitives, strokes, repeated elements, shadows, gradients, and local raster fallbacks where vector reconstruction is the wrong tradeoff.
+The goal is not just to convert pixels into paths. The goal is to infer the vector artwork that most likely produced the pixels: shapes, layers, primitives, strokes, and repeated elements first, with gradients, shadows, and local raster fallbacks handled in later phases where vector reconstruction is the wrong tradeoff.
 
 The initial focus is vector-like raster sources: icons, logos, badges, simple illustrations, UI graphics, marks, and flat graphics with a manageable number of colors. Drawings and photos matter, but they are secondary to high-quality reconstruction of sources that were likely vector artwork before they were flattened into pixels.
 
@@ -52,7 +52,7 @@ Morphea is intentionally different from a conventional tracing tool.
 - Segment locally, do not classify the whole image globally.
 - Treat AI as a hypothesis layer, not as the final SVG authority.
 - Keep deterministic geometry and rendering checks in the loop.
-- Prefer primitives when fidelity is comparable: circles, ellipses, rectangles, rounded rectangles, polygons, strokes, symbols, gradients, and patterns.
+- Prefer primitives when fidelity is comparable: circles, ellipses, rectangles, rounded rectangles, polygons, strokes, and symbols.
 - Preserve ambiguity until the renderer, topology checks, and editability cost can decide between candidates.
 - Optimize for fewer cleanup steps in real vector editors.
 - Make intermediate data inspectable: segments, groups, shape candidates, inferred layers, render errors, and editability metrics.
@@ -109,7 +109,7 @@ High-priority baselines and references:
 
 ## MVP Direction
 
-The first useful MVP should focus on flat icons and logos, not broad photo conversion.
+The first useful MVP should focus on flat icons, logos, and shape reconstruction, not broad photo conversion or gradient/shadow reconstruction.
 
 MVP scope:
 
@@ -119,7 +119,7 @@ MVP scope:
 - Path extraction for flat-fill segments.
 - Primitive fitting for circles, ellipses, rectangles, rounded rectangles, and polygons.
 - Basic layer ordering.
-- Render/compare loop.
+- Render/compare loop using `resvg` as the canonical evaluator.
 - SVG export with `faithful` and `editable` profiles.
 - Metrics for pixel difference, edge difference, node count, primitive ratio, and file size.
 
@@ -128,7 +128,7 @@ Next stages:
 - AI-assisted grouping.
 - Occlusion reconstruction.
 - Stroke reconstruction.
-- Gradients and shadows.
+- Gradients and shadows as later material-reconstruction phases.
 - Text handling.
 - Hybrid raster/vector export.
 - Interactive correction of segments, groups, layers, and primitives.

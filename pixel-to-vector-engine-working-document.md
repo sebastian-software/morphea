@@ -35,7 +35,7 @@ Raster Image
   -> simplification and SVG export
 ```
 
-The renderer remains the source of truth: candidate SVG scenes are rasterized and compared against the original. AI provides hypotheses, groupings, and semantic priors, but it does not produce final SVG code without verification.
+The renderer remains the source of truth: candidate SVG scenes are rasterized and compared against the original. The canonical internal evaluator should use `resvg`; browser rendering can be added later as a compatibility check. AI provides hypotheses, groupings, and semantic priors, but it does not produce final SVG code without verification.
 
 ## Technical Architecture Direction
 
@@ -62,14 +62,14 @@ Instead of asking, "What is this image?", the engine asks:
 - What is this segment?
 - Which other segments does it belong with?
 - Is it a visible partial shape or the remainder of a larger occluded shape?
-- Should it be represented as a fill, stroke, primitive, gradient, pattern, text, or raster island?
+- Should it be represented as a fill, stroke, primitive, pattern, text-like group, deferred material region, or raster island?
 
 Possible segment classes:
 
 - `flat-fill-shape`: hard edge, uniform color, ideal for primitives or free paths.
 - `antialiased-flat-shape`: semantically hard shape with soft boundary pixels.
 - `stroke-like`: line drawing, outline, icon stroke, or hand-drawn mark.
-- `gradient-or-shadow`: better represented as a gradient, filter, blur, or opacity model than as many tiny regions.
+- `gradient-or-shadow`: deferred material region; detect early to avoid path explosion, but reconstruct in a later phase.
 - `texture-detail`: locally unsuitable for clean SVG reconstruction; candidate for a raster island or aggressive simplification.
 - `text-like`: OCR, font matching, or path-text approximation.
 - `repeated-pattern`: instances, symbols, patterns, or reusable groups.
@@ -92,7 +92,7 @@ Useful AI tasks:
 
 3. Strategy Selection
    - Suggest a suitable vectorization strategy for each segment group.
-   - Examples: primitive fitting, free path, stroke reconstruction, gradient, pattern, raster fallback.
+   - Examples: primitive fitting, free path, stroke reconstruction, pattern, deferred material, raster fallback.
 
 4. Prior Injection
    - Provide hypotheses such as: "probably a circle behind a leaf", "these forms are rotated repeats", "this region is a shadow", "this region is text".
@@ -229,7 +229,7 @@ For each segment or group, the engine generates multiple vector hypotheses:
 - polygon
 - stroke with width, caps, and joins
 - compound path with holes
-- gradient or shadow shape
+- deferred gradient or shadow region
 - pattern, symbol, or instance
 - raster fallback for locally unsuitable regions
 
@@ -334,7 +334,7 @@ The core rule remains: decide locally which representation makes sense.
 
 ## MVP Proposal
 
-A useful MVP should not start with photo support. It should start with a strong pipeline for flat icons and logos using segment-level classification.
+A useful MVP should not start with photo support or gradient/shadow reconstruction. It should start with a strong shape-first pipeline for flat icons and logos using segment-level classification.
 
 MVP scope:
 
@@ -344,7 +344,7 @@ MVP scope:
 - Path extraction for flat-fill segments.
 - Primitive fitting for circles, ellipses, rectangles, and polygons.
 - Simple layer ordering.
-- Render/compare loop.
+- Render/compare loop using `resvg` as the canonical evaluator.
 - SVG export with `faithful` and `editable` profiles.
 - Metrics: pixel difference, edge difference, node count, primitive ratio.
 
@@ -353,7 +353,7 @@ Next steps after MVP:
 - AI-assisted grouping.
 - Occlusion reconstruction.
 - Stroke reconstruction.
-- Gradients and shadows.
+- Gradients and shadows as later material-reconstruction phases.
 - Text handling.
 - Hybrid raster/vector export.
 

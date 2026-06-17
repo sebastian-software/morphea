@@ -22,7 +22,7 @@ Every generated case should answer:
 - What shapes were intended?
 - Which visible pixels belong to which original shape?
 - Which full shapes are hidden behind occluders?
-- Which paths should be primitives, strokes, groups, symbols, gradients, or raster fallback?
+- Which paths should be primitives, strokes, groups, symbols, deferred material regions, or raster fallback?
 - Which degradation settings produced the input raster?
 
 ## Fixture Bundle
@@ -177,9 +177,9 @@ Generate:
 
 Ground truth should include symbol ids and transform matrices.
 
-### 5. Gradients, Shadows, and Alpha Scenes
+### 5. Deferred Material Scenes
 
-Purpose: prevent color-region explosion.
+Purpose: detect gradients, shadows, and alpha-heavy regions while keeping full material reconstruction out of the shape-first MVP.
 
 Generate:
 
@@ -190,7 +190,7 @@ Generate:
 - highlights and glow-like regions
 - blur filters
 
-Ground truth should include expected gradient/shadow strategy and acceptable fallback rules.
+Ground truth should label these as deferred material regions and define acceptable fallback rules.
 
 ### 6. Text-Like Scenes
 
@@ -277,7 +277,7 @@ Examples:
 badge_occlusion_v1(seed)
 radial_petals_v1(seed)
 monoline_icon_v1(seed)
-gradient_button_v1(seed)
+deferred_material_button_v1(seed)
 compound_holes_v1(seed)
 texture_island_v1(seed)
 ```
@@ -292,7 +292,7 @@ Suggested first batch:
 - 20 layer/occlusion scenes
 - 15 stroke scenes
 - 15 repetition/symmetry scenes
-- 10 gradient/shadow scenes
+- 10 deferred material scenes
 - 10 text-like scenes
 - 10 raster-unsuitable islands
 
@@ -307,7 +307,7 @@ Synthetic fixtures let Morphea measure exact shape recovery:
 - stroke reconstructed as stroke, not outline
 - repeated instance represented as symbol/transform
 - hidden full shape reconstructed under occluder
-- gradient represented as gradient, not 200 flat paths
+- gradient or shadow detected as deferred material, not 200 flat paths
 
 Without synthetic ground truth, these errors are hard to score objectively.
 

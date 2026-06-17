@@ -130,9 +130,9 @@ Use when a shape contains holes or nested forms:
 
 Score topology explicitly: holes and containment must match.
 
-### Gradient, Shadow, and Filter Candidate
+### Deferred Material Candidate
 
-Use when many adjacent colors are better explained by a continuous model:
+Use when many adjacent colors are likely a gradient, shadow, blur, opacity overlay, or other material effect that should not be reconstructed in the shape-first MVP:
 
 - linear gradient
 - radial gradient
@@ -140,7 +140,7 @@ Use when many adjacent colors are better explained by a continuous model:
 - opacity overlay
 - blur/filter region
 
-Do not let color quantization produce hundreds of flat paths if a simple gradient or shadow explains the region.
+Do not let color quantization produce hundreds of flat paths for these regions. In the MVP, classify and defer them; reconstruct the actual material model in a later phase.
 
 ### Symbol and Repetition Candidate
 
@@ -287,7 +287,7 @@ Sources:
 
 Use:
 
-- classify segment strategy: primitive, path, stroke, gradient, shadow, text-like, raster fallback
+- classify segment strategy: primitive, path, stroke, deferred material, text-like, raster fallback
 - suggest occlusion or layer hypotheses
 - label repeated motifs
 
@@ -299,7 +299,7 @@ After render comparison, AI can inspect high-error regions and propose:
 - wrong merge/split
 - wrong primitive choice
 - wrong layer order
-- shadow/gradient misclassification
+- deferred-material misclassification
 - raster fallback required
 
 ## Proposal Format
@@ -380,7 +380,7 @@ Train a ranker that chooses between candidate sets:
 - path vs primitive
 - stroke vs filled outline
 - visible remainder vs full hidden shape
-- gradient vs many flat fills
+- deferred material vs many flat fills
 - group/symbol vs independent paths
 
 The ranker should optimize the same report metrics used by the evaluator.
