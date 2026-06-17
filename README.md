@@ -90,6 +90,7 @@ The default target is `faithful-editable`.
 - [AI models and methods](docs/ai-models-and-methods.md): research on segmentation, grounding, grouping, amodal reconstruction, SVG-specific VLMs, and Morphea-specific training procedures.
 - [Research branches](docs/research-branches.md): broader method map for segmentation, shape understanding, primitive detection, amodal layering, differentiable optimization, and synthetic training data.
 - [Evaluation strategy](docs/evaluation-strategy.md): metrics, corpora, reports, ablations, and CI tiers for measuring vectorization quality.
+- [Implementation milestones](docs/implementation-milestones.md): engineering roadmap from fixtures and evaluation through vectorization, AI proposals, and robustness.
 - [Synthetic test graphics](docs/synthetic-test-graphics.md): plan for generating SVG/raster fixtures with full ground truth.
 - [Synthetic fixture corpus RFC](docs/rfc-synthetic-fixture-corpus.md): scope, commit policy, and first Golden fixture batch for regression testing.
 - [Shape recognition and AI pipeline](docs/shape-recognition-and-ai-pipeline.md): candidate generation, primitive fitting, AI proposal providers, and scoring architecture.
