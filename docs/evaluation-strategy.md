@@ -140,6 +140,7 @@ Required metrics:
 - stroke width error
 - cap/join classification
 - filled-outline false-positive rate
+- editable-stroke preservation rate
 - render error
 
 ### Repetition and Symmetry
@@ -161,6 +162,7 @@ Required metrics:
 - symbol reuse ratio
 - render error after symbolization
 - group purity
+- useful group hierarchy score
 
 ### Deferred Material Regions
 
@@ -180,6 +182,26 @@ Required metrics:
 - alpha error
 - raster fallback or unsupported-region area
 - path explosion penalty
+
+### Palette, Background, and Ignore-Color Constraints
+
+Purpose: test whether palette constraints improve segmentation without hiding real details.
+
+Cases:
+
+- clean logos with known small palettes
+- compressed logos with false antialias/compression colors
+- solid background that should be ignored
+- same-color background that should remain a real shape
+- custom palette constraints with one intentionally wrong hint
+
+Required metrics:
+
+- palette color count error
+- false-color suppression
+- palette constraint adherence
+- background/ignore-color classification accuracy
+- render error against unconstrained and constrained candidates
 
 ### Text-Like Regions
 
@@ -257,6 +279,7 @@ Do not rely on one global pixel score. Logos can fail badly in a tiny region whi
 
 - primitive type precision/recall
 - parameter error for circles, ellipses, rectangles, rounded rectangles, polygons, lines, arcs, and strokes
+- transformed primitive recovery
 - false curvature on straight edges
 - false corner rounding
 - boolean/compound path/cutout recovery
@@ -267,6 +290,9 @@ Do not rely on one global pixel score. Logos can fail badly in a tiny region whi
 - node count
 - path count
 - primitive ratio
+- centerline stroke ratio
+- group purity and useful group hierarchy
+- export-profile render parity
 - stroke ratio
 - group count and group purity
 - symbol/instance reuse

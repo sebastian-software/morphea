@@ -54,8 +54,12 @@ Initial boundary objects:
 - `LayerMaskBundle`
 - `EffectiveResolutionModel`
 - `EvaluationReport`
+- `CorrectionOperation`
+- `ExportProfile`
 
 The boundary should be versioned and inspectable. JSON is suitable for metadata and debugging; masks and embeddings can use compact binary formats once needed. The core engine must still run without AI so that baseline tracing, testing, and packaging stay deterministic.
+
+Correction operations should be modeled as structured graph edits rather than opaque mask replacement. The same operation model should support automated repair, AI proposals, future human review, and interactive correction.
 
 ## Segment-Based View
 
@@ -252,6 +256,7 @@ The SceneGraph is the SVG-adjacent intermediate representation. Different export
 - Model dominant colors, local colors, and transparency separately.
 - Assign antialias colors to adjacent main colors.
 - Do not misinterpret gradients and shadows as huge palettes.
+- Treat palette limits, user palette hints, ignored colors, and background hints as segmentation evidence with provenance.
 
 ### 3. Initial Segmentation
 
@@ -284,6 +289,7 @@ For each segment or group, the engine generates multiple vector hypotheses:
 - stroke with width, caps, and joins
 - compound path with holes or counters
 - boolean/cutout construction
+- centerline stroke with width, caps, joins, and optional width profile
 - deferred gradient or shadow region
 - pattern, symbol, or instance
 - raster fallback for locally unsuitable regions
@@ -346,6 +352,8 @@ The engine should support multiple output profiles:
 
 Default for the core goal: `faithful-editable`.
 
+Export profiles are policy layers over the internal scene graph. Reconstruction should keep the richest known structure; export decides whether to preserve strokes or expand outlines, stack shapes or emit abutting/cutout geometry, keep primitives or normalize to paths, and target future compatibility formats such as PDF, EPS, DXF, CAD, or CNC.
+
 ## Drawings and Photos
 
 Drawings and photos should not be forced through the same hard pipeline.
@@ -354,6 +362,7 @@ Drawings:
 
 - Prioritize stroke reconstruction.
 - Estimate line widths, caps, joins, and variable stroke widths.
+- Prefer editable centerlines when they fit as well as filled outlines.
 - Preserve or smooth small irregularities depending on the selected mode.
 
 Photos:
@@ -411,7 +420,7 @@ Next steps after MVP:
 
 - AI-assisted grouping.
 - Occlusion reconstruction.
-- Stroke reconstruction.
+- Stroke reconstruction and centerline export profiles.
 - Gradients and shadows as later material-reconstruction phases.
 - Text handling.
 - Hybrid raster/vector export.

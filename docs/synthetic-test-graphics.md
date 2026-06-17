@@ -158,6 +158,8 @@ Variations:
 - alpha fills
 - near-touching shapes
 - same-color disconnected shapes
+- stars, rings, arrows, pills, and simple symbols as editable primitive candidates
+- background or ignored-color variants
 
 ### 2. Layer and Occlusion Scenes
 
@@ -171,6 +173,7 @@ Generate:
 - clipped highlights
 - hidden repeated elements
 - foreground text-like blocks over background icons
+- same scene authored as stacked, abutting, and cutout/compound alternatives
 
 Ground truth must include visible masks, amodal masks, containment, occlusion, and cutout/foreground alternatives where applicable.
 
@@ -186,6 +189,7 @@ Generate:
 - bevel/round/miter joins
 - polylines and Bezier strokes
 - sketch-like noisy strokes
+- narrow high-resolution strokes that should become editable centerlines, not filled outlines
 
 Ground truth must include centerline geometry, stroke width, caps, joins, and outline mask.
 
@@ -215,6 +219,7 @@ Generate:
 - transparent overlays
 - highlights and glow-like regions
 - blur filters
+- simple linear-gradient regions that should be labeled deferred material instead of becoming many paths
 
 Ground truth should label these as deferred material regions and define acceptable fallback rules.
 
