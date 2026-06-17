@@ -1,0 +1,69 @@
+# Implementation Progress
+
+Date: 2026-06-18
+Status: Active
+
+This document records implementation progress against [Implementation Milestones](implementation-milestones.md). It captures decisions made during implementation when they are too small for an ADR but important for continuation.
+
+## Current Milestone Status
+
+| Milestone | Status | Evidence |
+| --- | --- | --- |
+| M0 Repository and Runtime Foundation | In progress, runnable | Rust workspace, CLI skeleton, shared schemas, fixture validation, empty `EvaluationReport`, and tests exist. |
+| M1a Fixture generator and schemas | Started | `morphea fixtures generate` creates five primitive Golden fixture bundles with SVG, PNGs, ground truth, and expected metrics. |
+| M1b Evaluation harness | Not started | Current `eval` validates fixture metadata and emits an empty report; render comparison and heatmaps are not implemented yet. |
+
+## Implemented Artifacts
+
+- Rust workspace:
+  - `crates/morphea-core`
+  - `crates/morphea-cli`
+- Python research placeholder:
+  - `research/python`
+- Fixture root:
+  - `fixtures/golden`
+- CLI commands:
+  - `morphea fixtures generate`
+  - `morphea eval`
+  - `morphea analyze`
+  - `morphea vectorize`
+  - `morphea version`
+- Shared initial data types:
+  - `FixtureManifest`
+  - `GroundTruth`
+  - `ExpectedMetrics`
+  - `EvaluationReport`
+  - `SceneGraph`
+  - `CorrectionOperation`
+  - `ExportProfile`
+
+## Self-Answered Implementation Questions
+
+### Should M0 include real fixture generation?
+
+Yes, but only minimally. The CLI skeleton alone would satisfy part of M0, but M1 depends on committed Golden fixtures. Implementing a tiny M1a generator immediately reduces drift between schema design and real artifacts.
+
+### Should the first generator live in Python or Rust?
+
+For this first pass, Rust is used. The reason is practical: `resvg` is already pinned for the evaluator, so the generator can render deterministic PNGs without adding a Python dependency stack. Python remains reserved for later research generation and AI proposal experiments.
+
+### Should Golden PNGs be committed now?
+
+Yes. The first five fixtures are small and directly support regression testing. Larger generated matrices should remain reproducible but uncommitted until promoted to Golden fixtures.
+
+### Should expected metric values be numeric now?
+
+No. The generated `expected_metrics.json` files include metric names, directions, families, and blocking flags, but numeric thresholds are `null` until M1/M3 produce real baseline measurements.
+
+### Should `morphea eval` fail expected metric gates now?
+
+Not yet. M0 validates fixture metadata and emits a schema-valid report. Gate enforcement belongs to M1b once render comparison and metric values exist.
+
+## Next Implementation Steps
+
+1. Add render comparison in `morphea eval`.
+2. Emit rendered-output, pixel-diff, and heatmap artifacts.
+3. Add metric gate evaluation with pass/fail status.
+4. Add fixture-level report output paths for CI artifacts.
+5. Expand the Golden smoke set from 5 to 10 primitive cases.
+

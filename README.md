@@ -143,6 +143,19 @@ Next stages:
 - Hybrid raster/vector export.
 - Interactive correction of segments, groups, layers, and primitives.
 
+## Current Developer Commands
+
+The implementation has started with the M0/M1a foundation:
+
+```text
+cargo test
+cargo run -- version
+cargo run -- fixtures generate --force
+cargo run -- eval fixtures/golden/primitive-circle-solid
+```
+
+Current `eval` validates fixture metadata and emits a schema-valid empty `EvaluationReport`. Pixel/render comparison begins in M1b.
+
 ## Non-Goals
 
 - Do not build a black-box AI-to-SVG generator as the core system.
@@ -153,4 +166,4 @@ Next stages:
 
 ## Repository Status
 
-This repository currently contains research notes, ADRs, competitor dossiers, and early architecture direction. Implementation has not started yet.
+This repository contains research notes, ADRs, competitor dossiers, early architecture direction, and the first Rust implementation skeleton. The current runnable scope covers M0 plus the beginning of M1a: schema validation, CLI scaffolding, empty evaluation reports, and a five-fixture primitive Golden set.
