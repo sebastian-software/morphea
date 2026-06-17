@@ -488,7 +488,21 @@ impl PrimitiveFixtureSpec {
                 MetricGate {
                     metric: "pixel_error".to_owned(),
                     direction: MetricDirection::Max,
-                    value: None,
+                    value: Some(0.0),
+                    family: "visual".to_owned(),
+                    blocking: true,
+                },
+                MetricGate {
+                    metric: "edge_error".to_owned(),
+                    direction: MetricDirection::Max,
+                    value: Some(0.0),
+                    family: "visual".to_owned(),
+                    blocking: true,
+                },
+                MetricGate {
+                    metric: "local_max_error".to_owned(),
+                    direction: MetricDirection::Max,
+                    value: Some(0.0),
                     family: "visual".to_owned(),
                     blocking: true,
                 },

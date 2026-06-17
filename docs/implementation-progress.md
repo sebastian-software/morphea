@@ -53,18 +53,17 @@ Yes. The first five fixtures are small and directly support regression testing. 
 
 ### Should expected metric values be numeric now?
 
-No. The generated `expected_metrics.json` files include metric names, directions, families, and blocking flags, but numeric thresholds are `null` until M1/M3 produce real baseline measurements.
+Only for self-render gates. The generated `expected_metrics.json` files use strict `0.0` thresholds for `pixel_error`, `edge_error`, and `local_max_error` because the fixture raster is rendered from `source.svg`. Structural and editability thresholds remain `null` until M1/M3 produce real baseline measurements.
 
 ### Should `morphea eval` fail expected metric gates now?
 
 Not yet. M0 validates fixture metadata and emits a schema-valid report. Gate enforcement belongs to M1b once render comparison and metric values exist.
 
-Current status update: render comparison and report-level pass/fail fields exist. Gates with missing actual or expected values are skipped. Meaningful enforcement still waits for numeric thresholds and more metrics.
+Current status update: render comparison and report-level pass/fail fields exist. Self-render visual gates are enforced. Gates with missing actual or expected values are skipped.
 
 ## Next Implementation Steps
 
-1. Add numeric thresholds for render-self-comparison gates where safe.
-2. Add fixture-level report output conventions for CI artifacts.
-3. Expand the Golden smoke set from 5 to 10 primitive cases.
-4. Add path/node placeholder extraction once a vector output exists.
-5. Replace the initial simple edge metric with a more robust edge metric if it fails real fixture review.
+1. Add fixture-level report output conventions for CI artifacts.
+2. Expand the Golden smoke set from 5 to 10 primitive cases.
+3. Add path/node placeholder extraction once a vector output exists.
+4. Replace the initial simple edge metric with a more robust edge metric if it fails real fixture review.

@@ -5,6 +5,21 @@
     {
       "metric": "pixel_error",
       "direction": "max",
+      "value": 0.0,
+      "family": "visual",
+      "blocking": true
+    },
+    {
+      "metric": "edge_error",
+      "direction": "max",
+      "value": 0.0,
+      "family": "visual",
+      "blocking": true
+    },
+    {
+      "metric": "local_max_error",
+      "direction": "max",
+      "value": 0.0,
       "family": "visual",
       "blocking": true
     },
