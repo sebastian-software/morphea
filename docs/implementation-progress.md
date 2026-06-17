@@ -12,6 +12,7 @@ This document records implementation progress against [Implementation Milestones
 | M0 Repository and Runtime Foundation | In progress, runnable | Rust workspace, CLI skeleton, shared schemas, fixture validation, empty `EvaluationReport`, and tests exist. |
 | M1a Fixture generator and schemas | Started | `morphea fixtures generate` creates ten primitive Golden fixture bundles with SVG, PNGs, ground truth, and expected metrics. |
 | M1b Evaluation harness | Started | `eval` renders `source.svg` with `resvg`, compares it against the first fixture raster, reports pixel/local max/edge error, emits gate results, and can emit rendered-source, heatmap, and edge-diff artifacts. |
+| M2 Raster evidence and LayerMaskBundle baseline | Started | `analyze` emits exact palette evidence, dominant color-family segments, segment masks, and an overlay for raster inputs. |
 
 ## Implemented Artifacts
 
@@ -34,6 +35,7 @@ This document records implementation progress against [Implementation Milestones
   - `GroundTruth`
   - `ExpectedMetrics`
   - `EvaluationReport`
+  - `LayerMaskBundle`
   - `SceneGraph`
   - `CorrectionOperation`
   - `ExportProfile`
@@ -62,8 +64,14 @@ Not yet. M0 validates fixture metadata and emits a schema-valid report. Gate enf
 
 Current status update: render comparison and report-level pass/fail fields exist. Self-render visual gates are enforced. Gates with missing actual or expected values are skipped.
 
+### Should the first LayerMaskBundle segment exact RGBA colors or color families?
+
+Use both, but at different levels. The bundle preserves exact RGBA palette entries as evidence because antialiasing and alpha coverage matter. Segment masks are grouped by dominant color family with a small RGB tolerance so clean high-quality shapes do not fragment into many antialias-only components.
+
 ## Next Implementation Steps
 
-1. Add path/node placeholder extraction once a vector output exists.
-2. Replace the initial simple edge metric with a more robust edge metric if it fails real fixture review.
-3. Add CI wiring once repository hosting/CI choice is known.
+1. Add visible segment IoU against ground truth where masks exist.
+2. Add ignored-background and uncertainty overlays.
+3. Add path/node placeholder extraction once a vector output exists.
+4. Replace the initial simple edge metric with a more robust edge metric if it fails real fixture review.
+5. Add CI wiring once repository hosting/CI choice is known.

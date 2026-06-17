@@ -1,0 +1,398 @@
+use crate::schema::{
+    ArtifactKind, ArtifactRef, Metadata, SCHEMA_VERSION, default_schema_version,
+    validate_schema_version,
+};
+use image::{ImageBuffer, Rgba};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    fs,
+    path::Path,
+};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum RasterError {
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+    #[error("image error: {0}")]
+    Image(String),
+    #[error("schema error: {0}")]
+    Schema(#[from] crate::schema::SchemaError),
+    #[error("could not create image buffer {width}x{height}")]
+    ImageBufferAllocation { width: u32, height: u32 },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LayerMaskBundle {
+    #[serde(default = "default_schema_version")]
+    pub schema_version: String,
+    pub input_id: String,
+    pub image: ImageEvidence,
+    pub palette: Vec<PaletteEntry>,
+    pub segments: Vec<SegmentMask>,
+    pub overlays: Vec<ArtifactRef>,
+    pub correction_operations: Vec<crate::schema::CorrectionOperation>,
+    #[serde(default)]
+    pub metadata: Metadata,
+}
+
+impl LayerMaskBundle {
+    pub fn validate(&self) -> Result<(), RasterError> {
+        validate_schema_version(&self.schema_version)?;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageEvidence {
+    pub width: u32,
+    pub height: u32,
+    pub visible_pixels: u64,
+    pub transparent_pixels: u64,
+    pub effective_resolution: EffectiveResolution,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EffectiveResolution {
+    pub width: u32,
+    pub height: u32,
+    pub reliable_feature_px: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PaletteEntry {
+    pub color: String,
+    pub rgba: [u8; 4],
+    pub pixel_count: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SegmentMask {
+    pub segment_id: String,
+    pub palette_index: usize,
+    pub color: String,
+    pub pixel_count: u64,
+    pub connected_components: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<ArtifactRef>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LayerMaskOptions {
+    pub max_palette_entries: usize,
+    pub color_tolerance: u8,
+    pub emit_masks: bool,
+    pub emit_overlay: bool,
+}
+
+impl Default for LayerMaskOptions {
+    fn default() -> Self {
+        Self {
+            max_palette_entries: 16,
+            color_tolerance: 8,
+            emit_masks: true,
+            emit_overlay: true,
+        }
+    }
+}
+
+pub fn analyze_raster_to_layer_mask_bundle(
+    input_id: impl Into<String>,
+    input_path: impl AsRef<Path>,
+    output_dir: Option<&Path>,
+    options: LayerMaskOptions,
+) -> Result<LayerMaskBundle, RasterError> {
+    let image = image::open(input_path.as_ref())
+        .map_err(|err| RasterError::Image(err.to_string()))?
+        .to_rgba8();
+    let (width, height) = image.dimensions();
+    let raw = image.as_raw();
+
+    let mut transparent_pixels = 0_u64;
+    let mut counts: BTreeMap<[u8; 4], u64> = BTreeMap::new();
+    for pixel in raw.chunks_exact(4) {
+        let rgba = [pixel[0], pixel[1], pixel[2], pixel[3]];
+        if rgba[3] == 0 {
+            transparent_pixels += 1;
+            continue;
+        }
+        *counts.entry(rgba).or_default() += 1;
+    }
+
+    let mut palette: Vec<PaletteEntry> = counts
+        .into_iter()
+        .map(|(rgba, pixel_count)| PaletteEntry {
+            color: rgba_to_hex(rgba),
+            rgba,
+            pixel_count,
+        })
+        .collect();
+    palette.sort_by(|a, b| {
+        b.pixel_count
+            .cmp(&a.pixel_count)
+            .then_with(|| a.color.cmp(&b.color))
+    });
+    palette.truncate(options.max_palette_entries);
+
+    let segment_seeds = segment_palette_seeds(&palette, options.max_palette_entries);
+    let mut segments = Vec::with_capacity(segment_seeds.len());
+    let mut overlays = vec![];
+    let output_dir = output_dir.map(Path::to_path_buf);
+    if let Some(output_dir) = &output_dir {
+        fs::create_dir_all(output_dir)?;
+    }
+
+    for (index, entry) in segment_seeds.iter().enumerate() {
+        let mask = build_color_family_mask(raw, entry.rgba, options.color_tolerance);
+        let pixel_count = mask.iter().filter(|value| **value != 0).count() as u64;
+        let connected_components = count_connected_components(&mask, width, height);
+        let segment_id = format!("segment_{index:03}");
+        let mask_ref = if options.emit_masks {
+            if let Some(output_dir) = &output_dir {
+                let mask_path = output_dir.join(format!("{segment_id}.png"));
+                write_mask_png(&mask_path, &mask, width, height)?;
+                Some(ArtifactRef {
+                    kind: ArtifactKind::LayerMaskBundle,
+                    path: mask_path.display().to_string(),
+                    width: Some(width),
+                    height: Some(height),
+                    sha256: None,
+                })
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        segments.push(SegmentMask {
+            segment_id,
+            palette_index: index,
+            color: entry.color.clone(),
+            pixel_count,
+            connected_components,
+            mask: mask_ref,
+        });
+    }
+
+    if options.emit_overlay {
+        if let Some(output_dir) = &output_dir {
+            let overlay_path = output_dir.join("segments-overlay.png");
+            write_overlay_png(&overlay_path, raw, width, height, &palette)?;
+            overlays.push(ArtifactRef {
+                kind: ArtifactKind::LayerMaskBundle,
+                path: overlay_path.display().to_string(),
+                width: Some(width),
+                height: Some(height),
+                sha256: None,
+            });
+        }
+    }
+
+    Ok(LayerMaskBundle {
+        schema_version: SCHEMA_VERSION.to_owned(),
+        input_id: input_id.into(),
+        image: ImageEvidence {
+            width,
+            height,
+            visible_pixels: u64::from(width) * u64::from(height) - transparent_pixels,
+            transparent_pixels,
+            effective_resolution: EffectiveResolution {
+                width,
+                height,
+                reliable_feature_px: 2,
+            },
+        },
+        palette,
+        segments,
+        overlays,
+        correction_operations: vec![],
+        metadata: Metadata::new(),
+    })
+}
+
+pub fn write_layer_mask_bundle(
+    path: impl AsRef<Path>,
+    bundle: &LayerMaskBundle,
+) -> Result<(), RasterError> {
+    let encoded =
+        serde_json::to_string_pretty(bundle).map_err(|err| RasterError::Image(err.to_string()))?;
+    fs::write(path, encoded)?;
+    Ok(())
+}
+
+fn rgba_to_hex(rgba: [u8; 4]) -> String {
+    format!(
+        "#{:02x}{:02x}{:02x}{:02x}",
+        rgba[0], rgba[1], rgba[2], rgba[3]
+    )
+}
+
+fn segment_palette_seeds(palette: &[PaletteEntry], max_entries: usize) -> Vec<PaletteEntry> {
+    let mut seeds: Vec<_> = palette
+        .iter()
+        .filter(|entry| entry.rgba[3] == 255)
+        .take(max_entries)
+        .cloned()
+        .collect();
+
+    if seeds.is_empty() {
+        seeds.extend(palette.iter().take(max_entries).cloned());
+    }
+
+    seeds
+}
+
+fn build_color_family_mask(raw: &[u8], rgba: [u8; 4], tolerance: u8) -> Vec<u8> {
+    raw.chunks_exact(4)
+        .map(|pixel| {
+            if pixel[3] != 0 && rgb_within_tolerance(pixel, rgba, tolerance) {
+                255
+            } else {
+                0
+            }
+        })
+        .collect()
+}
+
+fn rgb_within_tolerance(pixel: &[u8], rgba: [u8; 4], tolerance: u8) -> bool {
+    pixel[0].abs_diff(rgba[0]) <= tolerance
+        && pixel[1].abs_diff(rgba[1]) <= tolerance
+        && pixel[2].abs_diff(rgba[2]) <= tolerance
+}
+
+fn count_connected_components(mask: &[u8], width: u32, height: u32) -> u32 {
+    let width = width as usize;
+    let height = height as usize;
+    let mut visited = vec![false; mask.len()];
+    let mut components = 0_u32;
+    let mut queue = VecDeque::new();
+
+    for y in 0..height {
+        for x in 0..width {
+            let start = y * width + x;
+            if mask[start] == 0 || visited[start] {
+                continue;
+            }
+
+            components += 1;
+            visited[start] = true;
+            queue.push_back((x, y));
+
+            while let Some((cx, cy)) = queue.pop_front() {
+                let neighbors = [
+                    cx.checked_sub(1).map(|nx| (nx, cy)),
+                    (cx + 1 < width).then_some((cx + 1, cy)),
+                    cy.checked_sub(1).map(|ny| (cx, ny)),
+                    (cy + 1 < height).then_some((cx, cy + 1)),
+                ];
+
+                for neighbor in neighbors.into_iter().flatten() {
+                    let idx = neighbor.1 * width + neighbor.0;
+                    if mask[idx] != 0 && !visited[idx] {
+                        visited[idx] = true;
+                        queue.push_back(neighbor);
+                    }
+                }
+            }
+        }
+    }
+
+    components
+}
+
+fn write_mask_png(
+    path: impl AsRef<Path>,
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) -> Result<(), RasterError> {
+    let mut rgba = Vec::with_capacity(mask.len() * 4);
+    for value in mask {
+        rgba.extend_from_slice(&[*value, *value, *value, 255]);
+    }
+    image::save_buffer_with_format(
+        path,
+        &rgba,
+        width,
+        height,
+        image::ColorType::Rgba8,
+        image::ImageFormat::Png,
+    )
+    .map_err(|err| RasterError::Image(err.to_string()))
+}
+
+fn write_overlay_png(
+    path: impl AsRef<Path>,
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    palette: &[PaletteEntry],
+) -> Result<(), RasterError> {
+    let mut palette_index = BTreeMap::new();
+    for (index, entry) in palette.iter().enumerate() {
+        palette_index.insert(entry.rgba, index);
+    }
+
+    let colors = overlay_colors();
+    let mut overlay = Vec::with_capacity(raw.len());
+    for pixel in raw.chunks_exact(4) {
+        let rgba = [pixel[0], pixel[1], pixel[2], pixel[3]];
+        if rgba[3] == 0 {
+            overlay.extend_from_slice(&[0, 0, 0, 0]);
+        } else if let Some(index) = palette_index.get(&rgba) {
+            let color = colors[*index % colors.len()];
+            overlay.extend_from_slice(&color);
+        } else {
+            overlay.extend_from_slice(&[80, 80, 80, 255]);
+        }
+    }
+
+    let buffer: ImageBuffer<Rgba<u8>, Vec<u8>> = ImageBuffer::from_vec(width, height, overlay)
+        .ok_or(RasterError::ImageBufferAllocation { width, height })?;
+    buffer
+        .save(path)
+        .map_err(|err| RasterError::Image(err.to_string()))
+}
+
+fn overlay_colors() -> &'static [[u8; 4]] {
+    &[
+        [31, 111, 235, 255],
+        [215, 58, 73, 255],
+        [45, 164, 78, 255],
+        [191, 57, 137, 255],
+        [245, 158, 11, 255],
+        [130, 80, 223, 255],
+        [10, 127, 131, 255],
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_single_connected_component() {
+        let mask = vec![255, 255, 0, 0];
+        assert_eq!(count_connected_components(&mask, 2, 2), 1);
+    }
+
+    #[test]
+    fn counts_disconnected_components() {
+        let mask = vec![255, 0, 0, 255];
+        assert_eq!(count_connected_components(&mask, 2, 2), 2);
+    }
+
+    #[test]
+    fn hex_color_includes_alpha() {
+        assert_eq!(rgba_to_hex([1, 2, 3, 255]), "#010203ff");
+    }
+
+    #[test]
+    fn color_family_mask_includes_antialias_coverage() {
+        let raw = vec![31, 111, 235, 255, 32, 112, 236, 64, 120, 10, 10, 255];
+        let mask = build_color_family_mask(&raw, [31, 111, 235, 255], 8);
+        assert_eq!(mask, vec![255, 255, 0]);
+    }
+}

@@ -4,6 +4,7 @@ use morphea_core::{
     SCHEMA_VERSION,
     eval::{EvaluationOptions, EvaluationReport},
     fixtures::{discover_fixture_directories, generate_minimal_golden_set},
+    raster::{LayerMaskOptions, analyze_raster_to_layer_mask_bundle, write_layer_mask_bundle},
 };
 use std::{fs, path::PathBuf};
 
@@ -94,6 +95,12 @@ struct EvalSmokeArgs {
 struct AnalyzeArgs {
     /// Input raster or fixture path.
     input: PathBuf,
+    /// Output directory for layer-mask bundle artifacts.
+    #[arg(short, long, default_value = "target/analyze")]
+    output: PathBuf,
+    /// Maximum exact RGBA palette entries to keep.
+    #[arg(long, default_value_t = 16)]
+    max_palette_entries: usize,
 }
 
 #[derive(Debug, Args)]
@@ -110,7 +117,7 @@ fn main() -> anyhow::Result<()> {
             FixturesSubcommand::Generate(args) => generate_fixtures(args),
         },
         Command::Eval(command) => eval_command(command),
-        Command::Analyze(args) => not_implemented("analyze", args.input),
+        Command::Analyze(args) => analyze(args),
         Command::Vectorize(args) => not_implemented("vectorize", args.input),
         Command::Version => {
             let version = serde_json::json!({
@@ -211,6 +218,33 @@ fn eval_smoke(args: EvalSmokeArgs) -> anyhow::Result<()> {
             failed.join(", ")
         )
     }
+}
+
+fn analyze(args: AnalyzeArgs) -> anyhow::Result<()> {
+    fs::create_dir_all(&args.output)
+        .with_context(|| format!("failed to create {}", args.output.display()))?;
+    let bundle = analyze_raster_to_layer_mask_bundle(
+        args.input.display().to_string(),
+        &args.input,
+        Some(&args.output),
+        LayerMaskOptions {
+            max_palette_entries: args.max_palette_entries,
+            ..LayerMaskOptions::default()
+        },
+    )
+    .with_context(|| format!("failed to analyze {}", args.input.display()))?;
+    let bundle_path = args.output.join("layer_mask_bundle.json");
+    write_layer_mask_bundle(&bundle_path, &bundle)
+        .with_context(|| format!("failed to write {}", bundle_path.display()))?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&serde_json::json!({
+            "bundle": bundle_path,
+            "segments": bundle.segments.len(),
+            "visible_pixels": bundle.image.visible_pixels,
+        }))?
+    );
+    Ok(())
 }
 
 fn not_implemented(command: &str, input: PathBuf) -> anyhow::Result<()> {
