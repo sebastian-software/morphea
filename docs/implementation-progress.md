@@ -11,7 +11,7 @@ This document records implementation progress against [Implementation Milestones
 | --- | --- | --- |
 | M0 Repository and Runtime Foundation | In progress, runnable | Rust workspace, CLI skeleton, shared schemas, fixture validation, empty `EvaluationReport`, and tests exist. |
 | M1a Fixture generator and schemas | Started | `morphea fixtures generate` creates five primitive Golden fixture bundles with SVG, PNGs, ground truth, and expected metrics. |
-| M1b Evaluation harness | Started | `eval` renders `source.svg` with `resvg`, compares it against the first fixture raster, reports pixel/local max error, emits gate results, and can emit rendered-source and heatmap artifacts. |
+| M1b Evaluation harness | Started | `eval` renders `source.svg` with `resvg`, compares it against the first fixture raster, reports pixel/local max/edge error, emits gate results, and can emit rendered-source, heatmap, and edge-diff artifacts. |
 
 ## Implemented Artifacts
 
@@ -63,8 +63,8 @@ Current status update: render comparison and report-level pass/fail fields exist
 
 ## Next Implementation Steps
 
-1. Add edge-diff artifacts and edge metrics.
-2. Add numeric thresholds for render-self-comparison gates where safe.
-3. Add fixture-level report output conventions for CI artifacts.
-4. Expand the Golden smoke set from 5 to 10 primitive cases.
-5. Add path/node placeholder extraction once a vector output exists.
+1. Add numeric thresholds for render-self-comparison gates where safe.
+2. Add fixture-level report output conventions for CI artifacts.
+3. Expand the Golden smoke set from 5 to 10 primitive cases.
+4. Add path/node placeholder extraction once a vector output exists.
+5. Replace the initial simple edge metric with a more robust edge metric if it fails real fixture review.

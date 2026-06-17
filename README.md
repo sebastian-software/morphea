@@ -155,7 +155,7 @@ cargo run -- eval fixtures/golden/primitive-circle-solid
 cargo run -- eval fixtures/golden/primitive-circle-solid --artifacts target/eval/primitive-circle-solid --output target/eval/primitive-circle-solid/report.json
 ```
 
-Current `eval` validates fixture metadata, renders `source.svg` with `resvg`, compares it against the first fixture raster, evaluates available metric gates, and emits a schema-valid `EvaluationReport`. Edge metrics and real vector-output comparison are still M1b/M3 work.
+Current `eval` validates fixture metadata, renders `source.svg` with `resvg`, compares it against the first fixture raster, evaluates available metric gates, and emits a schema-valid `EvaluationReport`. Real vector-output comparison starts once the vectorizer exists.
 
 ## Non-Goals
 

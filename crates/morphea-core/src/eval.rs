@@ -232,7 +232,7 @@ fn compare_source_render(
         .to_rgba8();
 
     let source_bytes = source.as_raw();
-    let metrics = compare_rgba(source_bytes, &rendered);
+    let metrics = compare_rgba(source_bytes, &rendered, input.width, input.height);
     let mut artifacts = vec![];
 
     if let Some(artifacts_dir) = artifacts_dir {
@@ -273,12 +273,31 @@ fn compare_source_render(
             height: Some(input.height),
             sha256: None,
         });
+
+        let edge_diff = edge_diff_image(source_bytes, &rendered, input.width, input.height);
+        let edge_diff_path = artifacts_dir.join("edge-diff.png");
+        image::save_buffer_with_format(
+            &edge_diff_path,
+            &edge_diff,
+            input.width,
+            input.height,
+            image::ColorType::Rgba8,
+            image::ImageFormat::Png,
+        )
+        .map_err(|err| FixtureError::Render(err.to_string()))?;
+        artifacts.push(ArtifactRef {
+            kind: crate::schema::ArtifactKind::EdgeDiff,
+            path: edge_diff_path.display().to_string(),
+            width: Some(input.width),
+            height: Some(input.height),
+            sha256: None,
+        });
     }
 
     Ok(RenderComparison { metrics, artifacts })
 }
 
-fn compare_rgba(source: &[u8], rendered: &[u8]) -> RenderMetrics {
+fn compare_rgba(source: &[u8], rendered: &[u8], width: u32, height: u32) -> RenderMetrics {
     debug_assert_eq!(source.len(), rendered.len());
     if source.is_empty() {
         return RenderMetrics::default();
@@ -294,10 +313,14 @@ fn compare_rgba(source: &[u8], rendered: &[u8]) -> RenderMetrics {
         }
     }
 
+    let source_edges = edge_map(source, width, height);
+    let rendered_edges = edge_map(rendered, width, height);
+    let edge_error = mean_byte_abs_error(&source_edges, &rendered_edges);
+
     let pixel_count = (source.len() / 4) as f64;
     RenderMetrics {
         pixel_error: Some(sum / pixel_count),
-        edge_error: None,
+        edge_error: Some(edge_error),
         local_max_error: Some(local_max),
     }
 }
@@ -318,6 +341,63 @@ fn diff_heatmap(source: &[u8], rendered: &[u8]) -> Vec<u8> {
         image.extend_from_slice(&[error, 0, 255u8.saturating_sub(error), 255]);
     }
     image
+}
+
+fn edge_diff_image(source: &[u8], rendered: &[u8], width: u32, height: u32) -> Vec<u8> {
+    let source_edges = edge_map(source, width, height);
+    let rendered_edges = edge_map(rendered, width, height);
+    let mut image = Vec::with_capacity(source.len());
+
+    for (source_edge, rendered_edge) in source_edges.iter().zip(rendered_edges.iter()) {
+        let diff = source_edge.abs_diff(*rendered_edge);
+        image.extend_from_slice(&[diff, 0, 255u8.saturating_sub(diff), 255]);
+    }
+
+    image
+}
+
+fn edge_map(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
+    let width = width as usize;
+    let height = height as usize;
+    let mut luma = Vec::with_capacity(width * height);
+    for pixel in rgba.chunks_exact(4) {
+        let rgb = (u16::from(pixel[0]) + u16::from(pixel[1]) + u16::from(pixel[2])) / 3;
+        let alpha = u16::from(pixel[3]);
+        luma.push(((rgb * alpha) / 255) as u8);
+    }
+
+    let mut edges = vec![0; width * height];
+    if width < 3 || height < 3 {
+        return edges;
+    }
+
+    for y in 1..(height - 1) {
+        for x in 1..(width - 1) {
+            let idx = y * width + x;
+            let left = i16::from(luma[idx - 1]);
+            let right = i16::from(luma[idx + 1]);
+            let up = i16::from(luma[idx - width]);
+            let down = i16::from(luma[idx + width]);
+            let gradient = ((right - left).abs() + (down - up).abs()).min(255) as u8;
+            edges[idx] = gradient;
+        }
+    }
+
+    edges
+}
+
+fn mean_byte_abs_error(a: &[u8], b: &[u8]) -> f64 {
+    debug_assert_eq!(a.len(), b.len());
+    if a.is_empty() {
+        return 0.0;
+    }
+
+    let sum: f64 = a
+        .iter()
+        .zip(b.iter())
+        .map(|(a, b)| f64::from(a.abs_diff(*b)) / 255.0)
+        .sum();
+    sum / a.len() as f64
 }
 
 fn evaluate_metric_gates(gates: &[MetricGate], report: &EvaluationReport) -> Vec<MetricGateResult> {
@@ -463,8 +543,9 @@ mod tests {
     #[test]
     fn rgba_comparison_is_zero_for_identical_pixels() {
         let pixels = vec![0, 10, 20, 255, 100, 110, 120, 255];
-        let metrics = compare_rgba(&pixels, &pixels);
+        let metrics = compare_rgba(&pixels, &pixels, 2, 1);
         assert_eq!(metrics.pixel_error, Some(0.0));
+        assert_eq!(metrics.edge_error, Some(0.0));
         assert_eq!(metrics.local_max_error, Some(0.0));
     }
 
