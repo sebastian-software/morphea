@@ -2,7 +2,7 @@
 
 Date: 2026-06-17
 
-This directory contains competitor and baseline dossiers for the pixel-to-vector engine. For a deeper technical analysis of AI models and procedures that can support segmentation, grounding, grouping, and layer inference, see [AI models and methods](../ai-models-and-methods.md). For a broader independent method map, see [Research branches](../research-branches.md). For public founder, academic, and research lineage behind competitors, see [People and research lineage](../people-and-research-lineage.md).
+This directory contains competitor and baseline dossiers for the pixel-to-vector engine. For a deeper technical analysis of AI models and procedures that can support segmentation, grounding, grouping, and layer inference, see [AI models and methods](../ai-models-and-methods.md). For contour tracing, Potrace, VTracer, and preprocessing procedures, see [Tracing algorithms and preprocessing](../tracing-algorithms-and-preprocessing.md). For a broader independent method map, see [Research branches](../research-branches.md). For public founder, academic, and research lineage behind competitors, see [People and research lineage](../people-and-research-lineage.md).
 
 The main sorting principle is implementation idea, not company size. The goal is to understand which techniques are worth copying, benchmarking, or deliberately avoiding.
 
@@ -131,8 +131,8 @@ Initial candidates:
 
 ## Immediate Research Queue
 
-1. Clone and inspect VTracer source code.
-2. Inspect Potrace algorithm notes and source code.
+1. Clone and inspect VTracer source code beyond the public docs.
+2. Prototype Potrace-style binary mask path decomposition and compare it against Potrace outputs.
 3. Find official VectorEZ source/store page or mark it as low-confidence until validated.
 4. Build a benchmark corpus and run Vectorizer.AI, VTracer, Inkscape, Illustrator, Vector Magic, and VectorEZ if obtainable.
 5. Extract evaluation metrics from StarVector/VFIG/AmodalSVG papers.

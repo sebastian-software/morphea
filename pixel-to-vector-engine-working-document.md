@@ -240,6 +240,7 @@ The SceneGraph is the SVG-adjacent intermediate representation. Different export
 - Track artifact risk for dents, bumps, notches, and false corners suggested only by antialias or compression pixels.
 - Apply denoising only for poor-quality sources.
 - Apply upscaling only when contours cannot otherwise be extracted reliably.
+- Keep preprocessing evidence-preserving: raw input remains available, and filters, thresholding, denoising, scaling, and morphology emit named evidence layers or candidate masks rather than replacing the source image.
 
 ### 2. Palette and Color Model
 
