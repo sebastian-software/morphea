@@ -7,6 +7,13 @@ Date: 2026-06-17
 
 The project is expected to accumulate architecture notes, implementation plans, code comments, issue descriptions, PR descriptions, and technical discussions over time. A consistent working language reduces ambiguity and makes the material easier to reuse in code, documentation, tests, and collaboration workflows.
 
+## Decision Drivers
+
+- Keep durable artifacts consistent across code, docs, tests, issues, and reviews.
+- Avoid switching language conventions between API names, implementation notes, and research references.
+- Make collaboration easier for contributors who do not speak German.
+- Preserve non-English source material only when the original wording matters.
+
 ## Decision
 
 Use English as the working language for the project.

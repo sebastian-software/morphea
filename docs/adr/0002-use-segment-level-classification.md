@@ -9,6 +9,13 @@ The engine targets raster sources that often look vector-like, such as logos, ic
 
 A global classifier such as "logo", "icon", "drawing", or "photo" would be too coarse. It could force the whole image through the wrong pipeline even when only some regions need a specialized strategy.
 
+## Decision Drivers
+
+- Logos, icons, and illustrations often mix flat shapes, strokes, type, shadows, and raster-like details.
+- Classification should preserve local ambiguity instead of locking the whole image into one pipeline.
+- Segment graphs are needed for grouping, cutouts, layer reasoning, and later correction operations.
+- High-quality sources should not be penalized by a global fallback decision caused by one difficult region.
+
 ## Decision
 
 Classify visual material at the segment or segment-group level instead of using a global image-level classification as a hard pipeline switch.

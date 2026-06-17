@@ -21,7 +21,7 @@ The MVP is shape-first: paths, fills, strokes, opacity, transforms, simple group
 
 Use `resvg` as Morphea's canonical SVG-to-raster renderer for evaluation and internal render/compare loops.
 
-Use browser rendering, if needed, as a separate compatibility check for selected fixtures rather than as the source of truth for core metrics.
+Use browser rendering, if needed, as a separate compatibility check for selected fixtures rather than as the primary evaluator for core metrics.
 
 The initial export feature scope should stay within what `resvg` can render reliably for shape-first evaluation:
 
@@ -32,9 +32,9 @@ The initial export feature scope should stay within what `resvg` can render reli
 - basic transforms
 - groups
 - simple clipping where needed
-- basic gradients only when later phases require them
+- basic gradient rendering only when later phases require it
 
-Advanced filters, complex masks, text rendering, and browser-specific SVG behavior are out of MVP scope unless a specific fixture requires them.
+Gradient rendering support in `resvg` does not mean gradient reconstruction is in MVP scope; ADR 0009 keeps gradient reconstruction deferred. Advanced filters, complex masks, text rendering, and browser-specific SVG behavior are out of MVP scope unless a specific fixture requires them.
 
 ## Consequences
 
@@ -44,11 +44,11 @@ Evaluation behavior becomes easier to reproduce in CI and local development.
 
 SVG feature choices must be conservative at first. If the engine exports features that `resvg` does not support well, those features cannot be trusted in core metrics.
 
-A later compatibility suite should compare selected outputs against browser rendering to catch real-world viewer differences.
+A small browser/editor compatibility sample should start during MVP work as an early-warning signal; a broader compatibility suite can compare selected outputs against browser rendering later.
 
 ## Alternatives Considered
 
-- Browser/Chromium rendering as the canonical evaluator.
+- Browser/Chromium rendering as the primary evaluator.
   Reason not chosen: it is heavier, slower, less convenient for tight optimization loops, and adds browser-version variability. It remains useful as a later compatibility suite.
 - `librsvg` bindings.
   Reason not chosen: mature, but it introduces C/GObject/system dependency complexity that conflicts with a portable Rust-first core.

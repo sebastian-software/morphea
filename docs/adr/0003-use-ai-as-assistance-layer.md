@@ -9,6 +9,13 @@ AI can help interpret raster images by proposing segments, grouping related regi
 
 However, AI-generated SVG code is often geometrically unreliable. It can be plausible but visually or topologically wrong, especially when exact shape fidelity matters.
 
+## Decision Drivers
+
+- AI is valuable for segmentation, grouping, occlusion, and semantic priors.
+- Final SVG output must be inspectable, reproducible, and measurable.
+- The deterministic core must remain useful when AI is unavailable or harmful.
+- Learned proposals need provenance and rejection paths so plausible but wrong hypotheses do not dominate.
+
 ## Decision
 
 Use AI to generate hypotheses and semantic priors, but do not treat AI output as the final SVG authority.

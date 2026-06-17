@@ -7,9 +7,10 @@ ADRs are used to capture durable decisions about goals, architecture, modeling c
 ## Rules
 
 - Working language is English.
+- Start new ADRs from [0000-template.md](0000-template.md).
 - Use one ADR per decision.
 - Keep ADRs short and concrete.
-- Record the context, decision drivers, consequences, and alternatives considered, not just the final decision.
+- Record status, date, context, decision drivers, decision, consequences, and alternatives considered, not just the final decision.
 - Every ADR must include meaningful alternatives that were considered but not chosen, with a concrete reason for each rejection.
 - If an obvious alternative was not evaluated in depth, say why it was out of scope rather than omitting it.
 - Do not rewrite accepted ADRs for normal evolution. Add a new ADR that supersedes the old one.
@@ -22,7 +23,7 @@ ADRs are used to capture durable decisions about goals, architecture, modeling c
 | [0001](0001-use-english-as-working-language.md) | Accepted | Use English as the working language |
 | [0002](0002-use-segment-level-classification.md) | Accepted | Use segment-level classification instead of global image classification |
 | [0003](0003-use-ai-as-assistance-layer.md) | Accepted | Use AI as an assistance layer, not as the final SVG authority |
-| [0004](0004-use-renderer-verified-optimization.md) | Proposed | Use renderer-verified optimization as the source of truth |
+| [0004](0004-use-renderer-verified-optimization.md) | Accepted | Use renderer-verified optimization as the primary visual gate |
 | [0005](0005-use-small-conventional-commits.md) | Accepted | Use small Conventional Commits |
 | [0006](0006-use-rust-core-with-python-ai-layer.md) | Accepted | Use a Rust core with a Python AI layer |
 | [0007](0007-use-synthetic-first-evaluation-corpus.md) | Accepted | Use a synthetic-first evaluation corpus |
@@ -43,3 +44,24 @@ ADRs are used to capture durable decisions about goals, architecture, modeling c
 | [0022](0022-separate-export-profiles-from-scene-reconstruction.md) | Accepted | Separate export profiles from scene reconstruction |
 | [0023](0023-treat-segmentation-corrections-as-graph-edits.md) | Accepted | Treat segmentation corrections as graph edits |
 | [0024](0024-use-multi-metric-quality-gates.md) | Accepted | Use multi-metric quality gates |
+| [0025](0025-evaluate-underdetermined-reconstructions.md) | Accepted | Evaluate under-determined reconstructions |
+| [0026](0026-use-explicit-performance-and-compute-budgets.md) | Accepted | Use explicit performance and compute budgets |
+| [0027](0027-use-conservative-license-and-dependency-policy.md) | Proposed | Use a conservative license and dependency policy |
+| [0028](0028-use-file-subprocess-python-rust-transport.md) | Accepted | Use file/subprocess Python-Rust proposal transport |
+| [0029](0029-version-boundary-schemas-and-cli.md) | Accepted | Version boundary schemas and CLI contracts |
+| [0030](0030-define-runtime-contracts.md) | Accepted | Define runtime contracts |
+
+## Milestone Scope Map
+
+This map keeps ambitious accepted decisions tied to delivery phases.
+
+| Milestone | Binding ADRs |
+| --- | --- |
+| M0 Foundation | 0001, 0005, 0006, 0027, 0028, 0029, 0030 |
+| M1 Fixtures and evaluation | 0007, 0008, 0019, 0024, 0026 |
+| M2 Raster evidence and bundles | 0012, 0013, 0014, 0021, 0023 |
+| M3 Baseline vectorizer | 0004, 0009, 0011, 0015, 0022 |
+| M4 Topology and layers | 0010, 0016, 0025 |
+| M5 Strokes/repetition/lettering | 0018, 0020 |
+| M6 AI proposals | 0002, 0003, 0017, 0028 |
+| M7 Robustness/product surface | 0008, 0022, 0030 |

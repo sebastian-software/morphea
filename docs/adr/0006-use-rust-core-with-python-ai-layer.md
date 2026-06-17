@@ -13,6 +13,13 @@ The AI and research layer needs fast access to the current vision ecosystem: PyT
 
 Using one runtime for both would force a poor tradeoff: Python would make the core harder to package and optimize, while Rust would make AI research slower and more brittle.
 
+## Decision Drivers
+
+- Keep the deterministic core fast, reproducible, packageable, and suitable for CLI/server/WASM paths.
+- Use the Python ecosystem for current AI segmentation, dense features, training, and notebooks.
+- Ensure AI remains optional and rejectable instead of becoming a required runtime dependency.
+- Make the Rust/Python boundary explicit enough to test, version, and replace.
+
 ## Decision
 
 Use Rust for the deterministic Morphea engine core and Python for AI/research proposal providers.
@@ -72,6 +79,10 @@ AI integration remains replaceable. A SAM-based provider, a DINO-based provider,
 The Rust core stays suitable for CLI, local desktop, server-side batch jobs, and future WebAssembly deployment.
 
 The project must maintain interface tests for proposal import/export because most integration risk will live at the Rust/Python boundary.
+
+ADR 0028 fixes the initial transport as file/subprocess exchange so the Rust core remains deterministic, optional-AI, and compatible with a future WASM path.
+
+The boundary should be revalidated during M6. If AI providers become latency-critical or require interactive serving, the project can add a service transport without changing ownership of final reconstruction.
 
 Some duplication is acceptable: Python may have research-only prototypes of operations that later move into Rust when they become production-critical.
 

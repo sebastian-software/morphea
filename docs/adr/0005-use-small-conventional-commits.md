@@ -9,6 +9,13 @@ The project is expected to evolve through research notes, ADRs, competitor dossi
 
 A consistent commit convention also makes history easier to scan and enables future automation around changelogs, release notes, and issue references.
 
+## Decision Drivers
+
+- Keep research, ADR, documentation, fixture, and implementation changes reviewable.
+- Make it possible to revert a mistaken decision without dropping unrelated progress.
+- Preserve a useful history for future milestone planning and release notes.
+- Avoid hiding architectural changes inside broad documentation or code batches.
+
 ## Decision
 
 Use small, logically focused commits with Conventional Commit messages.
