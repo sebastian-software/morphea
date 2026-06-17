@@ -22,7 +22,7 @@ Every generated case should answer:
 - What shapes were intended?
 - Which visible pixels belong to which original shape?
 - Which full shapes are hidden behind occluders?
-- Which paths should be primitives, strokes, groups, symbols, deferred material regions, or raster fallback?
+- Which paths should be primitives, strokes, compound paths, cutouts, groups, symbols, deferred material regions, or raster fallback?
 - Which degradation settings produced the input raster?
 
 ## Fixture Bundle
@@ -122,7 +122,9 @@ Generate:
 - triangles and polygons
 - stars
 - arcs and rings
-- compound paths with holes
+- compound paths with holes and counters
+- boolean-style cutouts
+- same-color foreground/background ambiguity
 
 Variations:
 
@@ -146,7 +148,7 @@ Generate:
 - hidden repeated elements
 - foreground text-like blocks over background icons
 
-Ground truth must include visible and amodal masks.
+Ground truth must include visible masks, amodal masks, containment, occlusion, and cutout/foreground alternatives where applicable.
 
 ### 3. Stroke Scenes
 
@@ -278,7 +280,7 @@ badge_occlusion_v1(seed)
 radial_petals_v1(seed)
 monoline_icon_v1(seed)
 deferred_material_button_v1(seed)
-compound_holes_v1(seed)
+compound_negative_space_v1(seed)
 texture_island_v1(seed)
 ```
 
@@ -289,7 +291,7 @@ This gives enough variation for tests while keeping failures understandable.
 Suggested first batch:
 
 - 20 primitive basics
-- 20 layer/occlusion scenes
+- 20 layer/occlusion scenes, including negative-space variants
 - 15 stroke scenes
 - 15 repetition/symmetry scenes
 - 10 deferred material scenes
@@ -307,6 +309,7 @@ Synthetic fixtures let Morphea measure exact shape recovery:
 - stroke reconstructed as stroke, not outline
 - repeated instance represented as symbol/transform
 - hidden full shape reconstructed under occluder
+- negative space represented as compound path or cutout when that is the intended construction
 - gradient or shadow detected as deferred material, not 200 flat paths
 
 Without synthetic ground truth, these errors are hard to score objectively.

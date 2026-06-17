@@ -118,17 +118,19 @@ Candidate fields:
 - variable-width flag
 - outline fallback
 
-### Compound Candidate
+### Compound and Negative-Space Candidate
 
-Use when a shape contains holes or nested forms:
+Use when a shape contains holes, counters, cutouts, boolean-like subtraction, or nested forms:
 
 - letters or pseudo-letters
 - rings
 - badges
 - cutouts
 - icons with negative space
+- transparent punched regions
+- same-color foreground/background ambiguity
 
-Score topology explicitly: holes and containment must match.
+Score topology explicitly: holes, counters, cutouts, containment, and alternative foreground-shape explanations must match.
 
 ### Deferred Material Candidate
 
@@ -176,7 +178,7 @@ A practical first implementation can follow this order:
 2. Build a segment graph.
 3. Fit simple primitives per component.
 4. Fit freeform paths per component.
-5. Search component groups for compound shapes and occlusion candidates.
+5. Search component groups for compound shapes, negative-space candidates, and occlusion candidates.
 6. Fit strokes for narrow/skeletonizable components.
 7. Detect repeated or symmetric groups.
 8. Render competing candidates.
@@ -370,6 +372,7 @@ Train small Morphea-specific models on generated SVG/raster pairs:
 - stroke-vs-fill classifier
 - raster fallback classifier
 - occlusion/layer hint model
+- negative-space relationship model
 
 These should be lightweight heads over deterministic features and optional dense embeddings before any large custom model is attempted.
 
@@ -405,7 +408,7 @@ Start without AI dependency:
 2. Contour extraction.
 3. Freeform path fitting.
 4. Circle/ellipse/rectangle/polygon fitting.
-5. Basic compound paths with holes.
+5. Basic compound paths with holes, counters, and cutouts.
 6. Render diff and node count metrics.
 7. Synthetic eval report.
 

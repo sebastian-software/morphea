@@ -62,7 +62,8 @@ Instead of asking, "What is this image?", the engine asks:
 - What is this segment?
 - Which other segments does it belong with?
 - Is it a visible partial shape or the remainder of a larger occluded shape?
-- Should it be represented as a fill, stroke, primitive, pattern, text-like group, deferred material region, or raster island?
+- Is this empty-looking region true background, a hole, a cutout, a mask, or a foreground-over-background construction?
+- Should it be represented as a fill, stroke, primitive, compound path, cutout, pattern, text-like group, deferred material region, or raster island?
 
 Possible segment classes:
 
@@ -214,8 +215,8 @@ The SceneGraph is the SVG-adjacent intermediate representation. Different export
 
 ### 4. Segment Graph
 
-- Capture adjacency, contact, overlap, containment, and holes.
-- Generate candidates for occlusion and layering.
+- Capture adjacency, contact, overlap, containment, holes, counters, and cutout candidates.
+- Generate candidates for occlusion, layering, compound paths, masks/clips, and boolean subtraction.
 - Search for symmetry, repetition, and alignment.
 
 ## Shape Reconstruction
@@ -228,7 +229,8 @@ For each segment or group, the engine generates multiple vector hypotheses:
 - rectangle or rounded rectangle
 - polygon
 - stroke with width, caps, and joins
-- compound path with holes
+- compound path with holes or counters
+- boolean/cutout construction
 - deferred gradient or shadow region
 - pattern, symbol, or instance
 - raster fallback for locally unsuitable regions
@@ -271,7 +273,7 @@ score =
 Priorities:
 
 1. Low visual error.
-2. Correct topology, such as holes, separations, and occlusions.
+2. Correct topology, such as holes, counters, cutouts, separations, containment, and occlusions.
 3. Fewer nodes and editable primitives.
 4. Clean grouping and layer structure.
 
@@ -343,6 +345,7 @@ MVP scope:
 - Connected components and Segment Graph.
 - Path extraction for flat-fill segments.
 - Primitive fitting for circles, ellipses, rectangles, and polygons.
+- Basic compound paths, holes, counters, and cutout candidates.
 - Simple layer ordering.
 - Render/compare loop using `resvg` as the canonical evaluator.
 - SVG export with `faithful` and `editable` profiles.

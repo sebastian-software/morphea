@@ -9,7 +9,7 @@ This document defines how Morphea should evaluate pixel-to-vector quality. The c
 Morphea should answer these questions for every run:
 
 1. Did the rendered SVG match the source raster?
-2. Did it preserve topology: holes, separations, containment, alpha edges, and occlusions?
+2. Did it preserve topology: holes, counters, cutouts, separations, containment, alpha edges, and occlusions?
 3. Did it recover editable structure: primitives, strokes, groups, layers, and repeated symbols?
 4. Did it avoid excessive nodes and tiny artifact paths?
 5. Did it choose the right local strategy for each region?
@@ -76,7 +76,7 @@ Purpose: verify the deterministic MVP.
 Cases:
 
 - single filled circle, ellipse, rectangle, rounded rectangle, polygon
-- compound paths with holes
+- compound paths with holes, counters, and cutouts
 - same-color disconnected components
 - nested shapes
 - alpha background
@@ -228,16 +228,18 @@ Do not rely on one global pixel score. Logos can fail badly in a tiny region whi
 ### Topology
 
 - connected component count
-- hole count
+- hole and counter count
+- cutout recovery
 - containment tree match
 - intersection/overlap relationships
 - layer ordering correctness for synthetic data
+- compound path vs foreground-shape construction accuracy
 
 ### Shape and Primitive Recovery
 
 - primitive type precision/recall
 - parameter error for circles, ellipses, rectangles, rounded rectangles, polygons, lines, arcs, and strokes
-- boolean/compound path recovery
+- boolean/compound path/cutout recovery
 - stroke vs filled-outline classification
 
 ### Editability
