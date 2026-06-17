@@ -2,7 +2,7 @@
 
 Date: 2026-06-17
 
-This directory contains competitor and baseline dossiers for the pixel-to-vector engine. For a deeper technical analysis of AI models and procedures that can support segmentation, grounding, grouping, and layer inference, see [AI models and methods](../ai-models-and-methods.md). For contour tracing, Potrace, VTracer, and preprocessing procedures, see [Tracing algorithms and preprocessing](../tracing-algorithms-and-preprocessing.md). For a broader independent method map, see [Research branches](../research-branches.md). For public founder, academic, and research lineage behind competitors, see [People and research lineage](../people-and-research-lineage.md).
+This directory contains competitor and baseline dossiers for the pixel-to-vector engine. For a deeper technical analysis of AI models and procedures that can support segmentation, grounding, grouping, and layer inference, see [AI models and methods](../ai-models-and-methods.md). For contour tracing, Potrace, VTracer, and preprocessing procedures, see [Tracing algorithms and preprocessing](../tracing-algorithms-and-preprocessing.md). For a quality-focused gap map across competitor capabilities, see [Competitor gap analysis](../competitor-gap-analysis.md). For a broader independent method map, see [Research branches](../research-branches.md). For public founder, academic, and research lineage behind competitors, see [People and research lineage](../people-and-research-lineage.md).
 
 The main sorting principle is implementation idea, not company size. The goal is to understand which techniques are worth learning from, benchmarking, adapting, or deliberately avoiding. Competitor behavior is evidence, not a design authority.
 
@@ -128,6 +128,8 @@ Initial candidates to test, adapt, or reject:
 6. From AmodalSVG: reconstruct complete occluded shapes as separate editable layers.
 7. From StarVector/VFIG: semantic primitive priors and structural evaluation metrics.
 8. From DiffVG-like methods: render-error-driven optimization of vector candidates.
+
+Current quality-differentiator gaps are tracked in [Competitor gap analysis](../competitor-gap-analysis.md). The main open themes are centerline strokes, palette/ignore-color constraints, graph-edit correction operations, export profiles, and deferred material detection.
 
 ## Immediate Research Queue
 

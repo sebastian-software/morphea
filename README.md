@@ -93,6 +93,7 @@ The default target is `faithful-editable`.
 - [Synthetic test graphics](docs/synthetic-test-graphics.md): plan for generating SVG/raster fixtures with full ground truth.
 - [Shape recognition and AI pipeline](docs/shape-recognition-and-ai-pipeline.md): candidate generation, primitive fitting, AI proposal providers, and scoring architecture.
 - [Tracing algorithms and preprocessing](docs/tracing-algorithms-and-preprocessing.md): Potrace, `mkbitmap`, VTracer, contour formulas, and evidence-preserving preprocessing strategy.
+- [Competitor gap analysis](docs/competitor-gap-analysis.md): quality differentiators and uncovered competitor-inspired planning gaps.
 - [People and research lineage](docs/people-and-research-lineage.md): public founder, academic, paper, and company lineage behind relevant competitors.
 - [Competitor research index](docs/competitors/README.md): grouping by implementation idea and research queue.
 
