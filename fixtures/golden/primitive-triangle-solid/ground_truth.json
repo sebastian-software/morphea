@@ -14,7 +14,8 @@
       "kind": "polygon",
       "expected_strategy": "primitive-polygon",
       "params": {},
-      "fill": "#bf3989"
+      "fill": "#bf3989",
+      "visible_mask": "masks/visible_shape_000.png"
     }
   ],
   "groups": [],

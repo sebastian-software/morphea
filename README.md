@@ -155,11 +155,12 @@ cargo run -- eval fixtures/golden/primitive-circle-solid
 cargo run -- eval fixtures/golden/primitive-circle-solid --artifacts target/eval/primitive-circle-solid --output target/eval/primitive-circle-solid/report.json
 cargo run -- eval smoke --artifacts --output target/eval/smoke
 cargo run -- analyze fixtures/golden/primitive-circle-solid/input-512.png --output target/analyze/primitive-circle-solid
+cargo run -- analyze fixtures/golden/primitive-circle-solid/input-512.png --output target/analyze/primitive-circle-solid --ground-truth fixtures/golden/primitive-circle-solid/ground_truth.json
 ```
 
 Current `eval` validates fixture metadata, renders `source.svg` with `resvg`, compares it against the first fixture raster, evaluates available metric gates, and emits a schema-valid `EvaluationReport`. Real vector-output comparison starts once the vectorizer exists.
 
-Current `analyze` emits an initial `LayerMaskBundle` with exact palette evidence, dominant color-family segments, segment masks, and an overlay.
+Current `analyze` emits an initial `LayerMaskBundle` with exact palette evidence, dominant color-family segments, segment masks, an overlay, and optional visible IoU when fixture ground truth is provided.
 
 ## Non-Goals
 

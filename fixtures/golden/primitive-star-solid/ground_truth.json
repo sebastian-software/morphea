@@ -14,7 +14,8 @@
       "kind": "star",
       "expected_strategy": "primitive-star",
       "params": {},
-      "fill": "#fb8500"
+      "fill": "#fb8500",
+      "visible_mask": "masks/visible_shape_000.png"
     }
   ],
   "groups": [],

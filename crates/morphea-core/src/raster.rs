@@ -1,3 +1,4 @@
+use crate::fixtures::GroundTruth;
 use crate::schema::{
     ArtifactKind, ArtifactRef, Metadata, SCHEMA_VERSION, default_schema_version,
     validate_schema_version,
@@ -21,6 +22,8 @@ pub enum RasterError {
     Schema(#[from] crate::schema::SchemaError),
     #[error("could not create image buffer {width}x{height}")]
     ImageBufferAllocation { width: u32, height: u32 },
+    #[error("ground-truth mask is missing from segment output: {0}")]
+    MissingMask(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -74,6 +77,8 @@ pub struct SegmentMask {
     pub color: String,
     pub pixel_count: u64,
     pub connected_components: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visible_iou: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mask: Option<ArtifactRef>,
 }
@@ -172,6 +177,7 @@ pub fn analyze_raster_to_layer_mask_bundle(
             color: entry.color.clone(),
             pixel_count,
             connected_components,
+            visible_iou: None,
             mask: mask_ref,
         });
     }
@@ -222,11 +228,84 @@ pub fn write_layer_mask_bundle(
     Ok(())
 }
 
+pub fn attach_visible_iou_from_ground_truth(
+    bundle: &mut LayerMaskBundle,
+    ground_truth: &GroundTruth,
+    ground_truth_root: impl AsRef<Path>,
+) -> Result<(), RasterError> {
+    let ground_truth_root = ground_truth_root.as_ref();
+    let masks: Vec<Vec<u8>> = ground_truth
+        .shapes
+        .iter()
+        .filter_map(|shape| shape.visible_mask.as_ref())
+        .map(|mask_path| read_mask_luma(ground_truth_root.join(mask_path)))
+        .collect::<Result<_, _>>()?;
+
+    if masks.is_empty() {
+        return Ok(());
+    }
+
+    for segment in &mut bundle.segments {
+        let mask_ref = segment
+            .mask
+            .as_ref()
+            .ok_or_else(|| RasterError::MissingMask(segment.segment_id.clone()))?;
+        let segment_mask = read_mask_luma(&mask_ref.path)?;
+        let best_iou = masks
+            .iter()
+            .map(|ground_truth_mask| mask_iou(&segment_mask, ground_truth_mask))
+            .fold(0.0, f64::max);
+        segment.visible_iou = Some(best_iou);
+    }
+
+    Ok(())
+}
+
 fn rgba_to_hex(rgba: [u8; 4]) -> String {
     format!(
         "#{:02x}{:02x}{:02x}{:02x}",
         rgba[0], rgba[1], rgba[2], rgba[3]
     )
+}
+
+fn read_mask_luma(path: impl AsRef<Path>) -> Result<Vec<u8>, RasterError> {
+    let image = image::open(path.as_ref())
+        .map_err(|err| RasterError::Image(err.to_string()))?
+        .to_rgba8();
+    Ok(image
+        .as_raw()
+        .chunks_exact(4)
+        .map(|pixel| {
+            if pixel[0] > 0 || pixel[3] > 0 && pixel[0] > 0 {
+                255
+            } else {
+                0
+            }
+        })
+        .collect())
+}
+
+fn mask_iou(a: &[u8], b: &[u8]) -> f64 {
+    debug_assert_eq!(a.len(), b.len());
+    let mut intersection = 0_u64;
+    let mut union = 0_u64;
+
+    for (a, b) in a.iter().zip(b.iter()) {
+        let a_on = *a != 0;
+        let b_on = *b != 0;
+        if a_on && b_on {
+            intersection += 1;
+        }
+        if a_on || b_on {
+            union += 1;
+        }
+    }
+
+    if union == 0 {
+        1.0
+    } else {
+        intersection as f64 / union as f64
+    }
 }
 
 fn segment_palette_seeds(palette: &[PaletteEntry], max_entries: usize) -> Vec<PaletteEntry> {
@@ -394,5 +473,12 @@ mod tests {
         let raw = vec![31, 111, 235, 255, 32, 112, 236, 64, 120, 10, 10, 255];
         let mask = build_color_family_mask(&raw, [31, 111, 235, 255], 8);
         assert_eq!(mask, vec![255, 255, 0]);
+    }
+
+    #[test]
+    fn mask_iou_scores_overlap() {
+        let a = vec![255, 255, 0, 0];
+        let b = vec![255, 0, 255, 0];
+        assert_eq!(mask_iou(&a, &b), 1.0 / 3.0);
     }
 }

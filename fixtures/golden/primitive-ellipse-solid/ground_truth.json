@@ -14,7 +14,8 @@
       "kind": "ellipse",
       "expected_strategy": "primitive-ellipse",
       "params": {},
-      "fill": "#0969da"
+      "fill": "#0969da",
+      "visible_mask": "masks/visible_shape_000.png"
     }
   ],
   "groups": [],

@@ -14,7 +14,8 @@
       "kind": "rounded_rectangle",
       "expected_strategy": "primitive-rounded_rectangle",
       "params": {},
-      "fill": "#2da44e"
+      "fill": "#2da44e",
+      "visible_mask": "masks/visible_shape_000.png"
     }
   ],
   "groups": [],

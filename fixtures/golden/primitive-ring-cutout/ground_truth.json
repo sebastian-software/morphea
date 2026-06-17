@@ -14,7 +14,8 @@
       "kind": "ring",
       "expected_strategy": "primitive-ring",
       "params": {},
-      "fill": "#f59e0b"
+      "fill": "#f59e0b",
+      "visible_mask": "masks/visible_shape_000.png"
     }
   ],
   "groups": [],

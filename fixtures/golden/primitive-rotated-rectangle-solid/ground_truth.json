@@ -14,7 +14,8 @@
       "kind": "rotated_rectangle",
       "expected_strategy": "primitive-rotated_rectangle",
       "params": {},
-      "fill": "#0a7f83"
+      "fill": "#0a7f83",
+      "visible_mask": "masks/visible_shape_000.png"
     }
   ],
   "groups": [],

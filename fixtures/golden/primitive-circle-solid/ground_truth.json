@@ -14,7 +14,8 @@
       "kind": "circle",
       "expected_strategy": "primitive-circle",
       "params": {},
-      "fill": "#1f6feb"
+      "fill": "#1f6feb",
+      "visible_mask": "masks/visible_shape_000.png"
     }
   ],
   "groups": [],

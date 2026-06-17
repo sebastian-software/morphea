@@ -351,6 +351,13 @@ fn write_fixture(
     render_svg_to_png(&svg, fixture_dir.join("input-512.png"), 512, 512)?;
     render_svg_to_png(&svg, fixture_dir.join("input-256.png"), 256, 256)?;
     render_svg_to_png(&svg, fixture_dir.join("preview.png"), 256, 256)?;
+    fs::create_dir_all(fixture_dir.join("masks"))?;
+    render_visible_mask_png(
+        &svg,
+        fixture_dir.join("masks/visible_shape_000.png"),
+        512,
+        512,
+    )?;
 
     let manifest = spec.manifest();
     let ground_truth = spec.ground_truth();
@@ -394,6 +401,29 @@ fn render_svg_to_png(
     image::save_buffer_with_format(
         path,
         &rgba,
+        width,
+        height,
+        image::ColorType::Rgba8,
+        image::ImageFormat::Png,
+    )
+    .map_err(|err| FixtureError::Render(err.to_string()))
+}
+
+fn render_visible_mask_png(
+    svg: &str,
+    path: impl AsRef<Path>,
+    width: u32,
+    height: u32,
+) -> Result<(), FixtureError> {
+    let rgba = render_svg_to_rgba(svg, width, height)?;
+    let mut mask = Vec::with_capacity(rgba.len());
+    for pixel in rgba.chunks_exact(4) {
+        let value = if pixel[3] == 0 { 0 } else { 255 };
+        mask.extend_from_slice(&[value, value, value, 255]);
+    }
+    image::save_buffer_with_format(
+        path,
+        &mask,
         width,
         height,
         image::ColorType::Rgba8,
@@ -499,7 +529,7 @@ impl PrimitiveFixtureSpec {
                 params: Metadata::new(),
                 fill: self.palette.first().map(|color| (*color).to_owned()),
                 stroke: None,
-                visible_mask: None,
+                visible_mask: Some("masks/visible_shape_000.png".to_owned()),
                 amodal_mask: None,
             }],
             groups: vec![],

@@ -3,8 +3,11 @@ use clap::{Args, Parser, Subcommand};
 use morphea_core::{
     SCHEMA_VERSION,
     eval::{EvaluationOptions, EvaluationReport},
-    fixtures::{discover_fixture_directories, generate_minimal_golden_set},
-    raster::{LayerMaskOptions, analyze_raster_to_layer_mask_bundle, write_layer_mask_bundle},
+    fixtures::{GroundTruth, discover_fixture_directories, generate_minimal_golden_set, read_json},
+    raster::{
+        LayerMaskOptions, analyze_raster_to_layer_mask_bundle,
+        attach_visible_iou_from_ground_truth, write_layer_mask_bundle,
+    },
 };
 use std::{fs, path::PathBuf};
 
@@ -101,6 +104,12 @@ struct AnalyzeArgs {
     /// Maximum exact RGBA palette entries to keep.
     #[arg(long, default_value_t = 16)]
     max_palette_entries: usize,
+    /// Optional fixture ground_truth.json for visible segment IoU.
+    #[arg(long)]
+    ground_truth: Option<PathBuf>,
+    /// Root directory for paths referenced by ground_truth.json.
+    #[arg(long)]
+    ground_truth_root: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]
@@ -223,7 +232,7 @@ fn eval_smoke(args: EvalSmokeArgs) -> anyhow::Result<()> {
 fn analyze(args: AnalyzeArgs) -> anyhow::Result<()> {
     fs::create_dir_all(&args.output)
         .with_context(|| format!("failed to create {}", args.output.display()))?;
-    let bundle = analyze_raster_to_layer_mask_bundle(
+    let mut bundle = analyze_raster_to_layer_mask_bundle(
         args.input.display().to_string(),
         &args.input,
         Some(&args.output),
@@ -233,6 +242,17 @@ fn analyze(args: AnalyzeArgs) -> anyhow::Result<()> {
         },
     )
     .with_context(|| format!("failed to analyze {}", args.input.display()))?;
+    if let Some(ground_truth_path) = &args.ground_truth {
+        let ground_truth: GroundTruth = read_json(ground_truth_path)
+            .with_context(|| format!("failed to read {}", ground_truth_path.display()))?;
+        let ground_truth_root = args
+            .ground_truth_root
+            .clone()
+            .or_else(|| ground_truth_path.parent().map(PathBuf::from))
+            .context("ground truth path has no parent and --ground-truth-root was not provided")?;
+        attach_visible_iou_from_ground_truth(&mut bundle, &ground_truth, ground_truth_root)
+            .with_context(|| "failed to compute visible segment IoU")?;
+    }
     let bundle_path = args.output.join("layer_mask_bundle.json");
     write_layer_mask_bundle(&bundle_path, &bundle)
         .with_context(|| format!("failed to write {}", bundle_path.display()))?;
@@ -242,6 +262,11 @@ fn analyze(args: AnalyzeArgs) -> anyhow::Result<()> {
             "bundle": bundle_path,
             "segments": bundle.segments.len(),
             "visible_pixels": bundle.image.visible_pixels,
+            "max_visible_iou": bundle
+                .segments
+                .iter()
+                .filter_map(|segment| segment.visible_iou)
+                .fold(None, |best: Option<f64>, value| Some(best.map_or(value, |best| best.max(value)))),
         }))?
     );
     Ok(())
