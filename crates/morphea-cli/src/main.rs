@@ -3,9 +3,12 @@ use clap::{Args, Parser, Subcommand};
 use morphea_core::{
     SCHEMA_VERSION,
     eval::{EvaluationOptions, EvaluationReport},
-    fixtures::{GroundTruth, discover_fixture_directories, generate_minimal_golden_set, read_json},
+    fixtures::{
+        FixtureBundle, GroundTruth, discover_fixture_directories, generate_minimal_golden_set,
+        read_json,
+    },
     raster::{
-        LayerMaskOptions, analyze_raster_to_layer_mask_bundle,
+        LayerMaskBundle, LayerMaskOptions, analyze_raster_to_layer_mask_bundle,
         attach_visible_iou_from_ground_truth, write_layer_mask_bundle,
     },
 };
@@ -26,7 +29,7 @@ enum Command {
     /// Evaluate fixtures or output artifacts.
     Eval(EvalCommand),
     /// Analyze raster evidence without final vectorization.
-    Analyze(AnalyzeArgs),
+    Analyze(AnalyzeCommand),
     /// Vectorize a raster input.
     Vectorize(VectorizeArgs),
     /// Print machine-readable version information.
@@ -95,9 +98,23 @@ struct EvalSmokeArgs {
 }
 
 #[derive(Debug, Args)]
-struct AnalyzeArgs {
+struct AnalyzeCommand {
+    #[command(subcommand)]
+    command: Option<AnalyzeSubcommand>,
+    #[command(flatten)]
+    input_args: AnalyzeInputArgs,
+}
+
+#[derive(Debug, Subcommand)]
+enum AnalyzeSubcommand {
+    /// Run analysis over the Golden smoke fixture set.
+    Smoke(AnalyzeSmokeArgs),
+}
+
+#[derive(Debug, Args, Clone)]
+struct AnalyzeInputArgs {
     /// Input raster or fixture path.
-    input: PathBuf,
+    input: Option<PathBuf>,
     /// Output directory for layer-mask bundle artifacts.
     #[arg(short, long, default_value = "target/analyze")]
     output: PathBuf,
@@ -110,6 +127,22 @@ struct AnalyzeArgs {
     /// Root directory for paths referenced by ground_truth.json.
     #[arg(long)]
     ground_truth_root: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+struct AnalyzeSmokeArgs {
+    /// Root directory containing Golden fixture directories.
+    #[arg(long, default_value = "fixtures/golden")]
+    fixtures: PathBuf,
+    /// Output directory for per-fixture layer-mask bundle artifacts.
+    #[arg(long, default_value = "target/analyze/smoke")]
+    output: PathBuf,
+    /// Minimum best visible IoU required for each fixture with visible masks.
+    #[arg(long, default_value_t = 0.99)]
+    min_visible_iou: f64,
+    /// Maximum exact RGBA palette entries to keep.
+    #[arg(long, default_value_t = 16)]
+    max_palette_entries: usize,
 }
 
 #[derive(Debug, Args)]
@@ -126,7 +159,7 @@ fn main() -> anyhow::Result<()> {
             FixturesSubcommand::Generate(args) => generate_fixtures(args),
         },
         Command::Eval(command) => eval_command(command),
-        Command::Analyze(args) => analyze(args),
+        Command::Analyze(command) => analyze_command(command),
         Command::Vectorize(args) => not_implemented("vectorize", args.input),
         Command::Version => {
             let version = serde_json::json!({
@@ -229,47 +262,140 @@ fn eval_smoke(args: EvalSmokeArgs) -> anyhow::Result<()> {
     }
 }
 
-fn analyze(args: AnalyzeArgs) -> anyhow::Result<()> {
-    fs::create_dir_all(&args.output)
-        .with_context(|| format!("failed to create {}", args.output.display()))?;
-    let mut bundle = analyze_raster_to_layer_mask_bundle(
-        args.input.display().to_string(),
-        &args.input,
-        Some(&args.output),
-        LayerMaskOptions {
-            max_palette_entries: args.max_palette_entries,
-            ..LayerMaskOptions::default()
-        },
-    )
-    .with_context(|| format!("failed to analyze {}", args.input.display()))?;
-    if let Some(ground_truth_path) = &args.ground_truth {
-        let ground_truth: GroundTruth = read_json(ground_truth_path)
-            .with_context(|| format!("failed to read {}", ground_truth_path.display()))?;
-        let ground_truth_root = args
-            .ground_truth_root
-            .clone()
-            .or_else(|| ground_truth_path.parent().map(PathBuf::from))
-            .context("ground truth path has no parent and --ground-truth-root was not provided")?;
-        attach_visible_iou_from_ground_truth(&mut bundle, &ground_truth, ground_truth_root)
-            .with_context(|| "failed to compute visible segment IoU")?;
+fn analyze_command(command: AnalyzeCommand) -> anyhow::Result<()> {
+    match command.command {
+        Some(AnalyzeSubcommand::Smoke(args)) => analyze_smoke(args),
+        None => analyze_input(command.input_args),
     }
-    let bundle_path = args.output.join("layer_mask_bundle.json");
-    write_layer_mask_bundle(&bundle_path, &bundle)
-        .with_context(|| format!("failed to write {}", bundle_path.display()))?;
+}
+
+fn analyze_input(args: AnalyzeInputArgs) -> anyhow::Result<()> {
+    let input = args
+        .input
+        .as_ref()
+        .context("input path is required unless an analyze subcommand is used")?;
+    let (bundle_path, bundle) = analyze_to_output(
+        input,
+        &args.output,
+        args.max_palette_entries,
+        args.ground_truth.as_ref(),
+        args.ground_truth_root.as_ref(),
+    )?;
     println!(
         "{}",
         serde_json::to_string_pretty(&serde_json::json!({
             "bundle": bundle_path,
             "segments": bundle.segments.len(),
             "visible_pixels": bundle.image.visible_pixels,
-            "max_visible_iou": bundle
-                .segments
-                .iter()
-                .filter_map(|segment| segment.visible_iou)
-                .fold(None, |best: Option<f64>, value| Some(best.map_or(value, |best| best.max(value)))),
+            "max_visible_iou": max_visible_iou(&bundle),
         }))?
     );
     Ok(())
+}
+
+fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
+    let fixtures = discover_fixture_directories(&args.fixtures)
+        .with_context(|| format!("failed to discover fixtures in {}", args.fixtures.display()))?;
+    fs::create_dir_all(&args.output)
+        .with_context(|| format!("failed to create {}", args.output.display()))?;
+
+    let mut failed = Vec::new();
+    let mut results = Vec::new();
+
+    for fixture in fixtures {
+        let bundle = FixtureBundle::load(&fixture.path)
+            .with_context(|| format!("failed to load fixture {}", fixture.path.display()))?;
+        let input = bundle
+            .manifest
+            .inputs
+            .first()
+            .context("fixture has no raster inputs")?;
+        let input_path = fixture.path.join(&input.path);
+        let ground_truth_path = fixture.path.join(&bundle.manifest.ground_truth);
+        let output_dir = args.output.join(&fixture.fixture_id);
+        let (bundle_path, analyzed) = analyze_to_output(
+            &input_path,
+            &output_dir,
+            args.max_palette_entries,
+            Some(&ground_truth_path),
+            Some(&fixture.path),
+        )?;
+        let best_iou = max_visible_iou(&analyzed);
+        let passed = best_iou
+            .map(|value| value >= args.min_visible_iou)
+            .unwrap_or(true);
+        if !passed {
+            failed.push(fixture.fixture_id.clone());
+        }
+        results.push(serde_json::json!({
+            "fixture_id": fixture.fixture_id,
+            "bundle": bundle_path,
+            "segments": analyzed.segments.len(),
+            "visible_pixels": analyzed.image.visible_pixels,
+            "max_visible_iou": best_iou,
+            "passed": passed,
+        }));
+    }
+
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&serde_json::json!({
+            "passed": failed.is_empty(),
+            "output": args.output,
+            "min_visible_iou": args.min_visible_iou,
+            "fixtures": results,
+        }))?
+    );
+
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        anyhow::bail!("analyze smoke failed for fixtures: {}", failed.join(", "))
+    }
+}
+
+fn analyze_to_output(
+    input: &PathBuf,
+    output: &PathBuf,
+    max_palette_entries: usize,
+    ground_truth: Option<&PathBuf>,
+    ground_truth_root: Option<&PathBuf>,
+) -> anyhow::Result<(PathBuf, LayerMaskBundle)> {
+    fs::create_dir_all(output).with_context(|| format!("failed to create {}", output.display()))?;
+    let mut bundle = analyze_raster_to_layer_mask_bundle(
+        input.display().to_string(),
+        input,
+        Some(output),
+        LayerMaskOptions {
+            max_palette_entries,
+            ..LayerMaskOptions::default()
+        },
+    )
+    .with_context(|| format!("failed to analyze {}", input.display()))?;
+    if let Some(ground_truth_path) = ground_truth {
+        let ground_truth: GroundTruth = read_json(ground_truth_path)
+            .with_context(|| format!("failed to read {}", ground_truth_path.display()))?;
+        let ground_truth_root = ground_truth_root
+            .cloned()
+            .or_else(|| ground_truth_path.parent().map(PathBuf::from))
+            .context("ground truth path has no parent and --ground-truth-root was not provided")?;
+        attach_visible_iou_from_ground_truth(&mut bundle, &ground_truth, ground_truth_root)
+            .with_context(|| "failed to compute visible segment IoU")?;
+    }
+    let bundle_path = output.join("layer_mask_bundle.json");
+    write_layer_mask_bundle(&bundle_path, &bundle)
+        .with_context(|| format!("failed to write {}", bundle_path.display()))?;
+    Ok((bundle_path, bundle))
+}
+
+fn max_visible_iou(bundle: &LayerMaskBundle) -> Option<f64> {
+    bundle
+        .segments
+        .iter()
+        .filter_map(|segment| segment.visible_iou)
+        .fold(None, |best: Option<f64>, value| {
+            Some(best.map_or(value, |best| best.max(value)))
+        })
 }
 
 fn not_implemented(command: &str, input: PathBuf) -> anyhow::Result<()> {
