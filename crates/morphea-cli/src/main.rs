@@ -83,6 +83,9 @@ struct EvalFixtureArgs {
     /// Optional directory for rendered comparison artifacts.
     #[arg(long)]
     artifacts: Option<PathBuf>,
+    /// Evaluate the current faithful contour baseline instead of source self-render parity.
+    #[arg(long)]
+    baseline_vectorize: bool,
 }
 
 #[derive(Debug, Args)]
@@ -96,6 +99,9 @@ struct EvalSmokeArgs {
     /// Also emit rendered-source and diff artifacts.
     #[arg(long)]
     artifacts: bool,
+    /// Evaluate the current faithful contour baseline instead of source self-render parity.
+    #[arg(long)]
+    baseline_vectorize: bool,
 }
 
 #[derive(Debug, Args)]
@@ -203,6 +209,7 @@ fn eval_fixture(args: EvalFixtureArgs) -> anyhow::Result<()> {
         fixture,
         EvaluationOptions {
             artifacts_dir: args.artifacts,
+            baseline_vectorize: args.baseline_vectorize,
         },
     )
     .with_context(|| format!("failed to evaluate fixture {}", fixture.display()))?;
@@ -238,11 +245,14 @@ fn eval_smoke(args: EvalSmokeArgs) -> anyhow::Result<()> {
         fs::create_dir_all(&fixture_output)
             .with_context(|| format!("failed to create {}", fixture_output.display()))?;
         let artifacts_dir = args.artifacts.then(|| fixture_output.join("artifacts"));
-        let report =
-            EvaluationReport::evaluate_fixture(&fixture.path, EvaluationOptions { artifacts_dir })
-                .with_context(|| {
-                    format!("failed to evaluate fixture {}", fixture.path.display())
-                })?;
+        let report = EvaluationReport::evaluate_fixture(
+            &fixture.path,
+            EvaluationOptions {
+                artifacts_dir,
+                baseline_vectorize: args.baseline_vectorize,
+            },
+        )
+        .with_context(|| format!("failed to evaluate fixture {}", fixture.path.display()))?;
         let report_path = fixture_output.join("report.json");
         fs::write(&report_path, serde_json::to_string_pretty(&report)?)
             .with_context(|| format!("failed to write {}", report_path.display()))?;

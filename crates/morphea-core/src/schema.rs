@@ -58,6 +58,7 @@ pub enum ArtifactKind {
     ExpectedMetrics,
     EvaluationReport,
     RenderedRaster,
+    VectorizedSvg,
     LayerMaskBundle,
     SceneGraph,
     Heatmap,

@@ -4,6 +4,7 @@ use crate::{
         render_svg_to_rgba,
     },
     schema::{ArtifactRef, ExportProfile, Metadata, ProducerInfo, Warning, default_schema_version},
+    vectorize::vectorize_visible_alpha_baseline,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -84,6 +85,7 @@ pub enum MetricGateStatus {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct EvaluationOptions {
     pub artifacts_dir: Option<PathBuf>,
+    pub baseline_vectorize: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -188,16 +190,28 @@ impl EvaluationReport {
         let started = std::time::Instant::now();
         let bundle = FixtureBundle::load(path)?;
         let mut report = Self::empty_for_fixture(&bundle, started.elapsed());
-        let comparison = compare_source_render(&bundle, options.artifacts_dir.as_deref())?;
-
-        report.render_metrics = comparison.metrics;
-        report.timing.render_calls = 1;
-        report.artifacts = comparison.artifacts;
-        report.gate_results = evaluate_metric_gates(&bundle.expected_metrics.gates, &report);
-        report.passed = !report
-            .gate_results
-            .iter()
-            .any(|gate| gate.blocking && matches!(gate.status, MetricGateStatus::Failed));
+        if options.baseline_vectorize {
+            let comparison =
+                compare_baseline_vectorization(&bundle, options.artifacts_dir.as_deref())?;
+            report.profile = ExportProfile::Faithful;
+            report.render_metrics = comparison.metrics;
+            report.editability_metrics = comparison.editability_metrics;
+            report.timing.render_calls = 1;
+            report.artifacts = comparison.artifacts;
+            report.warnings = vec![baseline_gate_warning()];
+            report.gate_results = vec![];
+            report.passed = true;
+        } else {
+            let comparison = compare_source_render(&bundle, options.artifacts_dir.as_deref())?;
+            report.render_metrics = comparison.metrics;
+            report.timing.render_calls = 1;
+            report.artifacts = comparison.artifacts;
+            report.gate_results = evaluate_metric_gates(&bundle.expected_metrics.gates, &report);
+            report.passed = !report
+                .gate_results
+                .iter()
+                .any(|gate| gate.blocking && matches!(gate.status, MetricGateStatus::Failed));
+        }
         report.timing.elapsed_ms = started.elapsed().as_millis();
         Ok(report)
     }
@@ -212,10 +226,67 @@ fn not_vectorized_warning() -> Warning {
     }
 }
 
+fn baseline_gate_warning() -> Warning {
+    Warning {
+        code: "baseline_vectorization_gates_not_enforced".to_owned(),
+        message:
+            "Baseline vectorization was compared against the fixture raster, but fixture expected_metrics gates are currently self-render gates and were not enforced."
+                .to_owned(),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderComparison {
     pub metrics: RenderMetrics,
     pub artifacts: Vec<ArtifactRef>,
+}
+
+struct BaselineVectorizationComparison {
+    metrics: RenderMetrics,
+    editability_metrics: EditabilityMetrics,
+    artifacts: Vec<ArtifactRef>,
+}
+
+fn compare_baseline_vectorization(
+    bundle: &FixtureBundle,
+    artifacts_dir: Option<&Path>,
+) -> Result<BaselineVectorizationComparison, FixtureError> {
+    let input =
+        bundle.manifest.inputs.first().ok_or_else(|| {
+            FixtureError::MissingArtifact("fixture has no raster inputs".to_owned())
+        })?;
+    let input_path = bundle.base_path.join(&input.path);
+    let vectorization = vectorize_visible_alpha_baseline(&input_path)
+        .map_err(|err| FixtureError::Render(err.to_string()))?;
+    let comparison_artifacts_dir = artifacts_dir.map(|dir| dir.join("baseline-vector"));
+    let comparison = compare_svg_to_raster(
+        &vectorization.svg,
+        &input_path,
+        comparison_artifacts_dir.as_deref(),
+    )?;
+
+    let mut artifacts = comparison.artifacts;
+    if let Some(artifacts_dir) = artifacts_dir {
+        fs::create_dir_all(artifacts_dir)?;
+        let svg_path = artifacts_dir.join("baseline-vector.svg");
+        fs::write(&svg_path, &vectorization.svg)?;
+        artifacts.push(ArtifactRef {
+            kind: crate::schema::ArtifactKind::VectorizedSvg,
+            path: svg_path.display().to_string(),
+            width: Some(input.width),
+            height: Some(input.height),
+            sha256: None,
+        });
+    }
+
+    Ok(BaselineVectorizationComparison {
+        metrics: comparison.metrics,
+        editability_metrics: EditabilityMetrics {
+            path_count: Some(vectorization.path_count),
+            node_count: Some(vectorization.node_count),
+        },
+        artifacts,
+    })
 }
 
 pub fn compare_svg_to_raster(
