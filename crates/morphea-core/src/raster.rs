@@ -53,6 +53,7 @@ pub struct ImageEvidence {
     pub height: u32,
     pub visible_pixels: u64,
     pub transparent_pixels: u64,
+    pub uncertain_pixels: u64,
     pub effective_resolution: EffectiveResolution,
 }
 
@@ -115,12 +116,16 @@ pub fn analyze_raster_to_layer_mask_bundle(
     let raw = image.as_raw();
 
     let mut transparent_pixels = 0_u64;
+    let mut uncertain_pixels = 0_u64;
     let mut counts: BTreeMap<[u8; 4], u64> = BTreeMap::new();
     for pixel in raw.chunks_exact(4) {
         let rgba = [pixel[0], pixel[1], pixel[2], pixel[3]];
         if rgba[3] == 0 {
             transparent_pixels += 1;
             continue;
+        }
+        if rgba[3] < 255 {
+            uncertain_pixels += 1;
         }
         *counts.entry(rgba).or_default() += 1;
     }
@@ -193,6 +198,32 @@ pub fn analyze_raster_to_layer_mask_bundle(
                 height: Some(height),
                 sha256: None,
             });
+
+            let ignored_background_path = output_dir.join("ignored-background.png");
+            write_alpha_class_png(
+                &ignored_background_path,
+                raw,
+                width,
+                height,
+                AlphaClass::Transparent,
+            )?;
+            overlays.push(ArtifactRef {
+                kind: ArtifactKind::LayerMaskBundle,
+                path: ignored_background_path.display().to_string(),
+                width: Some(width),
+                height: Some(height),
+                sha256: None,
+            });
+
+            let uncertainty_path = output_dir.join("uncertainty.png");
+            write_alpha_class_png(&uncertainty_path, raw, width, height, AlphaClass::Partial)?;
+            overlays.push(ArtifactRef {
+                kind: ArtifactKind::LayerMaskBundle,
+                path: uncertainty_path.display().to_string(),
+                width: Some(width),
+                height: Some(height),
+                sha256: None,
+            });
         }
     }
 
@@ -204,6 +235,7 @@ pub fn analyze_raster_to_layer_mask_bundle(
             height,
             visible_pixels: u64::from(width) * u64::from(height) - transparent_pixels,
             transparent_pixels,
+            uncertain_pixels,
             effective_resolution: EffectiveResolution {
                 width,
                 height,
@@ -433,6 +465,40 @@ fn write_overlay_png(
     buffer
         .save(path)
         .map_err(|err| RasterError::Image(err.to_string()))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AlphaClass {
+    Transparent,
+    Partial,
+}
+
+fn write_alpha_class_png(
+    path: impl AsRef<Path>,
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    alpha_class: AlphaClass,
+) -> Result<(), RasterError> {
+    let mut rgba = Vec::with_capacity(raw.len());
+    for pixel in raw.chunks_exact(4) {
+        let selected = match alpha_class {
+            AlphaClass::Transparent => pixel[3] == 0,
+            AlphaClass::Partial => pixel[3] > 0 && pixel[3] < 255,
+        };
+        let value = if selected { 255 } else { 0 };
+        rgba.extend_from_slice(&[value, value, value, 255]);
+    }
+
+    image::save_buffer_with_format(
+        path,
+        &rgba,
+        width,
+        height,
+        image::ColorType::Rgba8,
+        image::ImageFormat::Png,
+    )
+    .map_err(|err| RasterError::Image(err.to_string()))
 }
 
 fn overlay_colors() -> &'static [[u8; 4]] {

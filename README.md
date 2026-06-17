@@ -160,7 +160,7 @@ cargo run -- analyze fixtures/golden/primitive-circle-solid/input-512.png --outp
 
 Current `eval` validates fixture metadata, renders `source.svg` with `resvg`, compares it against the first fixture raster, evaluates available metric gates, and emits a schema-valid `EvaluationReport`. Real vector-output comparison starts once the vectorizer exists.
 
-Current `analyze` emits an initial `LayerMaskBundle` with exact palette evidence, dominant color-family segments, segment masks, an overlay, and optional visible IoU when fixture ground truth is provided.
+Current `analyze` emits an initial `LayerMaskBundle` with exact palette evidence, dominant color-family segments, segment masks, segment/background/uncertainty overlays, and optional visible IoU when fixture ground truth is provided.
 
 ## Non-Goals
 

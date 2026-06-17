@@ -12,7 +12,7 @@ This document records implementation progress against [Implementation Milestones
 | M0 Repository and Runtime Foundation | In progress, runnable | Rust workspace, CLI skeleton, shared schemas, fixture validation, empty `EvaluationReport`, and tests exist. |
 | M1a Fixture generator and schemas | Started | `morphea fixtures generate` creates ten primitive Golden fixture bundles with SVG, PNGs, visible masks, ground truth, and expected metrics. |
 | M1b Evaluation harness | Started | `eval` renders `source.svg` with `resvg`, compares it against the first fixture raster, reports pixel/local max/edge error, emits gate results, and can emit rendered-source, heatmap, and edge-diff artifacts. |
-| M2 Raster evidence and LayerMaskBundle baseline | Started | `analyze` emits exact palette evidence, dominant color-family segments, segment masks, an overlay, and visible segment IoU when fixture ground truth is provided. |
+| M2 Raster evidence and LayerMaskBundle baseline | Started | `analyze` emits exact palette evidence, dominant color-family segments, segment masks, segment/background/uncertainty overlays, and visible segment IoU when fixture ground truth is provided. |
 
 ## Implemented Artifacts
 
@@ -74,7 +74,6 @@ Yes. They are cheap for single-shape primitive fixtures and unlock M2's visible 
 
 ## Next Implementation Steps
 
-1. Add ignored-background and uncertainty overlays.
-2. Add path/node placeholder extraction once a vector output exists.
-3. Replace the initial simple edge metric with a more robust edge metric if it fails real fixture review.
-4. Add CI wiring once repository hosting/CI choice is known.
+1. Add path/node placeholder extraction once a vector output exists.
+2. Replace the initial simple edge metric with a more robust edge metric if it fails real fixture review.
+3. Add CI wiring once repository hosting/CI choice is known.
