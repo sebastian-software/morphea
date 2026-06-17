@@ -1,0 +1,24 @@
+[workspace]
+members = [
+  "crates/morphea-cli",
+  "crates/morphea-core",
+]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/morphea/morphea"
+rust-version = "1.87"
+version = "0.1.0"
+
+[workspace.dependencies]
+anyhow = "1.0.100"
+clap = { version = "4.5.53", features = ["derive"] }
+image = { version = "0.25.9", default-features = false, features = ["png"] }
+morphea-core = { path = "crates/morphea-core" }
+resvg = { version = "=0.47.0", default-features = false }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.145"
+thiserror = "2.0.17"
+
