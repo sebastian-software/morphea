@@ -48,6 +48,9 @@ pub fn vectorize_visible_alpha_editable(
     if let Some(rect) = detect_solid_axis_aligned_rectangle(&mask, width, height) {
         return Ok(rect_vectorization(width, height, fill, rect));
     }
+    if let Some(ellipse) = detect_solid_axis_aligned_ellipse(&mask, width, height) {
+        return Ok(ellipse_vectorization(width, height, fill, ellipse));
+    }
 
     Ok(contour_baseline_from_mask(&mask, width, height, fill))
 }
@@ -122,7 +125,101 @@ fn rect_vectorization(
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Ellipse {
+    cx: f64,
+    cy: f64,
+    rx: f64,
+    ry: f64,
+}
+
+fn ellipse_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    fill: [u8; 4],
+    ellipse: Ellipse,
+) -> BaselineVectorization {
+    let element = if (ellipse.rx - ellipse.ry).abs() < 0.001 {
+        format!(
+            r#"<circle cx="{}" cy="{}" r="{}" fill="{}"/>"#,
+            format_number(ellipse.cx),
+            format_number(ellipse.cy),
+            format_number(ellipse.rx),
+            rgba_to_css(fill),
+        )
+    } else {
+        format!(
+            r#"<ellipse cx="{}" cy="{}" rx="{}" ry="{}" fill="{}"/>"#,
+            format_number(ellipse.cx),
+            format_number(ellipse.cy),
+            format_number(ellipse.rx),
+            format_number(ellipse.ry),
+            rgba_to_css(fill),
+        )
+    };
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{element}</svg>
+"#,
+    );
+    BaselineVectorization {
+        svg,
+        path_count: 1,
+        node_count: 4,
+    }
+}
+
 fn detect_solid_axis_aligned_rectangle(mask: &[u8], width: u32, height: u32) -> Option<Rect> {
+    let (rect, visible) = visible_bounding_rect(mask, width, height)?;
+
+    if visible != u64::from(rect.width) * u64::from(rect.height) {
+        return None;
+    }
+
+    Some(rect)
+}
+
+fn detect_solid_axis_aligned_ellipse(mask: &[u8], width: u32, height: u32) -> Option<Ellipse> {
+    let (rect, visible) = visible_bounding_rect(mask, width, height)?;
+    if rect.width < 8 || rect.height < 8 {
+        return None;
+    }
+
+    let ellipse = Ellipse {
+        cx: f64::from(rect.x) + f64::from(rect.width) / 2.0,
+        cy: f64::from(rect.y) + f64::from(rect.height) / 2.0,
+        rx: f64::from(rect.width) / 2.0,
+        ry: f64::from(rect.height) / 2.0,
+    };
+
+    let mut mismatches = 0_u64;
+    let mut union = 0_u64;
+    for y in rect.y..(rect.y + rect.height) {
+        for x in rect.x..(rect.x + rect.width) {
+            let actual = is_on(mask, width, height, x, y);
+            let expected = point_inside_ellipse(x, y, ellipse, 0.06);
+            if actual || expected {
+                union += 1;
+            }
+            if actual != expected {
+                mismatches += 1;
+            }
+        }
+    }
+
+    if union == 0 {
+        return None;
+    }
+
+    let mismatch_ratio = mismatches as f64 / union as f64;
+    let fill_ratio = visible as f64 / (f64::from(rect.width) * f64::from(rect.height));
+    if mismatch_ratio <= 0.08 && (0.65..=0.86).contains(&fill_ratio) {
+        Some(ellipse)
+    } else {
+        None
+    }
+}
+
+fn visible_bounding_rect(mask: &[u8], width: u32, height: u32) -> Option<(Rect, u64)> {
     let mut min_x = width;
     let mut min_y = height;
     let mut max_x = 0;
@@ -145,17 +242,21 @@ fn detect_solid_axis_aligned_rectangle(mask: &[u8], width: u32, height: u32) -> 
         return None;
     }
 
-    let rect = Rect {
-        x: min_x,
-        y: min_y,
-        width: max_x - min_x + 1,
-        height: max_y - min_y + 1,
-    };
-    if visible != u64::from(rect.width) * u64::from(rect.height) {
-        return None;
-    }
+    Some((
+        Rect {
+            x: min_x,
+            y: min_y,
+            width: max_x - min_x + 1,
+            height: max_y - min_y + 1,
+        },
+        visible,
+    ))
+}
 
-    Some(rect)
+fn point_inside_ellipse(x: u32, y: u32, ellipse: Ellipse, tolerance: f64) -> bool {
+    let px = (f64::from(x) + 0.5 - ellipse.cx) / ellipse.rx;
+    let py = (f64::from(y) + 0.5 - ellipse.cy) / ellipse.ry;
+    px * px + py * py <= 1.0 + tolerance
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -307,6 +408,17 @@ fn rgba_to_css(rgba: [u8; 4]) -> String {
     }
 }
 
+fn format_number(value: f64) -> String {
+    if (value.fract()).abs() < 0.001 {
+        format!("{}", value.round() as u32)
+    } else {
+        format!("{value:.3}")
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_owned()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -368,5 +480,34 @@ mod tests {
     fn rejects_non_rectangular_mask_as_rectangle() {
         let mask = vec![0, 0, 0, 0, 255, 0, 0, 255, 255];
         assert_eq!(detect_solid_axis_aligned_rectangle(&mask, 3, 3), None);
+    }
+
+    #[test]
+    fn detects_simple_axis_aligned_ellipse() {
+        let width = 41;
+        let height = 29;
+        let ellipse = Ellipse {
+            cx: 20.5,
+            cy: 14.5,
+            rx: 20.5,
+            ry: 14.5,
+        };
+        let mask: Vec<u8> = (0..height)
+            .flat_map(|y| {
+                (0..width).map(move |x| {
+                    if point_inside_ellipse(x, y, ellipse, 0.0) {
+                        255
+                    } else {
+                        0
+                    }
+                })
+            })
+            .collect();
+        assert!(detect_solid_axis_aligned_ellipse(&mask, width, height).is_some());
+    }
+
+    #[test]
+    fn formats_integer_like_number_without_decimal() {
+        assert_eq!(format_number(144.0), "144");
     }
 }

@@ -161,13 +161,14 @@ cargo run -- analyze fixtures/golden/primitive-circle-solid/input-512.png --outp
 cargo run -- analyze smoke --output target/analyze/smoke
 cargo run -- vectorize fixtures/golden/primitive-circle-solid/input-512.png --output target/vectorize/primitive-circle-solid.svg --artifacts target/vectorize/primitive-circle-solid-artifacts
 cargo run -- vectorize fixtures/golden/primitive-rectangle-solid/input-512.png --profile editable --output target/vectorize/primitive-rectangle-editable.svg --artifacts target/vectorize/primitive-rectangle-editable-artifacts
+cargo run -- vectorize fixtures/golden/primitive-circle-solid/input-512.png --profile editable --output target/vectorize/primitive-circle-editable.svg --artifacts target/vectorize/primitive-circle-editable-artifacts
 ```
 
 Current `eval` validates fixture metadata, renders `source.svg` with `resvg`, compares it against the first fixture raster, evaluates available metric gates, and emits a schema-valid `EvaluationReport`. With `--baseline-vectorize`, it evaluates the current faithful contour baseline and enforces baseline-specific render/editability gates from `expected_metrics.json`.
 
 Current `analyze` emits an initial `LayerMaskBundle` with exact palette evidence, dominant color-family segments, segment masks, segment/background/uncertainty/artifact-risk overlays, and optional visible IoU when fixture ground truth is provided. `analyze smoke` runs that evidence pass over the Golden corpus and fails if a fixture with visible masks falls below the configured best-visible-IoU threshold.
 
-Current `vectorize` emits a first faithful contour baseline from visible-alpha masks, reports path/node counts, and compares the rendered SVG back against the input raster. `--profile editable` currently adds a conservative exact-rectangle recovery path and otherwise falls back to the faithful contour baseline.
+Current `vectorize` emits a first faithful contour baseline from visible-alpha masks, reports path/node counts, and compares the rendered SVG back against the input raster. `--profile editable` currently adds conservative exact rectangle, circle, and ellipse recovery paths and otherwise falls back to the faithful contour baseline.
 
 ## Non-Goals
 
