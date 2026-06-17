@@ -38,3 +38,7 @@ ADRs are used to capture durable decisions about goals, architecture, modeling c
 | [0017](0017-use-reference-informed-not-reference-driven-design.md) | Accepted | Use reference-informed, not reference-driven design |
 | [0018](0018-group-letterforms-without-ocr.md) | Accepted | Group letterforms without OCR |
 | [0019](0019-prioritize-high-quality-raster-inputs-first.md) | Accepted | Prioritize high-quality raster inputs first |
+| [0020](0020-preserve-centerline-strokes-as-strategic-differentiator.md) | Accepted | Preserve centerline strokes as a strategic differentiator |
+| [0021](0021-support-palette-constraints-as-segmentation-evidence.md) | Accepted | Support palette constraints as segmentation evidence |
+| [0022](0022-separate-export-profiles-from-scene-reconstruction.md) | Accepted | Separate export profiles from scene reconstruction |
+| [0023](0023-treat-segmentation-corrections-as-graph-edits.md) | Accepted | Treat segmentation corrections as graph edits |
