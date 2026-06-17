@@ -225,9 +225,9 @@ Generate:
 
 Ground truth should label these as deferred material regions and define acceptable fallback rules.
 
-### 6. Text-Like Scenes
+### 6. Lettering-Like Scenes
 
-Purpose: classify text-like regions before full OCR/font recovery exists.
+Purpose: classify and group lettering-like regions without requiring OCR or font recovery.
 
 Generate:
 
@@ -362,9 +362,4 @@ Without synthetic ground truth, these errors are hard to score objectively.
 
 ## Open Questions
 
-- Should masks be stored as PNG, RLE, or binary arrays?
-- Which layer-mask bundle fields are mandatory for the first implementation?
-- Should shape ids be embedded into SVG attributes for debugging?
-- Which renderer should produce canonical input rasters?
-- How much generated fixture data belongs in git?
-- Should the generator support intentionally invalid or browser-specific SVG edge cases later?
+Open planning questions are tracked centrally in [Open questions](open-questions.md). This document owns fixture-generation design details; questions promoted to project-level decisions should be mirrored in the central tracker.

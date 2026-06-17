@@ -1,6 +1,7 @@
 # Pixel-to-Vector Engine: Working Document
 
 Date: 2026-06-17
+Status: Proposed
 
 Working language: English. All architecture notes, implementation plans, code comments, issue descriptions, PR descriptions, and technical discussions for this project should use English unless there is a specific reason to quote or preserve non-English source material.
 
@@ -35,7 +36,7 @@ Raster Image
   -> simplification and SVG export
 ```
 
-The renderer remains the source of truth: candidate SVG scenes are rasterized and compared against the original. The canonical internal evaluator should use `resvg`; browser rendering can be added later as a compatibility check. AI provides hypotheses, groupings, and semantic priors, but it does not produce final SVG code without verification.
+Rendering remains the primary visual gate: candidate SVG scenes are rasterized and compared against the original. The canonical internal evaluator should use `resvg`; browser/editor rendering samples can be added as compatibility checks. AI provides hypotheses, groupings, and semantic priors, but it does not produce final SVG code without verification.
 
 ## Technical Architecture Direction
 
@@ -350,7 +351,7 @@ The engine should support multiple output profiles:
 - `tiny`: minified SVG code; structure is less important.
 - `hybrid`: SVG plus embedded raster islands for locally unsuitable areas.
 
-Default for the core goal: `faithful-editable`.
+Default for the core goal: `faithful-editable`, a policy that balances faithful and editable output rather than a separate export-profile enum value.
 
 Export profiles are policy layers over the internal scene graph. Reconstruction should keep the richest known structure; export decides whether to preserve strokes or expand outlines, stack shapes or emit abutting/cutout geometry, keep primitives or normalize to paths, and target future compatibility formats such as PDF, EPS, DXF, CAD, or CNC.
 
@@ -391,12 +392,7 @@ The core rule remains: decide locally which representation makes sense.
 
 ## Open Decisions
 
-1. Which sources should be used as the gold-standard test set?
-2. Should raster fallback be allowed in the output, or only in explicit modes?
-3. How strict should the maximum node count be per shape or per image?
-4. Should primitives remain semantically preserved in SVG, or may they be normalized to paths in the final export?
-5. Which AI component should be used: local vision model, API model, SAM-like model, or a combination?
-6. Should the engine become interactive, allowing users to correct segment groups and layers?
+Open planning questions are tracked centrally in [Open questions](docs/open-questions.md).
 
 ## MVP Proposal
 
@@ -409,10 +405,10 @@ MVP scope:
 - Palette extraction with an antialias model.
 - Connected components and Segment Graph.
 - Path extraction for flat-fill segments.
-- Primitive fitting for circles, ellipses, rectangles, polygons, straight segments, arcs, and corners.
+- Primitive fitting according to the canonical MVP primitive set in [ADR 0009](docs/adr/0009-use-shape-first-mvp-scope.md).
 - Basic compound paths, holes, counters, and cutout candidates.
 - Simple layer ordering.
-- Render/compare loop using `resvg` as the canonical evaluator.
+- Render/compare loop using `resvg` as the primary visual evaluation renderer.
 - SVG export with `faithful` and `editable` profiles after the layer-mask stage is useful.
 - Metrics: pixel difference, edge difference, straight-edge error, corner preservation, arc recovery, artifact overfit, unsupported-detail rate, node count, primitive ratio.
 

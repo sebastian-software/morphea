@@ -26,6 +26,8 @@ The first implementation milestone is not "PNG in, SVG out." It is deterministic
 
 Goal: create the runnable project skeleton and stable data contracts.
 
+Effort: M. Risk: Medium. Type: Engineering foundation.
+
 Implementation:
 
 - Create the initial Rust workspace for the deterministic core.
@@ -54,9 +56,18 @@ Acceptance:
 
 Goal: make quality measurable before vectorization.
 
+Effort: L. Risk: Medium. Type: Engineering foundation with fixture-design risk.
+
+Split M1 into two tracks:
+
+- M1a fixture generator and schemas: minimal primitive generator, `ground_truth.json`, `expected_metrics.json`, deterministic seeds.
+- M1b evaluation harness: `resvg` render comparison, metrics, heatmaps, and report output.
+
 Implementation:
 
 - Implement the first Golden fixture generator for clean high-quality icons, logos, and combination graphics.
+- Start with the minimum ground truth needed for the first 10 primitive fixtures: visible mask, primitive parameters, topology, expected strategy, and basic metrics.
+- Defer amodal masks, centerline masks, and degradation matrix generation until their fixture families are exercised.
 - Generate and commit the first Golden fixtures at `512x512` and `256x256`.
 - Produce `source.svg`, `input-512.png`, `input-256.png`, `ground_truth.json`, `expected_metrics.json`, and `preview.png`.
 - Implement render comparison using `resvg`.
@@ -69,9 +80,15 @@ Acceptance:
 - Evaluation fails when expected metrics are violated.
 - A smoke set of 5-10 primitive Golden fixtures runs locally.
 
+Fallback:
+
+- If fixture generation becomes the bottleneck, hand-author the first 5-10 primitive Golden fixtures and keep the generator scoped to reproducing them deterministically.
+
 ## Milestone M2: Raster Evidence and LayerMaskBundle Baseline
 
 Goal: understand the raster before vector fitting.
+
+Effort: L. Risk: Medium. Type: Engineering foundation.
 
 Implementation:
 
@@ -93,6 +110,8 @@ Acceptance:
 
 Goal: produce useful SVG for simple flat icons and logos.
 
+Effort: L. Risk: Medium. Type: Engineering plus geometry risk.
+
 Implementation:
 
 - Convert flat-fill segment masks into SVG paths using deterministic contour extraction.
@@ -111,6 +130,8 @@ Acceptance:
 
 Goal: reconstruct SVG structure, not only visible contours.
 
+Effort: XL. Risk: High. Type: Load-bearing research bet.
+
 Implementation:
 
 - Add holes, counters, cutouts, compound paths, foreground/background alternatives, latent gap hypotheses, and same-color ambiguity handling.
@@ -125,9 +146,15 @@ Acceptance:
 - Render gates remain strict for high-quality fixtures.
 - Reports include selected construction and rejected alternatives.
 
+Fallback:
+
+- If amodal completion is unreliable, ship visible-remainder output with uncertainty flags and review overlays rather than silently accepting hidden-shape guesses.
+
 ## Milestone M5: Strokes, Repetition, and Lettering Groups
 
 Goal: recover editability beyond filled shapes.
+
+Effort: L. Risk: High. Type: Engineering plus research.
 
 Implementation:
 
@@ -142,9 +169,16 @@ Acceptance:
 - Repeated elements are grouped or represented as instances where supported.
 - Lettering-like fixtures are grouped without requiring recognized text.
 
+Fallback:
+
+- If centerline confidence is low, export filled outlines and record a stroke-reconstruction warning.
+- If lettering grouping is weak, preserve geometry and expose low-confidence group suggestions only.
+
 ## Milestone M6: AI Proposal Layer
 
 Goal: add optional AI assistance without making AI the authority.
+
+Effort: XL. Risk: High. Type: Research integration.
 
 Implementation:
 
@@ -160,9 +194,15 @@ Acceptance:
 - Reports show accepted, rejected, and harmful proposals.
 - Core smoke tests pass with AI disabled.
 
+Fallback:
+
+- Keep AI disabled by default until ablations show measurable improvement.
+
 ## Milestone M7: Robustness, Deferred Materials, and Product Surface
 
 Goal: broaden reliability after high-quality fixtures are stable.
+
+Effort: L. Risk: Medium. Type: Productization and robustness.
 
 Implementation:
 
@@ -170,7 +210,7 @@ Implementation:
 - Detect gradients, shadows, transparency-heavy regions, and raster-unsuitable islands as deferred material or raster fallback.
 - Expand batch mode, deterministic test mode, and API-ready reports.
 - Add selected export-profile compatibility checks.
-- Add browser rendering compatibility checks only for selected fixtures, not as the core evaluator.
+- Add a small browser/editor compatibility sample from the MVP fixture set as an early-warning check, then expand selected checks later.
 
 Acceptance:
 

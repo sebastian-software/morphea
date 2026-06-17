@@ -159,6 +159,21 @@ expected_metrics.json {
 
 ## Shape Families
 
+The generator must track distribution coverage so synthetic success does not become self-overfitting. Each fixture family should record which known real-world construction pattern it covers, and the corpus should periodically compare synthetic failures against real-world qualitative failures.
+
+Coverage dimensions:
+
+- boolean marks and cutouts
+- rotational and mirror symmetry families
+- repeated symbol families
+- stroke topologies and caps/joins
+- counters and hole motifs
+- latent gaps and near-touching shapes
+- same-color overlap ambiguity
+- palette-constrained logos
+- icon-plus-wordmark layouts
+- deferred material regions
+
 ### 1. Primitive Icons
 
 Purpose: prove that clean primitives do not degrade into noisy paths.
@@ -429,7 +444,4 @@ Allow exceptions when a generated artifact is needed to debug or lock a critical
 
 ## Open Questions
 
-- Should Golden fixture PNGs be committed as normal files or Git LFS once the set grows?
-- What exact JSON schema validation tool should be used?
-- Should generator implementation start in Python or Rust once the repo has code?
-- How many masks should be committed in the first Golden batch versus generated on demand?
+Open planning questions are tracked centrally in [Open questions](open-questions.md). This RFC owns fixture-corpus scope and commit policy; project-level decisions should be mirrored in the central tracker.

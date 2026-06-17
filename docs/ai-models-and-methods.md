@@ -460,7 +460,7 @@ Do not start by training an end-to-end raster-to-SVG model. The deterministic en
 | 7 | SAMVG / AmodalSVG | Architecture inspiration | Very aligned with segmentation-first and layer-reconstruction goals. |
 | 8 | StarVector / VFIG | SVG semantic priors | Useful for primitives, hierarchy, and evaluation ideas. |
 | 9 | Depth Anything V2 | Photo/illustration assist | Useful later, not for MVP logos/icons. |
-| 10 | OCR/font models | Text-like regions | Important, but should become a focused subsystem. |
+| 10 | Optional OCR/font models | Lettering-like regions | Useful later as metadata/review aid, but grouping must not require OCR. |
 
 ## Main Risks
 

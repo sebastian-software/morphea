@@ -80,12 +80,15 @@ Morphea should eventually support multiple export profiles:
 - `tiny`: minimize file size and SVG verbosity.
 - `hybrid`: allow embedded raster islands where local vectorization would create misleading or uneditable output.
 
-The default target is `faithful-editable`.
+The default target is `faithful-editable`, meaning a policy that balances the `faithful` and `editable` profiles rather than a sixth export-profile enum value.
 
 ## Current Documentation
 
 - [Working document](pixel-to-vector-engine-working-document.md): evolving architecture notes and design direction.
 - [ADRs](docs/adr/README.md): durable architecture decisions.
+- [Product scope](docs/product-scope.md): target users, delivery form, success criteria, and release gates.
+- [Glossary](docs/glossary.md): canonical terminology and boundary-object spelling.
+- [Open questions](docs/open-questions.md): central tracker for unresolved planning questions.
 - [Competitor landscape](docs/competitors.md): broad competitor and baseline overview.
 - [AI models and methods](docs/ai-models-and-methods.md): research on segmentation, grounding, grouping, amodal reconstruction, SVG-specific VLMs, and Morphea-specific training procedures.
 - [Research branches](docs/research-branches.md): broader method map for segmentation, shape understanding, primitive detection, amodal layering, differentiable optimization, and synthetic training data.
@@ -123,11 +126,12 @@ MVP scope:
 - Palette extraction with antialias modeling.
 - Connected components and segment graph.
 - Path extraction for flat-fill segments.
-- Primitive fitting for circles, ellipses, rectangles, rounded rectangles, and polygons.
+- Primitive fitting according to the canonical MVP primitive set in [ADR 0009](docs/adr/0009-use-shape-first-mvp-scope.md).
+- Layer-mask bundle output before final SVG export.
 - Basic layer ordering.
-- Render/compare loop using `resvg` as the canonical evaluator.
+- Render/compare loop using `resvg` as the primary visual evaluation renderer.
 - SVG export with `faithful` and `editable` profiles.
-- Metrics for pixel difference, edge difference, node count, primitive ratio, and file size.
+- MVP metrics summarized here; the full canonical metric set lives in [Evaluation strategy](docs/evaluation-strategy.md).
 
 Next stages:
 

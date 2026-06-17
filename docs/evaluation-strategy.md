@@ -21,6 +21,8 @@ Morphea should answer these questions for every run:
 
 Early evaluation should be high-quality first. Clean high-resolution raster inputs are the first quality gate because they expose core reconstruction failures without making antialiasing and low-resolution ambiguity the dominant problem.
 
+Synthetic metrics are required but not sufficient for release confidence. A real-world qualitative regression set should be a blocking release gate once the first vectorizer exists, even when construction ground truth is unavailable.
+
 ## Corpus Types
 
 ### 1. Synthetic Ground Truth Corpus
@@ -67,6 +69,8 @@ Use for:
 - comparison against baseline tools where legally allowed
 
 These samples usually lack construction ground truth, so they should not be the main source for editability metrics.
+
+Use them as release gates for obvious visual failures, unacceptable path explosion, editor-cleanup burden, confidence/report quality, and synthetic-vs-real metric drift.
 
 ### 4. Competitor Comparison Set
 
@@ -222,7 +226,8 @@ Required metrics:
 - text-like classification accuracy
 - glyph/path topology match
 - editability mode behavior
-- OCR/font matching can be separate later
+- letterform grouping quality without OCR
+- optional recognized-text metadata accuracy only if a later OCR subsystem is enabled
 
 ### Raster-Unsuitable Regions
 
@@ -243,6 +248,19 @@ Required metrics:
 - mode-dependent behavior
 
 ## Core Metrics
+
+Numeric thresholds are intentionally TBD until M1/M3 produce baseline measurements. Until then, expected metric files should define metric names, direction, and fixture-family ownership; numeric pass/fail values are filled after baseline data exists.
+
+| Metric | Direction | Initial value policy |
+| --- | --- | --- |
+| pixel error | max | TBD after first Golden baseline |
+| edge error | max | TBD after first Golden baseline |
+| visible mask IoU | min | TBD after M2 masks |
+| primitive recovery | min | TBD per fixture family |
+| node count | max | TBD per fixture family |
+| path count | max | TBD per fixture family |
+| centerline distance | max | TBD after M5 stroke fixtures |
+| render call count | max | TBD after M1/M3 perf data |
 
 ### Visual Fidelity
 
@@ -314,6 +332,19 @@ Run the same source scene through degradations:
 - upscaled/downscaled inputs
 
 Measure metric drift and structural stability.
+
+### Performance
+
+Track compute as part of every report:
+
+- elapsed time
+- render-call count
+- candidate count
+- peak memory where available
+- budget settings
+- budget-exhausted or truncated-search warnings
+
+Performance thresholds are calibrated after baseline fixture measurements, then enforced in `core` or `nightly` CI tiers.
 
 ## Evaluation Report
 
@@ -395,6 +426,7 @@ Use tiers:
 
 - `smoke`: tiny fixtures, runs on every change.
 - `core`: representative synthetic cases, runs in CI.
+- `perf`: selected fixture timing and render-call budget checks.
 - `nightly`: larger synthetic matrix and real regression set.
 - `research`: expensive AI/model benchmarks, manual or scheduled.
 
@@ -415,7 +447,4 @@ The first implementation should make `smoke` and `core` cheap enough to run loca
 
 ## Open Questions
 
-- `resvg` is the canonical evaluator for SVG output; which browser compatibility checks should be added later?
-- Should browser rendering differences be part of compatibility testing?
-- Which perceptual metric is worth adding beyond pixel, edge, and OKLab error?
-- How strict should synthetic ground truth be when multiple SVG constructions are visually equivalent?
+Open planning questions are tracked centrally in [Open questions](open-questions.md). This document remains the owner for metric definitions and fixture-family evaluation requirements.
