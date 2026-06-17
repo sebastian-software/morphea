@@ -33,6 +33,10 @@ Research tasks:
 - Evaluation beyond raw pixel similarity.
 - Directly relevant to text/image-to-SVG tasks.
 
+## Morphea Decision
+
+Watch and mine for primitive vocabulary, hierarchy, and evaluation ideas. Do not use direct SVG code generation as the reconstruction authority for MVP quality gates.
+
 ## Gaps and Risks
 
 - Direct SVG code generation may be brittle.

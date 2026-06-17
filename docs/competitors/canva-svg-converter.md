@@ -22,6 +22,8 @@ Canva also markets AI vector generation and SVG editing separately, so raster-to
 
 ## Product Claims
 
+As of the 2026-06-17 research pass, public Canva pages claim the following. Treat scale metrics and product positioning as self-reported public claims, not independently verified technical evidence.
+
 Public claims include:
 
 - converts JPG and PNG to SVG
@@ -35,7 +37,7 @@ The public SVG converter page does not expose specialist vectorization controls 
 
 ## Company and News Context
 
-Canva is a major platform incumbent.
+Canva is a major platform incumbent. The following scale metrics are public Canva claims captured during this research pass.
 
 Public company claims include:
 

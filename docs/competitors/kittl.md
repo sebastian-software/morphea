@@ -24,6 +24,8 @@ Kittl separates `AI Vector Generator` from `Vectorizer`, which is a useful produ
 
 ## Product Claims
 
+As of the 2026-06-17 research pass, public Kittl pages claim the following. Treat product and company scale statements as public/self-reported claims unless separately validated.
+
 Public claims include:
 
 - prompt-to-editable vector output
@@ -45,7 +47,7 @@ Public claims include:
 
 Kittl describes roots in Heritage Type and a 2022 rebrand to Kittl.
 
-Public company context includes:
+Public company context claimed in public pages includes:
 
 - cofounders Tobias Saul and Nicolas Heymann
 - 120+ employees

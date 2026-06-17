@@ -25,6 +25,8 @@ Confidence: High for public claims, unknown for actual internals.
 
 ## Product and Technical Claims
 
+As of the 2026-06-17 research pass, public Vectorizer.AI pages and API docs claim the following. Treat internal pipeline details as public product claims, not verified implementation facts.
+
 Public product claims include:
 
 - inputs: PNG, JPG/JPEG, GIF, BMP, and WebP

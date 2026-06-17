@@ -30,6 +30,10 @@ Research tasks:
 - Potential for curve/control-point refinement.
 - Useful for final fitting once topology and primitives are chosen.
 
+## Morphea Decision
+
+Adapt differentiable-rendering ideas as an optional refinement path after deterministic candidate generation. Do not use unconstrained differentiable optimization as the first-stage vectorizer because it can overfit appearance and damage editability.
+
 ## Gaps and Risks
 
 - Optimization can be slow.

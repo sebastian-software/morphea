@@ -33,6 +33,10 @@ Research tasks:
 - Uses general-purpose segmentation as a vectorization prior.
 - Relevant for mixed images and complex artwork.
 
+## Morphea Decision
+
+Adapt the segmentation-first framing, but keep SAM-like masks as proposals. They should compete with deterministic color, edge, topology, and primitive evidence instead of becoming final segments by authority.
+
 ## Gaps and Risks
 
 - Research method may not be production-ready.

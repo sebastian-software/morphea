@@ -34,6 +34,10 @@ Research tasks:
 - Object-level vector editability goal.
 - Error-budget-driven vectorization.
 
+## Morphea Decision
+
+Adapt the visible-vs-amodal distinction and layer-hypothesis reporting, but require conservative confidence reporting. Hidden geometry should be accepted when evidence is strong, represented as an alternative when underdetermined, and rejected when it would hallucinate brand-critical structure.
+
 ## Gaps and Risks
 
 - Research code may not be available or production-ready.

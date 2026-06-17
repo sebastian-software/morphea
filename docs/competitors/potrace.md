@@ -19,6 +19,7 @@ Potrace is one of the best baselines for clean black-and-white shape tracing. Ev
 
 - Project: https://potrace.sourceforge.net/
 - License: GPL-2.0-or-later for Potrace; non-GPL commercial licensing exists through Potrace Professional.
+- Morphea policy: treat Potrace as an algorithm and behavior reference unless the project explicitly chooses GPL compatibility. Do not copy GPL source into Morphea under the current interim policy.
 
 ## Implementation Details to Extract
 
@@ -48,6 +49,8 @@ High-value areas:
 ## Benchmark Role
 
 Foundational binary tracing baseline and possible implementation reference for mask-to-path conversion.
+
+Implementation reference means concepts, papers, behavior, and tests. Source copying is out of scope unless licensing is revisited.
 
 ## Sources
 

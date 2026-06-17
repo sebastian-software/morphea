@@ -57,7 +57,7 @@ These tools generally turn color regions into vector paths, often with palette c
 | [Vector Magic](vector-magic.md) | High-priority commercial baseline | Mature full-color auto-tracer for logos, artwork, print, cut, and embroidery workflows. |
 | [Adobe Illustrator Image Trace](adobe-illustrator-image-trace.md) | High-priority professional baseline | Editor-integrated tracing with presets and manual adjustment options. |
 | [CorelDRAW PowerTRACE](coreldraw-powertrace.md) | Professional production baseline | Relevant for print, signmaking, cutting, and engraving workflows. |
-| [VectorEZ](vectorez.md) | Needs validation | Low-cost desktop raster-to-vector product listed in comparison tables. |
+| [VectorEZ](vectorez.md) | Validated narrow commercial baseline | Low-cost desktop single-color/channel tracing product with tolerance, precision, contour/node metrics, and SVG export. |
 | [AutoTrace](autotrace.md) | Legacy/open baseline | Useful as a historical algorithm baseline. |
 
 ### 3. Binary Contour Tracing and Layered Decomposition
@@ -77,6 +77,8 @@ These are the most immediately useful open-source implementation references for 
 | Dossier | Status | Notes |
 | --- | --- | --- |
 | [VTracer](vtracer.md) | High-priority open-source baseline | Rust implementation with color clustering, stacked/cutout hierarchy, curve fitting modes, CLI, web app, and Python bindings. |
+| [ImageTracer.js](imagetracerjs.md) | Open-source/public-domain baseline | JavaScript color tracing with quantization, layer separation, edge-node scanning, line/quadratic fitting, palette controls, and debug layers. |
+| [Primitive](primitive.md) | Open-source optimization reference | Go project that approximates images by iteratively adding renderer-scored primitives; useful for search/scoring ideas, not reconstruction authority. |
 
 ### 5. Design-Platform Conversion and Generation
 
@@ -114,6 +116,7 @@ These are relevant to renderer-in-the-loop optimization and candidate refinement
 | Dossier | Status | Notes |
 | --- | --- | --- |
 | [DiffVG](diffvg.md) | Technical reference | Differentiable vector graphics rasterization family of methods. |
+| [LIVE Layer-wise Image Vectorization](live-layerwise-image-vectorization.md) | Research reference | Layer-wise closed-Bezier path generation and optimization for compact SVG. |
 | [VectorFusion](vectorfusion.md) | Research reference | Uses differentiable rendering and diffusion priors for SVG generation. |
 
 ## Reference Ideas to Evaluate
@@ -122,20 +125,21 @@ Initial candidates to test, adapt, or reject:
 
 1. From Vectorizer.AI: vector graph, whole-shape fitting, symmetry modeling, sub-pixel antialias handling, adaptive simplification.
 2. From VTracer: color clustering, stacked hierarchy, compact color vector output, Rust/WASM architecture, CLI-first library design.
-3. From Potrace: mature contour tracing and curve optimization for binary masks.
-4. From Inkscape: explicit tracing modes and user-facing controls for common cases.
-5. From SAMVG: segmentation-first vectorization instead of global image classification.
-6. From AmodalSVG: reconstruct complete occluded shapes as separate editable layers.
-7. From StarVector/VFIG: semantic primitive priors and structural evaluation metrics.
-8. From DiffVG-like methods: render-error-driven optimization of vector candidates.
+3. From ImageTracer.js: palette controls, color-layer separation, right-angle enhancement, and debug layer visualization.
+4. From Primitive: constrained primitive search, partial-difference scoring, and optimal color computation.
+5. From Potrace: mature contour tracing and curve optimization for binary masks.
+6. From Inkscape: explicit tracing modes and user-facing controls for common cases.
+7. From SAMVG: segmentation-first vectorization instead of global image classification.
+8. From AmodalSVG: reconstruct complete occluded shapes as separate editable layers.
+9. From StarVector/VFIG: semantic primitive priors and structural evaluation metrics.
+10. From DiffVG/LIVE-like methods: render-error-driven optimization and compact layer-wise vector candidates.
 
 Current quality-differentiator gaps are tracked in [Competitor gap analysis](../competitor-gap-analysis.md). The main open themes are centerline strokes, palette/ignore-color constraints, graph-edit correction operations, export profiles, and deferred material detection.
 
 ## Immediate Research Queue
 
-1. Clone and inspect VTracer source code beyond the public docs.
-2. Prototype Potrace-style binary mask path decomposition and compare it against Potrace outputs.
-3. Find official VectorEZ source/store page or mark it as low-confidence until validated.
-4. Build a benchmark corpus and run Vectorizer.AI, VTracer, Inkscape, Illustrator, Vector Magic, and VectorEZ if obtainable.
-5. Extract evaluation metrics from StarVector/VFIG/AmodalSVG papers.
-6. Turn strong technical decisions into ADRs when they become project direction.
+1. Clone and inspect VTracer and ImageTracer.js source code beyond the public docs.
+2. Prototype Potrace/ImageTracer-style binary and color-layer mask decomposition and compare against baseline outputs.
+3. Build a benchmark corpus and run Vectorizer.AI, VTracer, Inkscape, Illustrator, Vector Magic, ImageTracer.js, and VectorEZ if obtainable.
+4. Extract evaluation metrics from StarVector/VFIG/AmodalSVG/LIVE papers.
+5. Turn strong technical decisions into ADRs when they become project direction.

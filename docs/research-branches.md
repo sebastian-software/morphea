@@ -44,6 +44,7 @@ Relevant work:
 - A Formalization of Image Vectorization by Region Merging.
 - Image Vectorization with Depth: convexified shape layers with depth ordering.
 - Traditional graph-cut, normalized-cut, superpixel, and region adjacency graph literature.
+- ImageTracer.js as a compact public-domain example of color quantization, color-layer separation, edge-node paths, and line/quadratic fitting.
 
 Why it matters for Morphea:
 
@@ -264,6 +265,7 @@ Relevant work:
 - DiffVG for differentiable vector graphics rasterization.
 - Im2Vec for vector synthesis supervised through raster rendering.
 - LIVE for layer-wise image vectorization.
+- Primitive for non-differentiable renderer-scored primitive search with hill climbing and partial-difference scoring.
 - VectorFusion and CLIP-guided vector graphics generation.
 - Bezier Splatting for faster differentiable vector graphics optimization.
 - DiffCSG as inspiration for differentiable primitive/boolean optimization.
@@ -283,6 +285,7 @@ Risks:
 Morphea use:
 
 - Start from deterministic candidates, not random primitives.
+- Use Primitive-style candidate search only when segment, edge, topology, or symmetry evidence constrains the primitive family.
 - Optimize within strict budgets: primitive count, node count, allowed transforms, color palette, topology.
 - Use differentiable rendering as refinement and scoring, not as the whole engine.
 

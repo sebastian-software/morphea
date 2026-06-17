@@ -10,6 +10,12 @@ AutoTrace is a legacy open-source raster-to-vector conversion tool and historica
 
 Traditional automatic tracing of raster images into vector paths.
 
+## Repository and License
+
+The current canonical source/license status still needs validation before any implementation work uses it. Historical AutoTrace distributions are generally treated as GPL-family references in Morphea planning.
+
+Morphea policy: treat AutoTrace as an algorithm and behavior reference only until license and provenance are confirmed. Do not copy source into Morphea under the current interim policy.
+
 ## Why It Matters
 
 AutoTrace is less likely to define the frontier, but it is useful for understanding older algorithmic approaches and regression baselines.
@@ -22,6 +28,7 @@ Research tasks:
 - inspect supported input/output formats
 - inspect centerline or outline tracing behavior
 - benchmark on simple line art and silhouettes
+- record confirmed license/provenance before any deeper source study
 
 ## Strengths to Learn From
 

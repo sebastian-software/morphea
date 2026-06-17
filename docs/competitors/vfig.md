@@ -32,6 +32,10 @@ Research tasks:
 - Evaluation of complex figures, not only simple icons.
 - Structural metrics may inform our benchmark suite.
 
+## Morphea Decision
+
+Watch for structural metrics, hierarchy evaluation, and coarse-to-fine training ideas. Keep the MVP focused on icons/logos and generated fixtures rather than broad figure-to-SVG generation.
+
 ## Gaps and Risks
 
 - More figure/diagram oriented than logo/icon reconstruction.

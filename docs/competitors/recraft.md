@@ -25,6 +25,8 @@ Recraft separates AI vector generation, image vectorization, style control, and 
 
 ## Product and Technical Claims
 
+As of the 2026-06-17 research pass, public Recraft pages and docs claim the following. Treat model, user, and generated-image figures as public/self-reported claims unless separately validated.
+
 Public claims include:
 
 - production-grade image and vector generation
@@ -52,7 +54,7 @@ Those controls are directly relevant to Morphea's palette/material handling.
 
 ## Company and News Context
 
-Public company/news context includes:
+Public company/news context claimed in public pages and press material includes:
 
 - founded in 2022
 - headquartered in London

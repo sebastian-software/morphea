@@ -152,7 +152,8 @@ Public company registry information from prior research identified:
 - Asteride Software SAS
 - SIREN 942036674
 - Creation date 2025-03-13
-- President Pierre Robert Claude Dejoue
+
+The French registry also exposes officer data, but the named individual is not analytically important for Morphea's technical planning and is intentionally not repeated here. Keep small-company personal details out of this document unless they connect to a public technical paper, talk, patent, repository, or product claim relevant to vectorization.
 
 ### Research Documents Found
 
