@@ -10,7 +10,7 @@ This document records implementation progress against [Implementation Milestones
 | Milestone | Status | Evidence |
 | --- | --- | --- |
 | M0 Repository and Runtime Foundation | In progress, runnable | Rust workspace, CLI skeleton, shared schemas, fixture validation, empty `EvaluationReport`, and tests exist. |
-| M1a Fixture generator and schemas | Started | `morphea fixtures generate` creates five primitive Golden fixture bundles with SVG, PNGs, ground truth, and expected metrics. |
+| M1a Fixture generator and schemas | Started | `morphea fixtures generate` creates ten primitive Golden fixture bundles with SVG, PNGs, ground truth, and expected metrics. |
 | M1b Evaluation harness | Started | `eval` renders `source.svg` with `resvg`, compares it against the first fixture raster, reports pixel/local max/edge error, emits gate results, and can emit rendered-source, heatmap, and edge-diff artifacts. |
 
 ## Implemented Artifacts
@@ -50,7 +50,7 @@ For this first pass, Rust is used. The reason is practical: `resvg` is already p
 
 ### Should Golden PNGs be committed now?
 
-Yes. The first five fixtures are small and directly support regression testing. Larger generated matrices should remain reproducible but uncommitted until promoted to Golden fixtures.
+Yes. The first ten fixtures are small and directly support regression testing. Larger generated matrices should remain reproducible but uncommitted until promoted to Golden fixtures.
 
 ### Should expected metric values be numeric now?
 
@@ -64,7 +64,6 @@ Current status update: render comparison and report-level pass/fail fields exist
 
 ## Next Implementation Steps
 
-1. Expand the Golden smoke set from 5 to 10 primitive cases.
-2. Add path/node placeholder extraction once a vector output exists.
-3. Replace the initial simple edge metric with a more robust edge metric if it fails real fixture review.
-4. Add CI wiring once repository hosting/CI choice is known.
+1. Add path/node placeholder extraction once a vector output exists.
+2. Replace the initial simple edge metric with a more robust edge metric if it fails real fixture review.
+3. Add CI wiring once repository hosting/CI choice is known.

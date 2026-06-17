@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "primitive-pentagon-solid",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#cf222e"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "polygon",
+      "expected_strategy": "primitive-polygon",
+      "params": {},
+      "fill": "#cf222e"
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 0
+  },
+  "metadata": {}
+}

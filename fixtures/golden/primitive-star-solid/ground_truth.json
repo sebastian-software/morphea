@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "primitive-star-solid",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#fb8500"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "star",
+      "expected_strategy": "primitive-star",
+      "params": {},
+      "fill": "#fb8500"
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 0
+  },
+  "metadata": {}
+}

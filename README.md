@@ -168,4 +168,4 @@ Current `eval` validates fixture metadata, renders `source.svg` with `resvg`, co
 
 ## Repository Status
 
-This repository contains research notes, ADRs, competitor dossiers, early architecture direction, and the first Rust implementation skeleton. The current runnable scope covers M0 plus the beginning of M1a: schema validation, CLI scaffolding, empty evaluation reports, and a five-fixture primitive Golden set.
+This repository contains research notes, ADRs, competitor dossiers, early architecture direction, and the first Rust implementation skeleton. The current runnable scope covers M0 plus the beginning of M1: schema validation, CLI scaffolding, evaluation reports, and a ten-fixture primitive Golden set.

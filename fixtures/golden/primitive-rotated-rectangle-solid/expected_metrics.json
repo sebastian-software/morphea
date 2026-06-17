@@ -1,0 +1,43 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "primitive-rotated-rectangle-solid",
+  "gates": [
+    {
+      "metric": "pixel_error",
+      "direction": "max",
+      "value": 0.0,
+      "family": "visual",
+      "blocking": true
+    },
+    {
+      "metric": "edge_error",
+      "direction": "max",
+      "value": 0.0,
+      "family": "visual",
+      "blocking": true
+    },
+    {
+      "metric": "local_max_error",
+      "direction": "max",
+      "value": 0.0,
+      "family": "visual",
+      "blocking": true
+    },
+    {
+      "metric": "node_count",
+      "direction": "max",
+      "family": "editability",
+      "blocking": true
+    },
+    {
+      "metric": "primitive_recovery",
+      "direction": "min",
+      "family": "structure",
+      "blocking": true
+    }
+  ],
+  "expected_primitives": [
+    "rotated_rectangle"
+  ],
+  "metadata": {}
+}

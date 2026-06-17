@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "primitive-rotated-rectangle-solid",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#0a7f83"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "rotated_rectangle",
+      "expected_strategy": "primitive-rotated_rectangle",
+      "params": {},
+      "fill": "#0a7f83"
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 0
+  },
+  "metadata": {}
+}

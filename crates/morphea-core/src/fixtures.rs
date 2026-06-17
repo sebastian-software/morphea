@@ -581,6 +581,16 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "primitive-ellipse-solid",
+            title: "Solid Ellipse",
+            primitive_kind: "ellipse",
+            family: "primitive",
+            svg_body: r##"  <ellipse id="shape_000" cx="256" cy="256" rx="168" ry="104" fill="#0969da"/>"##,
+            palette: &["#0969da"],
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "primitive-rounded-rectangle-solid",
             title: "Solid Rounded Rectangle",
             primitive_kind: "rounded_rectangle",
@@ -591,12 +601,52 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "primitive-pill-solid",
+            title: "Solid Pill",
+            primitive_kind: "rounded_rectangle",
+            family: "primitive",
+            svg_body: r##"  <rect id="shape_000" x="80" y="192" width="352" height="128" rx="64" ry="64" fill="#8250df"/>"##,
+            palette: &["#8250df"],
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "primitive-triangle-solid",
             title: "Solid Triangle",
             primitive_kind: "polygon",
             family: "primitive",
             svg_body: r##"  <polygon id="shape_000" points="256,96 416,400 96,400" fill="#bf3989"/>"##,
             palette: &["#bf3989"],
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "primitive-pentagon-solid",
+            title: "Solid Pentagon",
+            primitive_kind: "polygon",
+            family: "primitive",
+            svg_body: r##"  <polygon id="shape_000" points="256,88 416,204 354,392 158,392 96,204" fill="#cf222e"/>"##,
+            palette: &["#cf222e"],
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "primitive-star-solid",
+            title: "Solid Star",
+            primitive_kind: "star",
+            family: "primitive",
+            svg_body: r##"  <polygon id="shape_000" points="256,72 300,196 432,198 326,276 364,400 256,326 148,400 186,276 80,198 212,196" fill="#fb8500"/>"##,
+            palette: &["#fb8500"],
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "primitive-rotated-rectangle-solid",
+            title: "Solid Rotated Rectangle",
+            primitive_kind: "rotated_rectangle",
+            family: "primitive",
+            svg_body: r##"  <rect id="shape_000" x="152" y="176" width="208" height="160" rx="0" ry="0" fill="#0a7f83" transform="rotate(-24 256 256)"/>"##,
+            palette: &["#0a7f83"],
             connected_components: 1,
             holes: 0,
         },
@@ -648,7 +698,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 5);
+        assert_eq!(summary.fixture_count, 10);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
@@ -672,9 +722,9 @@ mod tests {
         generate_minimal_golden_set(&dir, false).unwrap();
 
         let discovered = discover_fixture_directories(&dir).unwrap();
-        assert_eq!(discovered.len(), 5);
+        assert_eq!(discovered.len(), 10);
         assert_eq!(discovered[0].fixture_id, "primitive-circle-solid");
-        assert_eq!(discovered[4].fixture_id, "primitive-triangle-solid");
+        assert_eq!(discovered[9].fixture_id, "primitive-triangle-solid");
 
         fs::remove_dir_all(dir).unwrap();
     }
