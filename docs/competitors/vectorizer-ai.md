@@ -5,86 +5,135 @@ URL: https://vectorizer.ai/
 
 ## Summary
 
-Vectorizer.AI is the most direct known competitor for this project and should be treated as the primary external quality benchmark.
+Vectorizer.AI is the most direct known commercial benchmark for Morphea. It is operated by Cedar Lake Ventures and appears to be the successor-generation product to Vector Magic: same operator, overlapping vectorization domain, stronger AI positioning, broader developer surface, and more explicit computational-geometry claims.
 
-It is a hosted image-to-vector product that converts raster images such as PNG, JPG, GIF, BMP, and WebP into vector outputs including SVG, EPS, DXF, and PDF. It positions itself as an AI-powered vectorizer for logos, illustrations, print, web, CAD, CNC, sketches, and design assets.
+The product should be treated as a high-quality black-box benchmark, but not as a source of training data or service-output benchmarks unless written permission is obtained.
 
-## Why It Matters
+## Core Implementation Idea
 
-Vectorizer.AI is close to the intended product direction in several important ways:
+Public positioning describes a hybrid pipeline:
 
-- It combines AI with classical vectorization algorithms.
-- It claims a proprietary vector graph representation.
-- It emphasizes full geometric shape fitting instead of only tracing Bézier outlines.
-- It supports parameterized primitives such as circles, ellipses, rounded rectangles, and stars.
-- It models straight lines, circular arcs, elliptical arcs, quadratic Béziers, and cubic Béziers.
-- It claims symmetry modeling, adaptive simplification, palette control, sub-pixel precision, alpha support, and configurable export choices.
-- It explicitly targets logos and rasterized vector art, while also supporting sketches, drawn artwork, and photos.
+- deep-learning networks
+- classical algorithms
+- proprietary training data
+- GPU acceleration for learned components
+- parallel CPU algorithms for classical processing
+- a proprietary internal representation called a `Vector Graph`
+- geometric fitting before export into standard vector formats
 
-This overlaps strongly with the project's intended focus on faithful, editable reconstruction of vector-like raster sources.
+Confidence: High for public claims, unknown for actual internals.
 
-## Claimed Strengths
+## Product and Technical Claims
 
-Based on its public product page, Vectorizer.AI claims:
+Public product claims include:
 
-- AI-powered tracing.
-- A deep vector engine trained on proprietary data.
-- A proprietary computational geometry framework called a vector graph.
-- Automated local optimization that conventional vector representations cannot easily express.
-- Whole-shape fitting for geometric primitives.
-- Clean corner modeling.
-- Tangent and curve handling beyond cubic-only simplification.
-- Symmetry detection for mirror and rotational symmetries.
-- Adaptive simplification where weak boundaries are simplified more aggressively.
-- Palette size detection and user control.
-- Sub-pixel boundary placement using anti-aliasing information.
-- Full 32-bit color and alpha support.
-- SVG, EPS, DXF, PDF, and cleaned-up PNG outputs.
-- Browser workflow with preview and download.
+- inputs: PNG, JPG/JPEG, GIF, BMP, and WebP
+- outputs: SVG, PDF, EPS, DXF, and cleaned PNG
+- target use cases: logos, illustrations, print, CAD/CNC, web, and design workflows
+- whole-shape fitting instead of only fitting local path segments
+- geometric primitives such as circles, ellipses, rounded rectangles, and stars
+- straight lines, circular arcs, elliptical arcs, quadratic Beziers, and cubic Beziers
+- clean corner modeling
+- symmetry detection for mirror and rotational symmetry
+- adaptive simplification
+- palette detection and palette control
+- sub-pixel boundary placement using antialiasing information
+- full 32-bit color and alpha support
+- professional compatibility/export options
 
-## Apparent Product Boundaries
+Important known limitation: their API documentation states that centerline tracing is not supported; stroked line drawings are represented as narrow filled shapes.
 
-These need validation with real tests, but likely differentiation opportunities are:
+## API and Developer Surface
 
-- The system appears to be a black-box SaaS workflow.
-- It is unclear whether users can inspect or edit segmentation, semantic grouping, inferred layers, or primitive decisions before export.
-- It is unclear how much true semantic layering exists versus high-quality geometric reconstruction.
-- It is unclear whether occluded shapes are reconstructed as complete editable forms or only as visible boundaries.
-- It is unclear whether intermediate data is available through an API.
-- It is unclear how deterministic or reproducible outputs are across versions.
-- Its terms may restrict using outputs for machine-learning training, so benchmark design must avoid violating service terms.
+Vectorizer.AI has a unusually mature developer surface for this category.
+
+Public API details include:
+
+- OpenAPI 3.0 description
+- HTTP Basic authentication over HTTPS
+- endpoints including `/vectorize`, `/download`, `/delete`, and `/account`
+- inputs as files, URLs, base64 data, or retained image tokens
+- modes such as production, preview, test, and test preview
+- retained-image workflow
+- policy controls such as retention days
+- usage/cost reporting through API modes and headers
+- official SDK generation around the OpenAPI spec
+- CLI for Windows, macOS, and Linux
+- GitHub repositories for CLI and SDKs
+
+A notable 2026 signal is the developer-surface investment: OpenAPI/SDK/CLI documentation and CLI releases appeared around June 2026.
+
+## Public Company and Creator Context
+
+Vectorizer.AI is owned and operated by Cedar Lake Ventures, Inc.
+
+Cedar Lake Ventures also operates Vector Magic and several other image, graphics, data, and utility products. The Vector Magic about page states that the earlier Vector Magic technology originated from a Stanford University Artificial Intelligence research project and that the company was founded in December 2007 by James Diebel and Jacob Norda, with funding from Charles River Ventures plus private investors including Steve Blank, Sebastian Thrun, and Magnus Sandberg. Vector Magic, Inc. was renamed Cedar Lake Ventures, Inc. in December 2013.
+
+The public team context names James Diebel, Jacob Norda, and Dani Schaub. James Diebel is described as having Stanford MS/PhD credentials and as starting the research project that became Vector Magic. Jacob Norda is described as having an electrical engineering/applied physics background, time at Stanford, and later software/management experience before joining the project.
+
+No Vectorizer.AI-specific academic paper, public technical talk, or patent was found in this research pass. The visible technical lineage is mostly product claims, API docs, Cedar Lake's broader product ecosystem, and Vector Magic's Stanford AI origin statement.
+
+## Terms and Benchmarking Constraints
+
+This is a major research constraint.
+
+Vectorizer.AI's public terms restrict using site/service content, assets, previews, thumbnails, metadata, results, or derivative works for AI/ML training, fine-tuning, evaluation, benchmarking, red-teaming, dataset construction, or competing-system development without written consent.
+
+The terms also restrict automated collection and replication beyond what robots.txt alone might suggest. They do not claim ownership of produced results, but they still restrict reverse engineering and AI/ML use of service content and outputs.
+
+Practical Morphea rule:
+
+- Use public product pages and API docs for claims analysis.
+- Do not use Vectorizer.AI outputs for training data.
+- Do not publish direct benchmark comparisons using service outputs unless the legal basis is clarified.
+- If benchmark use becomes important, obtain written permission or use a strictly internal legal review path.
+
+## Strengths to Learn From
+
+- Treat vectorization as a productized pipeline, not just an algorithm.
+- Use a rich intermediate graph before standard SVG/EPS/PDF/DXF output.
+- Combine learned perception with deterministic geometry.
+- Fit full shapes and primitives, not just paths.
+- Expose professional output controls.
+- Provide palette controls and color grouping.
+- Support API, CLI, SDKs, OpenAPI, retained tokens, test modes, and cost reporting.
+- Make preview-before-download part of the funnel.
+
+## Gaps and Opportunities for Morphea
+
+- Centerline tracing is explicitly not supported. Morphea can differentiate with true stroke/centerline reconstruction for CAD, technical drawings, signatures, icons, and line art.
+- The product appears black-box. Morphea can differentiate with inspectable segment graphs, layer hypotheses, primitive choices, and quality metrics.
+- It is unclear whether Vectorizer.AI reconstructs occluded full shapes as semantic layers or mainly produces high-quality visible geometry.
+- It is unclear how much user correction is possible at the segment/layer level.
+- Its legal constraints make it risky as a training/benchmark data source.
+
+## Implementation Ideas for Morphea
+
+- Build a first-class internal `SceneGraph` or `VectorGraph` equivalent before SVG export.
+- Add separate output modes for path tracing, primitive-preserving output, centerline strokes, and production/CAD compatibility.
+- Provide developer ergonomics early: CLI, JSON reports, OpenAPI, deterministic test mode, and retained job tokens.
+- Report visual error, topology error, node count, primitive ratio, color count, file size, and fallback raster area.
+- Treat centerline tracing as a strategic gap to exploit.
 
 ## Benchmark Role
 
-Vectorizer.AI should be used as the first external benchmark for MVP evaluation.
+Primary commercial quality benchmark, with legal caution.
 
-Recommended comparison dimensions:
-
-1. Visual fidelity against the source raster.
-2. Node count and path complexity.
-3. Primitive preservation: circles, ellipses, rectangles, rounded rectangles, stars, arcs, strokes.
-4. Layer quality and editability.
-5. Handling of alpha and antialiasing.
-6. Handling of shadows and gradients.
-7. Symmetry and repeated shape consistency.
-8. File size and SVG cleanliness.
-9. Manual cleanup time in a vector editor.
-10. Behavior on difficult cases: occlusion, text-like elements, small details, JPEG noise, mixed illustration/photo regions.
-
-## Strategic Implications
-
-The project should not position itself as merely "another vectorizer". Vectorizer.AI already appears strong at that level.
-
-Potential differentiation should focus on controllability and inspectability:
-
-- Expose segment graphs and group decisions.
-- Preserve and show the distinction between visible masks and inferred full shapes.
-- Make layer inference explicit and editable.
-- Allow users or API clients to lock, split, merge, or reclassify segments.
-- Provide measurable quality reports for render error, topology error, node count, primitive ratio, and raster fallback usage.
-- Support reproducible output profiles for API and pipeline use.
+Use it to understand market expectations, output controls, product surface, and positioning. Do not depend on its outputs as training/evaluation assets without permission.
 
 ## Sources
 
-- Vectorizer.AI product page: https://vectorizer.ai/
+- Product page: https://vectorizer.ai/
+- API overview: https://vectorizer.ai/api
+- API documentation: https://vectorizer.ai/api/documentation
+- OpenAPI spec: https://vectorizer.ai/api/openapi.json
+- Output options: https://vectorizer.ai/api/outputOptions
+- CLI repository: https://github.com/clv/vectorizer-ai-cli
+- Python SDK repository: https://github.com/clv/vectorizer-ai-python
+- Pricing: https://vectorizer.ai/pricing
+- About: https://vectorizer.ai/about
+- Terms: https://vectorizer.ai/policies/terms
+- Robots: https://vectorizer.ai/robots.txt
+- Cedar Lake Ventures: https://cedarlakeventures.com/
+- Vector Magic about: https://vectormagic.com/about
 - Main competitor landscape: ../competitors.md
