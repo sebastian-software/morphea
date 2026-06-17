@@ -31,6 +31,7 @@ This document records implementation progress against [Implementation Milestones
   - `morphea analyze`
   - `morphea analyze smoke`
   - `morphea vectorize`
+  - `morphea vectorize smoke`
   - `morphea version`
 - Shared initial data types:
   - `FixtureManifest`
@@ -109,6 +110,10 @@ Yes. Exact solid axis-aligned rectangles are the lowest-risk primitive recovery 
 ### Should circle and ellipse recovery follow rectangles?
 
 Yes. Clean circle and ellipse fixtures are high-value editability wins: they replace hundreds of contour nodes with one SVG primitive while preserving render parity on high-quality inputs. The current detector accepts only axis-aligned filled ellipses whose alpha mask matches an ellipse closely enough; ambiguous shapes fall back to faithful contours.
+
+### Should vectorization have its own smoke command?
+
+Yes. `eval smoke --baseline-vectorize` protects the faithful baseline through `EvaluationReport`, while `vectorize smoke` exercises the public vectorization command surface and supports profile-specific checks such as `--profile editable`. This keeps CLI regressions visible separately from core report generation.
 
 ## Next Implementation Steps
 

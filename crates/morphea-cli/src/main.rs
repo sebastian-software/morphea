@@ -32,7 +32,7 @@ enum Command {
     /// Analyze raster evidence without final vectorization.
     Analyze(AnalyzeCommand),
     /// Vectorize a raster input.
-    Vectorize(VectorizeArgs),
+    Vectorize(VectorizeCommand),
     /// Print machine-readable version information.
     Version,
 }
@@ -153,9 +153,23 @@ struct AnalyzeSmokeArgs {
 }
 
 #[derive(Debug, Args)]
-struct VectorizeArgs {
+struct VectorizeCommand {
+    #[command(subcommand)]
+    command: Option<VectorizeSubcommand>,
+    #[command(flatten)]
+    input_args: VectorizeInputArgs,
+}
+
+#[derive(Debug, Subcommand)]
+enum VectorizeSubcommand {
+    /// Run vectorization over the Golden smoke fixture set.
+    Smoke(VectorizeSmokeArgs),
+}
+
+#[derive(Debug, Args, Clone)]
+struct VectorizeInputArgs {
     /// Input raster path.
-    input: PathBuf,
+    input: Option<PathBuf>,
     /// Output SVG path.
     #[arg(short, long, default_value = "target/vectorize/output.svg")]
     output: PathBuf,
@@ -165,6 +179,25 @@ struct VectorizeArgs {
     /// Vectorization profile to use.
     #[arg(long, value_enum, default_value_t = VectorizeProfile::Faithful)]
     profile: VectorizeProfile,
+}
+
+#[derive(Debug, Args)]
+struct VectorizeSmokeArgs {
+    /// Root directory containing Golden fixture directories.
+    #[arg(long, default_value = "fixtures/golden")]
+    fixtures: PathBuf,
+    /// Output directory for per-fixture SVG and report artifacts.
+    #[arg(long, default_value = "target/vectorize/smoke")]
+    output: PathBuf,
+    /// Vectorization profile to use.
+    #[arg(long, value_enum, default_value_t = VectorizeProfile::Faithful)]
+    profile: VectorizeProfile,
+    /// Also emit rendered-vector and diff artifacts.
+    #[arg(long)]
+    artifacts: bool,
+    /// Maximum allowed pixel error for each fixture.
+    #[arg(long, default_value_t = 0.001)]
+    max_pixel_error: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -182,7 +215,7 @@ fn main() -> anyhow::Result<()> {
         },
         Command::Eval(command) => eval_command(command),
         Command::Analyze(command) => analyze_command(command),
-        Command::Vectorize(args) => vectorize(args),
+        Command::Vectorize(command) => vectorize_command(command),
         Command::Version => {
             let version = serde_json::json!({
                 "name": "morphea",
@@ -424,36 +457,133 @@ fn max_visible_iou(bundle: &LayerMaskBundle) -> Option<f64> {
         })
 }
 
-fn vectorize(args: VectorizeArgs) -> anyhow::Result<()> {
-    let vectorization = match args.profile {
-        VectorizeProfile::Faithful => vectorize_visible_alpha_baseline(&args.input),
-        VectorizeProfile::Editable => vectorize_visible_alpha_editable(&args.input),
+fn vectorize_command(command: VectorizeCommand) -> anyhow::Result<()> {
+    match command.command {
+        Some(VectorizeSubcommand::Smoke(args)) => vectorize_smoke(args),
+        None => vectorize_input(command.input_args),
     }
-    .with_context(|| format!("failed to vectorize {}", args.input.display()))?;
-    if let Some(parent) = args.output.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("failed to create {}", parent.display()))?;
+}
+
+fn vectorize_input(args: VectorizeInputArgs) -> anyhow::Result<()> {
+    let input = args
+        .input
+        .as_ref()
+        .context("input path is required unless a vectorize subcommand is used")?;
+    let result = vectorize_to_output(input, &args.output, args.artifacts.as_ref(), args.profile)?;
+    println!("{}", serde_json::to_string_pretty(&result.summary)?);
+    Ok(())
+}
+
+fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
+    let fixtures = discover_fixture_directories(&args.fixtures)
+        .with_context(|| format!("failed to discover fixtures in {}", args.fixtures.display()))?;
+    fs::create_dir_all(&args.output)
+        .with_context(|| format!("failed to create {}", args.output.display()))?;
+
+    let mut failed = Vec::new();
+    let mut results = Vec::new();
+    for fixture in fixtures {
+        let bundle = FixtureBundle::load(&fixture.path)
+            .with_context(|| format!("failed to load fixture {}", fixture.path.display()))?;
+        let input = bundle
+            .manifest
+            .inputs
+            .first()
+            .context("fixture has no raster inputs")?;
+        let input_path = fixture.path.join(&input.path);
+        let fixture_output = args.output.join(&fixture.fixture_id);
+        fs::create_dir_all(&fixture_output)
+            .with_context(|| format!("failed to create {}", fixture_output.display()))?;
+        let svg_path = fixture_output.join("output.svg");
+        let artifacts = args.artifacts.then(|| fixture_output.join("artifacts"));
+        let result = vectorize_to_output(&input_path, &svg_path, artifacts.as_ref(), args.profile)?;
+        let pixel_error = result.pixel_error;
+        let passed = pixel_error
+            .map(|value| value <= args.max_pixel_error)
+            .unwrap_or(false);
+        if !passed {
+            failed.push(fixture.fixture_id.clone());
+        }
+        let report_path = fixture_output.join("report.json");
+        fs::write(&report_path, serde_json::to_string_pretty(&result.summary)?)
+            .with_context(|| format!("failed to write {}", report_path.display()))?;
+        results.push(serde_json::json!({
+            "fixture_id": fixture.fixture_id,
+            "report": report_path,
+            "output": svg_path,
+            "pixel_error": pixel_error,
+            "path_count": result.path_count,
+            "node_count": result.node_count,
+            "passed": passed,
+        }));
     }
-    fs::write(&args.output, &vectorization.svg)
-        .with_context(|| format!("failed to write {}", args.output.display()))?;
-    let comparison =
-        compare_svg_to_raster(&vectorization.svg, &args.input, args.artifacts.as_deref())
-            .with_context(|| "failed to compare vectorized output against input raster")?;
+
     println!(
         "{}",
         serde_json::to_string_pretty(&serde_json::json!({
+            "passed": failed.is_empty(),
             "output": args.output,
-            "profile": match args.profile {
-                VectorizeProfile::Faithful => "faithful_contour_baseline",
-                VectorizeProfile::Editable => "editable_conservative",
-            },
+            "profile": vectorize_profile_name(args.profile),
+            "max_pixel_error": args.max_pixel_error,
+            "fixtures": results,
+        }))?
+    );
+
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        anyhow::bail!("vectorize smoke failed for fixtures: {}", failed.join(", "))
+    }
+}
+
+struct VectorizeOutput {
+    summary: serde_json::Value,
+    pixel_error: Option<f64>,
+    path_count: u32,
+    node_count: u32,
+}
+
+fn vectorize_to_output(
+    input: &PathBuf,
+    output: &PathBuf,
+    artifacts: Option<&PathBuf>,
+    profile: VectorizeProfile,
+) -> anyhow::Result<VectorizeOutput> {
+    let vectorization = match profile {
+        VectorizeProfile::Faithful => vectorize_visible_alpha_baseline(input),
+        VectorizeProfile::Editable => vectorize_visible_alpha_editable(input),
+    }
+    .with_context(|| format!("failed to vectorize {}", input.display()))?;
+    if let Some(parent) = output.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("failed to create {}", parent.display()))?;
+    }
+    fs::write(output, &vectorization.svg)
+        .with_context(|| format!("failed to write {}", output.display()))?;
+    let comparison =
+        compare_svg_to_raster(&vectorization.svg, input, artifacts.map(PathBuf::as_path))
+            .with_context(|| "failed to compare vectorized output against input raster")?;
+    let summary = serde_json::json!({
+            "output": output,
+            "profile": vectorize_profile_name(profile),
             "render_metrics": comparison.metrics,
             "editability_metrics": {
                 "path_count": vectorization.path_count,
                 "node_count": vectorization.node_count,
             },
             "artifacts": comparison.artifacts,
-        }))?
-    );
-    Ok(())
+    });
+    Ok(VectorizeOutput {
+        summary,
+        pixel_error: comparison.metrics.pixel_error,
+        path_count: vectorization.path_count,
+        node_count: vectorization.node_count,
+    })
+}
+
+fn vectorize_profile_name(profile: VectorizeProfile) -> &'static str {
+    match profile {
+        VectorizeProfile::Faithful => "faithful_contour_baseline",
+        VectorizeProfile::Editable => "editable_conservative",
+    }
 }

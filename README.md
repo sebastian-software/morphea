@@ -162,6 +162,7 @@ cargo run -- analyze smoke --output target/analyze/smoke
 cargo run -- vectorize fixtures/golden/primitive-circle-solid/input-512.png --output target/vectorize/primitive-circle-solid.svg --artifacts target/vectorize/primitive-circle-solid-artifacts
 cargo run -- vectorize fixtures/golden/primitive-rectangle-solid/input-512.png --profile editable --output target/vectorize/primitive-rectangle-editable.svg --artifacts target/vectorize/primitive-rectangle-editable-artifacts
 cargo run -- vectorize fixtures/golden/primitive-circle-solid/input-512.png --profile editable --output target/vectorize/primitive-circle-editable.svg --artifacts target/vectorize/primitive-circle-editable-artifacts
+cargo run -- vectorize smoke --profile editable --output target/vectorize/editable-smoke
 ```
 
 Current `eval` validates fixture metadata, renders `source.svg` with `resvg`, compares it against the first fixture raster, evaluates available metric gates, and emits a schema-valid `EvaluationReport`. With `--baseline-vectorize`, it evaluates the current faithful contour baseline and enforces baseline-specific render/editability gates from `expected_metrics.json`.
