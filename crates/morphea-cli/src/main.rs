@@ -3,7 +3,7 @@ use clap::{Args, Parser, Subcommand};
 use morphea_core::{
     SCHEMA_VERSION,
     eval::{EvaluationOptions, EvaluationReport},
-    fixtures::generate_minimal_golden_set,
+    fixtures::{discover_fixture_directories, generate_minimal_golden_set},
 };
 use std::{fs, path::PathBuf};
 
@@ -19,8 +19,8 @@ struct Cli {
 enum Command {
     /// Fixture corpus tools.
     Fixtures(FixturesCommand),
-    /// Evaluate a fixture or output artifact.
-    Eval(EvalArgs),
+    /// Evaluate fixtures or output artifacts.
+    Eval(EvalCommand),
     /// Analyze raster evidence without final vectorization.
     Analyze(AnalyzeArgs),
     /// Vectorize a raster input.
@@ -52,15 +52,42 @@ struct GenerateFixturesArgs {
 }
 
 #[derive(Debug, Args)]
-struct EvalArgs {
+struct EvalCommand {
+    #[command(subcommand)]
+    command: Option<EvalSubcommand>,
+    #[command(flatten)]
+    fixture_args: EvalFixtureArgs,
+}
+
+#[derive(Debug, Subcommand)]
+enum EvalSubcommand {
+    /// Run the Golden smoke fixture set.
+    Smoke(EvalSmokeArgs),
+}
+
+#[derive(Debug, Args, Clone)]
+struct EvalFixtureArgs {
     /// Fixture directory containing manifest.json.
-    fixture: PathBuf,
+    fixture: Option<PathBuf>,
     /// Optional report output path. Defaults to stdout.
     #[arg(short, long)]
     output: Option<PathBuf>,
     /// Optional directory for rendered comparison artifacts.
     #[arg(long)]
     artifacts: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+struct EvalSmokeArgs {
+    /// Root directory containing Golden fixture directories.
+    #[arg(long, default_value = "fixtures/golden")]
+    fixtures: PathBuf,
+    /// Output directory for per-fixture reports and artifacts.
+    #[arg(long, default_value = "target/eval/smoke")]
+    output: PathBuf,
+    /// Also emit rendered-source and diff artifacts.
+    #[arg(long)]
+    artifacts: bool,
 }
 
 #[derive(Debug, Args)]
@@ -82,7 +109,7 @@ fn main() -> anyhow::Result<()> {
         Command::Fixtures(command) => match command.command {
             FixturesSubcommand::Generate(args) => generate_fixtures(args),
         },
-        Command::Eval(args) => eval_fixture(args),
+        Command::Eval(command) => eval_command(command),
         Command::Analyze(args) => not_implemented("analyze", args.input),
         Command::Vectorize(args) => not_implemented("vectorize", args.input),
         Command::Version => {
@@ -104,14 +131,25 @@ fn generate_fixtures(_args: GenerateFixturesArgs) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn eval_fixture(args: EvalArgs) -> anyhow::Result<()> {
+fn eval_command(command: EvalCommand) -> anyhow::Result<()> {
+    match command.command {
+        Some(EvalSubcommand::Smoke(args)) => eval_smoke(args),
+        None => eval_fixture(command.fixture_args),
+    }
+}
+
+fn eval_fixture(args: EvalFixtureArgs) -> anyhow::Result<()> {
+    let fixture = args
+        .fixture
+        .as_ref()
+        .context("fixture path is required unless an eval subcommand is used")?;
     let report = EvaluationReport::evaluate_fixture(
-        &args.fixture,
+        fixture,
         EvaluationOptions {
             artifacts_dir: args.artifacts,
         },
     )
-    .with_context(|| format!("failed to evaluate fixture {}", args.fixture.display()))?;
+    .with_context(|| format!("failed to evaluate fixture {}", fixture.display()))?;
     let encoded = serde_json::to_string_pretty(&report)?;
 
     if let Some(output) = args.output {
@@ -129,6 +167,49 @@ fn eval_fixture(args: EvalArgs) -> anyhow::Result<()> {
         Ok(())
     } else {
         anyhow::bail!("evaluation failed blocking metric gates")
+    }
+}
+
+fn eval_smoke(args: EvalSmokeArgs) -> anyhow::Result<()> {
+    let fixtures = discover_fixture_directories(&args.fixtures)
+        .with_context(|| format!("failed to discover fixtures in {}", args.fixtures.display()))?;
+    fs::create_dir_all(&args.output)
+        .with_context(|| format!("failed to create {}", args.output.display()))?;
+
+    let mut failed = Vec::new();
+    for fixture in fixtures {
+        let fixture_output = args.output.join(&fixture.fixture_id);
+        fs::create_dir_all(&fixture_output)
+            .with_context(|| format!("failed to create {}", fixture_output.display()))?;
+        let artifacts_dir = args.artifacts.then(|| fixture_output.join("artifacts"));
+        let report =
+            EvaluationReport::evaluate_fixture(&fixture.path, EvaluationOptions { artifacts_dir })
+                .with_context(|| {
+                    format!("failed to evaluate fixture {}", fixture.path.display())
+                })?;
+        let report_path = fixture_output.join("report.json");
+        fs::write(&report_path, serde_json::to_string_pretty(&report)?)
+            .with_context(|| format!("failed to write {}", report_path.display()))?;
+
+        if !report.passed {
+            failed.push(fixture.fixture_id);
+        }
+    }
+
+    if failed.is_empty() {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "passed": true,
+                "output": args.output,
+            }))?
+        );
+        Ok(())
+    } else {
+        anyhow::bail!(
+            "smoke evaluation failed for fixtures: {}",
+            failed.join(", ")
+        )
     }
 }
 

@@ -25,6 +25,7 @@ This document records implementation progress against [Implementation Milestones
 - CLI commands:
   - `morphea fixtures generate`
   - `morphea eval`
+  - `morphea eval smoke`
   - `morphea analyze`
   - `morphea vectorize`
   - `morphea version`
@@ -63,7 +64,7 @@ Current status update: render comparison and report-level pass/fail fields exist
 
 ## Next Implementation Steps
 
-1. Add fixture-level report output conventions for CI artifacts.
-2. Expand the Golden smoke set from 5 to 10 primitive cases.
-3. Add path/node placeholder extraction once a vector output exists.
-4. Replace the initial simple edge metric with a more robust edge metric if it fails real fixture review.
+1. Expand the Golden smoke set from 5 to 10 primitive cases.
+2. Add path/node placeholder extraction once a vector output exists.
+3. Replace the initial simple edge metric with a more robust edge metric if it fails real fixture review.
+4. Add CI wiring once repository hosting/CI choice is known.

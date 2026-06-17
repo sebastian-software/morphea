@@ -190,6 +190,12 @@ pub struct GeneratedCorpusSummary {
     pub fixtures: Vec<GeneratedFixtureSummary>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FixtureDirectory {
+    pub fixture_id: String,
+    pub path: PathBuf,
+}
+
 impl FixtureBundle {
     pub fn load(path: impl AsRef<Path>) -> Result<Self, FixtureError> {
         let path = path.as_ref();
@@ -240,6 +246,31 @@ impl FixtureBundle {
 pub fn read_json<T: for<'de> Deserialize<'de>>(path: impl AsRef<Path>) -> Result<T, FixtureError> {
     let bytes = fs::read(path)?;
     Ok(serde_json::from_slice(&bytes)?)
+}
+
+pub fn discover_fixture_directories(
+    root: impl AsRef<Path>,
+) -> Result<Vec<FixtureDirectory>, FixtureError> {
+    let root = root.as_ref();
+    let mut fixtures = vec![];
+
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        let path = entry.path();
+        if !path.is_dir() || !path.join("manifest.json").exists() {
+            continue;
+        }
+
+        let manifest: FixtureManifest = read_json(path.join("manifest.json"))?;
+        validate_schema_version(&manifest.schema_version)?;
+        fixtures.push(FixtureDirectory {
+            fixture_id: manifest.fixture_id,
+            path,
+        });
+    }
+
+    fixtures.sort_by(|a, b| a.fixture_id.cmp(&b.fixture_id));
+    Ok(fixtures)
 }
 
 fn assert_artifact_exists(base: &Path, artifact: &str) -> Result<(), FixtureError> {
@@ -625,6 +656,25 @@ mod tests {
 
         let loaded = FixtureBundle::load(fixture_dir).unwrap();
         assert_eq!(loaded.manifest.fixture_id, "primitive-circle-solid");
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn discovers_fixture_directories_in_stable_order() {
+        let dir = std::env::temp_dir().join(format!(
+            "morphea-discover-fixtures-test-{}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            fs::remove_dir_all(&dir).unwrap();
+        }
+        generate_minimal_golden_set(&dir, false).unwrap();
+
+        let discovered = discover_fixture_directories(&dir).unwrap();
+        assert_eq!(discovered.len(), 5);
+        assert_eq!(discovered[0].fixture_id, "primitive-circle-solid");
+        assert_eq!(discovered[4].fixture_id, "primitive-triangle-solid");
 
         fs::remove_dir_all(dir).unwrap();
     }
