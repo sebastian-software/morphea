@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "primitive-ring-cutout",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#f59e0b"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "ring",
+      "expected_strategy": "primitive-ring",
+      "params": {},
+      "fill": "#f59e0b"
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 1
+  },
+  "metadata": {}
+}
