@@ -35,6 +35,13 @@ Initial operations should include:
 
 Each correction should record source, target ids, reason, confidence, provenance, and affected masks or relationships.
 
+Initial schema implementation:
+
+- `CorrectionOperation.operation_type` is typed, not free text.
+- `CorrectionTarget` stores `target_id` plus target kind, so operations can reference segments, masks, palette entries, layers, groups, primitives, or regions.
+- `inputs` and `outputs` are target lists, allowing split, merge, zap-like deletion, palette reassignment, layer reorder, grouping, primitive override, and uncertainty annotation to share one operation-log shape.
+- `rationale` records the human-readable reason; confidence and provenance can live in typed fields later or in operation metadata until the first AI proposal provider exists.
+
 ## Consequences
 
 The segment graph and layer-mask bundle need stable ids and an operation log.

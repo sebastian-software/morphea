@@ -97,16 +97,51 @@ pub struct Warning {
     pub message: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CorrectionOperationType {
+    SplitSegment,
+    MergeSegments,
+    DeleteArtifact,
+    MarkBackground,
+    ReassignPalette,
+    ReorderLayer,
+    AttachGroup,
+    DetachGroup,
+    OverridePrimitive,
+    AnnotateUncertainty,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CorrectionTargetKind {
+    Segment,
+    PaletteEntry,
+    Layer,
+    Group,
+    Primitive,
+    Mask,
+    Region,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CorrectionTarget {
+    pub target_id: String,
+    pub kind: CorrectionTargetKind,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CorrectionOperation {
     #[serde(default = "default_schema_version")]
     pub schema_version: String,
     pub operation_id: String,
-    pub operation_type: String,
+    pub operation_type: CorrectionOperationType,
     #[serde(default)]
-    pub inputs: Vec<String>,
+    pub inputs: Vec<CorrectionTarget>,
     #[serde(default)]
-    pub outputs: Vec<String>,
+    pub outputs: Vec<CorrectionTarget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rationale: Option<String>,
     #[serde(default)]
     pub metadata: Metadata,
 }
@@ -169,5 +204,27 @@ mod tests {
         };
         let value = serde_json::to_value(graph).unwrap();
         assert_eq!(value["schema_version"], SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn correction_operation_serializes_structured_targets() {
+        let operation = CorrectionOperation {
+            schema_version: default_schema_version(),
+            operation_id: "op-001".to_owned(),
+            operation_type: CorrectionOperationType::MergeSegments,
+            inputs: vec![CorrectionTarget {
+                target_id: "segment_000".to_owned(),
+                kind: CorrectionTargetKind::Segment,
+            }],
+            outputs: vec![CorrectionTarget {
+                target_id: "segment_merged".to_owned(),
+                kind: CorrectionTargetKind::Segment,
+            }],
+            rationale: Some("same visible shape".to_owned()),
+            metadata: Metadata::new(),
+        };
+        let value = serde_json::to_value(operation).unwrap();
+        assert_eq!(value["operation_type"], "merge_segments");
+        assert_eq!(value["inputs"][0]["kind"], "segment");
     }
 }

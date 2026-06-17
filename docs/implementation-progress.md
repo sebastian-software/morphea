@@ -81,6 +81,10 @@ Yes. `eval smoke` protects renderer parity, but it does not prove that the raste
 
 Yes. Artifact risk is not the same thing as a segment. The first version marks partial-alpha coverage and visible pixels that do not fit any dominant color-family seed. That makes antialiasing, palette misses, and potential compression/noise boundaries visible without forcing the vectorizer to treat them as real geometry.
 
+### Should correction operations be typed immediately?
+
+Yes. A string operation name is enough for serialization, but not enough for reproducible graph edits. The initial `CorrectionOperation` schema now has typed operation kinds and typed targets so split, merge, zap-like deletion, palette reassignment, layer reorder, grouping, primitive override, and uncertainty annotation can share one operation log.
+
 ## Next Implementation Steps
 
 1. Add path/node placeholder extraction once a vector output exists.
