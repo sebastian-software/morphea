@@ -13,9 +13,22 @@ struct Point {
     y: u32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BaselineVectorization {
+    pub svg: String,
+    pub path_count: u32,
+    pub node_count: u32,
+}
+
 pub fn vectorize_visible_alpha_to_svg(
     input_path: impl AsRef<Path>,
 ) -> Result<String, VectorizeError> {
+    Ok(vectorize_visible_alpha_baseline(input_path)?.svg)
+}
+
+pub fn vectorize_visible_alpha_baseline(
+    input_path: impl AsRef<Path>,
+) -> Result<BaselineVectorization, VectorizeError> {
     let image = image::open(input_path.as_ref())
         .map_err(|err| VectorizeError::Image(err.to_string()))?
         .to_rgba8();
@@ -27,20 +40,33 @@ pub fn vectorize_visible_alpha_to_svg(
         .collect();
     let fill = dominant_visible_color(raw).unwrap_or([0, 0, 0, 255]);
     let paths = trace_mask_to_svg_paths(&mask, width, height);
+    let path_count = paths.len() as u32;
+    let node_count = paths.iter().map(|path| path.node_count).sum();
     let mut svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">"#
     );
     for path in paths {
         svg.push_str(&format!(
-            r#"<path d="{path}" fill="{}" fill-rule="evenodd"/>"#,
+            r#"<path d="{}" fill="{}" fill-rule="evenodd"/>"#,
+            path.data,
             rgba_to_css(fill)
         ));
     }
     svg.push_str("</svg>\n");
-    Ok(svg)
+    Ok(BaselineVectorization {
+        svg,
+        path_count,
+        node_count,
+    })
 }
 
-pub fn trace_mask_to_svg_paths(mask: &[u8], width: u32, height: u32) -> Vec<String> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TracedPath {
+    pub data: String,
+    pub node_count: u32,
+}
+
+pub fn trace_mask_to_svg_paths(mask: &[u8], width: u32, height: u32) -> Vec<TracedPath> {
     debug_assert_eq!(mask.len(), (width * height) as usize);
     let mut edges: BTreeMap<Point, Vec<Point>> = BTreeMap::new();
 
@@ -85,7 +111,11 @@ pub fn trace_mask_to_svg_paths(mask: &[u8], width: u32, height: u32) -> Vec<Stri
             points.push(current);
         }
         if points.len() >= 3 {
-            paths.push(points_to_svg_path(&simplify_collinear(points)));
+            let simplified = simplify_collinear(points);
+            paths.push(TracedPath {
+                data: points_to_svg_path(&simplified),
+                node_count: simplified.len() as u32,
+            });
         }
     }
     paths
@@ -187,7 +217,13 @@ mod tests {
     fn traces_rectangle_mask_as_single_path() {
         let mask = vec![255, 255, 255, 255, 255, 255];
         let paths = trace_mask_to_svg_paths(&mask, 3, 2);
-        assert_eq!(paths, vec!["M 0 0 L 3 0 L 3 2 L 0 2 Z"]);
+        assert_eq!(
+            paths,
+            vec![TracedPath {
+                data: "M 0 0 L 3 0 L 3 2 L 0 2 Z".to_owned(),
+                node_count: 4,
+            }]
+        );
     }
 
     #[test]

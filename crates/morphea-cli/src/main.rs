@@ -11,7 +11,7 @@ use morphea_core::{
         LayerMaskBundle, LayerMaskOptions, analyze_raster_to_layer_mask_bundle,
         attach_visible_iou_from_ground_truth, write_layer_mask_bundle,
     },
-    vectorize::vectorize_visible_alpha_to_svg,
+    vectorize::vectorize_visible_alpha_baseline,
 };
 use std::{fs, path::PathBuf};
 
@@ -406,24 +406,27 @@ fn max_visible_iou(bundle: &LayerMaskBundle) -> Option<f64> {
 }
 
 fn vectorize(args: VectorizeArgs) -> anyhow::Result<()> {
-    let svg = vectorize_visible_alpha_to_svg(&args.input)
+    let vectorization = vectorize_visible_alpha_baseline(&args.input)
         .with_context(|| format!("failed to vectorize {}", args.input.display()))?;
     if let Some(parent) = args.output.parent() {
         fs::create_dir_all(parent)
             .with_context(|| format!("failed to create {}", parent.display()))?;
     }
-    fs::write(&args.output, svg)
+    fs::write(&args.output, &vectorization.svg)
         .with_context(|| format!("failed to write {}", args.output.display()))?;
-    let svg = fs::read_to_string(&args.output)
-        .with_context(|| format!("failed to read {}", args.output.display()))?;
-    let comparison = compare_svg_to_raster(&svg, &args.input, args.artifacts.as_deref())
-        .with_context(|| "failed to compare vectorized output against input raster")?;
+    let comparison =
+        compare_svg_to_raster(&vectorization.svg, &args.input, args.artifacts.as_deref())
+            .with_context(|| "failed to compare vectorized output against input raster")?;
     println!(
         "{}",
         serde_json::to_string_pretty(&serde_json::json!({
             "output": args.output,
             "profile": "faithful_contour_baseline",
             "render_metrics": comparison.metrics,
+            "editability_metrics": {
+                "path_count": vectorization.path_count,
+                "node_count": vectorization.node_count,
+            },
             "artifacts": comparison.artifacts,
         }))?
     );
