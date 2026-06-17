@@ -37,3 +37,4 @@ ADRs are used to capture durable decisions about goals, architecture, modeling c
 | [0016](0016-preserve-latent-gaps-between-elements.md) | Accepted | Preserve latent gaps between elements |
 | [0017](0017-use-reference-informed-not-reference-driven-design.md) | Accepted | Use reference-informed, not reference-driven design |
 | [0018](0018-group-letterforms-without-ocr.md) | Accepted | Group letterforms without OCR |
+| [0019](0019-prioritize-high-quality-raster-inputs-first.md) | Accepted | Prioritize high-quality raster inputs first |

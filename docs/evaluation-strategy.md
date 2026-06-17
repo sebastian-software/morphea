@@ -17,6 +17,8 @@ Morphea should answer these questions for every run:
 7. Is the output stable under resolution, antialiasing, compression, and palette changes?
 8. Did it avoid turning sampling artifacts into fake geometry?
 
+Early evaluation should be high-quality first. Clean high-resolution raster inputs are the first quality gate because they expose core reconstruction failures without making antialiasing and low-resolution ambiguity the dominant problem.
+
 ## Corpus Types
 
 ### 1. Synthetic Ground Truth Corpus
@@ -24,6 +26,13 @@ Morphea should answer these questions for every run:
 Primary benchmark.
 
 Generated SVG scenes are rendered into raster inputs. The generator preserves original scene structure and labels. This makes it possible to evaluate both appearance and intended construction.
+
+Initial priority:
+
+- `512x512`: primary quality gate
+- `256x256`: normal MVP benchmark
+- `128x128`: secondary robustness tier
+- `64x64` and below: later ambiguity and degradation tests
 
 Use for:
 

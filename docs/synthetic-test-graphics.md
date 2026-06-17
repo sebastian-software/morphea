@@ -6,7 +6,7 @@ This document describes how Morphea should efficiently generate its own test gra
 
 ## Core Idea
 
-Generate SVG source scenes procedurally, render them under controlled conditions, and preserve a complete ground-truth manifest.
+Generate SVG source scenes procedurally, render them under controlled conditions, and preserve a complete ground-truth manifest. Start with high-quality clean raster variants, then add low-resolution and degraded variants as robustness tiers.
 
 ```text
 Scene template
@@ -32,9 +32,11 @@ Each fixture should be a directory or archive with predictable files:
 ```text
 fixture_id/
   source.svg
-  input.png
-  input@2x.png
+  input-512.png
+  input-256.png
+  input-128.png
   degraded/
+    lowres-64.png
     lowres.png
     jpeg-q70.jpg
     webp-q70.webp
@@ -245,9 +247,16 @@ Ground truth should label regions where raster fallback is acceptable or require
 
 ## Degradation Matrix
 
-Every clean SVG should be rendered through a controlled subset of degradations:
+Every clean SVG should be rendered first at high-quality sizes, then through a controlled subset of degradations.
 
-- resolution: 32, 64, 128, 256, 512 px
+Priority tiers:
+
+- primary quality gate: 512 px
+- normal MVP benchmark: 256 px
+- secondary robustness tier: 128 px
+- later low-resolution ambiguity tier: 64 px and 32 px
+
+- resolution: 512, 256, 128 first; 64 and 32 later
 - scale: integer and non-integer scaling
 - antialiasing: normal, supersampled, aliased where useful
 - subpixel offset: varied shape positions relative to the pixel grid
