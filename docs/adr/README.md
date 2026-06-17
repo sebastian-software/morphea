@@ -26,3 +26,5 @@ ADRs are used to capture durable decisions about goals, architecture, modeling c
 | [0005](0005-use-small-conventional-commits.md) | Accepted | Use small Conventional Commits |
 | [0006](0006-use-rust-core-with-python-ai-layer.md) | Accepted | Use a Rust core with a Python AI layer |
 | [0007](0007-use-synthetic-first-evaluation-corpus.md) | Accepted | Use a synthetic-first evaluation corpus |
+| [0008](0008-use-resvg-as-canonical-evaluation-renderer.md) | Accepted | Use resvg as the canonical evaluation renderer |
+| [0009](0009-use-shape-first-mvp-scope.md) | Accepted | Use a shape-first MVP scope |
