@@ -40,15 +40,20 @@ pub fn vectorize_visible_alpha_baseline(
         .collect();
     let fill = dominant_visible_color(raw).unwrap_or([0, 0, 0, 255]);
     let paths = trace_mask_to_svg_paths(&mask, width, height);
-    let path_count = paths.len() as u32;
+    let path_count = u32::from(!paths.is_empty());
     let node_count = paths.iter().map(|path| path.node_count).sum();
     let mut svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">"#
     );
-    for path in paths {
+    if !paths.is_empty() {
+        let path_data = paths
+            .iter()
+            .map(|path| path.data.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
         svg.push_str(&format!(
             r#"<path d="{}" fill="{}" fill-rule="evenodd"/>"#,
-            path.data,
+            path_data,
             rgba_to_css(fill)
         ));
     }
@@ -231,6 +236,20 @@ mod tests {
         let mask = vec![0, 0, 0, 0];
         let paths = trace_mask_to_svg_paths(&mask, 2, 2);
         assert!(paths.is_empty());
+    }
+
+    #[test]
+    fn traces_hole_as_outer_and_inner_contours() {
+        let raw = vec![
+            31, 111, 235, 255, 31, 111, 235, 255, 31, 111, 235, 255, 31, 111, 235, 255, 0, 0, 0, 0,
+            31, 111, 235, 255, 31, 111, 235, 255, 31, 111, 235, 255, 31, 111, 235, 255,
+        ];
+        let mask: Vec<u8> = raw
+            .chunks_exact(4)
+            .map(|pixel| if pixel[3] == 0 { 0 } else { 255 })
+            .collect();
+        let paths = trace_mask_to_svg_paths(&mask, 3, 3);
+        assert_eq!(paths.len(), 2);
     }
 
     #[test]

@@ -98,6 +98,10 @@ Yes. The first contour output is deliberately faithful but node-heavy. Reporting
 
 Yes, behind an explicit `--baseline-vectorize` flag. The default `eval` path still protects source self-render parity and enforces existing fixture gates. Baseline mode writes vectorized SVG artifacts and reports render/editability metrics, but does not enforce `expected_metrics` yet because those thresholds currently describe self-render equality rather than acceptable baseline vectorization quality.
 
+### Should multiple traced contours export as separate paths?
+
+No for the first single-fill baseline. Multiple contours from the same visible mask should be emitted as one compound path with `fill-rule="evenodd"`. This preserves holes and cutouts, as shown by `primitive-ring-cutout`, and keeps the baseline faithful enough for later topology tests.
+
 ## Next Implementation Steps
 
 1. Add baseline-specific expected metric gates once the current contour baseline is characterized across fixtures.
