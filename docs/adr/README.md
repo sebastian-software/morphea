@@ -1,0 +1,24 @@
+# Architecture Decision Records
+
+This directory contains Architecture Decision Records (ADRs) for the pixel-to-vector engine.
+
+ADRs are used to capture durable decisions about goals, architecture, modeling choices, tradeoffs, and implementation direction. Exploratory notes can stay in the working document; once an idea becomes a direction we want to preserve, it should be recorded here as an ADR.
+
+## Rules
+
+- Working language is English.
+- Use one ADR per decision.
+- Keep ADRs short and concrete.
+- Record the context and consequences, not just the final decision.
+- Do not rewrite accepted ADRs for normal evolution. Add a new ADR that supersedes the old one.
+- Use status values consistently: `Proposed`, `Accepted`, `Superseded`, or `Rejected`.
+
+## Index
+
+| ADR | Status | Title |
+| --- | --- | --- |
+| [0001](0001-use-english-as-working-language.md) | Accepted | Use English as the working language |
+| [0002](0002-use-segment-level-classification.md) | Accepted | Use segment-level classification instead of global image classification |
+| [0003](0003-use-ai-as-assistance-layer.md) | Accepted | Use AI as an assistance layer, not as the final SVG authority |
+| [0004](0004-use-renderer-verified-optimization.md) | Proposed | Use renderer-verified optimization as the source of truth |
+| [0005](0005-use-small-conventional-commits.md) | Accepted | Use small Conventional Commits |
