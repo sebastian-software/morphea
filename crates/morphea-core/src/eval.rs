@@ -198,15 +198,25 @@ impl EvaluationReport {
             report.editability_metrics = comparison.editability_metrics;
             report.timing.render_calls = 1;
             report.artifacts = comparison.artifacts;
-            report.warnings = vec![baseline_gate_warning()];
-            report.gate_results = vec![];
-            report.passed = true;
+            let gates = gates_for_family(&bundle.expected_metrics.gates, "baseline_vectorize");
+            report.gate_results = evaluate_metric_gates(&gates, &report);
+            report.passed = !report
+                .gate_results
+                .iter()
+                .any(|gate| gate.blocking && matches!(gate.status, MetricGateStatus::Failed));
+            if gates.is_empty() {
+                report.warnings = vec![missing_baseline_gate_warning()];
+            } else {
+                report.warnings = vec![];
+            }
         } else {
             let comparison = compare_source_render(&bundle, options.artifacts_dir.as_deref())?;
             report.render_metrics = comparison.metrics;
             report.timing.render_calls = 1;
             report.artifacts = comparison.artifacts;
-            report.gate_results = evaluate_metric_gates(&bundle.expected_metrics.gates, &report);
+            let gates =
+                gates_excluding_family(&bundle.expected_metrics.gates, "baseline_vectorize");
+            report.gate_results = evaluate_metric_gates(&gates, &report);
             report.passed = !report
                 .gate_results
                 .iter()
@@ -226,11 +236,11 @@ fn not_vectorized_warning() -> Warning {
     }
 }
 
-fn baseline_gate_warning() -> Warning {
+fn missing_baseline_gate_warning() -> Warning {
     Warning {
-        code: "baseline_vectorization_gates_not_enforced".to_owned(),
+        code: "baseline_vectorization_gates_missing".to_owned(),
         message:
-            "Baseline vectorization was compared against the fixture raster, but fixture expected_metrics gates are currently self-render gates and were not enforced."
+            "Baseline vectorization was compared against the fixture raster, but the fixture has no baseline_vectorize gates."
                 .to_owned(),
     }
 }
@@ -525,6 +535,22 @@ fn evaluate_metric_gates(gates: &[MetricGate], report: &EvaluationReport) -> Vec
     gates
         .iter()
         .map(|gate| evaluate_metric_gate(gate, report))
+        .collect()
+}
+
+fn gates_for_family(gates: &[MetricGate], family: &str) -> Vec<MetricGate> {
+    gates
+        .iter()
+        .filter(|gate| gate.family == family)
+        .cloned()
+        .collect()
+}
+
+fn gates_excluding_family(gates: &[MetricGate], family: &str) -> Vec<MetricGate> {
+    gates
+        .iter()
+        .filter(|gate| gate.family != family)
+        .cloned()
         .collect()
 }
 

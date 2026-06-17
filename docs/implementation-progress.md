@@ -11,7 +11,7 @@ This document records implementation progress against [Implementation Milestones
 | --- | --- | --- |
 | M0 Repository and Runtime Foundation | In progress, runnable | Rust workspace, CLI skeleton, shared schemas, fixture validation, empty `EvaluationReport`, and tests exist. |
 | M1a Fixture generator and schemas | Started | `morphea fixtures generate` creates ten primitive Golden fixture bundles with SVG, PNGs, visible masks, ground truth, and expected metrics. |
-| M1b Evaluation harness | Started | `eval` renders `source.svg` with `resvg`, compares it against the first fixture raster, reports pixel/local max/edge error, emits gate results, and can emit rendered-source, heatmap, and edge-diff artifacts. `eval --baseline-vectorize` records current vectorizer render/editability metrics without enforcing self-render gates. |
+| M1b Evaluation harness | Started | `eval` renders `source.svg` with `resvg`, compares it against the first fixture raster, reports pixel/local max/edge error, emits gate results, and can emit rendered-source, heatmap, and edge-diff artifacts. `eval --baseline-vectorize` records current vectorizer render/editability metrics and enforces baseline-specific gates. |
 | M2 Raster evidence and LayerMaskBundle baseline | Started | `analyze` emits exact palette evidence, dominant color-family segments, segment masks, segment/background/uncertainty/artifact-risk overlays, and visible segment IoU when fixture ground truth is provided. `analyze smoke` runs the pass across Golden fixtures with a best-visible-IoU gate. |
 | M3 Baseline Shape Vectorizer | Started | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks and reports path/node counts plus render metrics against the input raster. Primitive recovery and editable profiles are not implemented yet. |
 
@@ -96,7 +96,7 @@ Yes. The first contour output is deliberately faithful but node-heavy. Reporting
 
 ### Should fixture evaluation include the baseline vectorizer now?
 
-Yes, behind an explicit `--baseline-vectorize` flag. The default `eval` path still protects source self-render parity and enforces existing fixture gates. Baseline mode writes vectorized SVG artifacts and reports render/editability metrics, but does not enforce `expected_metrics` yet because those thresholds currently describe self-render equality rather than acceptable baseline vectorization quality.
+Yes, behind an explicit `--baseline-vectorize` flag. The default `eval` path still protects source self-render parity and enforces existing fixture gates except `baseline_vectorize` gates. Baseline mode writes vectorized SVG artifacts, reports render/editability metrics, and enforces only `baseline_vectorize` gates.
 
 ### Should multiple traced contours export as separate paths?
 
@@ -104,6 +104,5 @@ No for the first single-fill baseline. Multiple contours from the same visible m
 
 ## Next Implementation Steps
 
-1. Add baseline-specific expected metric gates once the current contour baseline is characterized across fixtures.
-2. Replace the initial simple edge metric with a more robust edge metric if it fails real fixture review.
-3. Add CI wiring once repository hosting/CI choice is known.
+1. Replace the initial simple edge metric with a more robust edge metric if it fails real fixture review.
+2. Add CI wiring once repository hosting/CI choice is known.
