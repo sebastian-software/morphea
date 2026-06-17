@@ -36,3 +36,4 @@ ADRs are used to capture durable decisions about goals, architecture, modeling c
 | [0015](0015-detect-transformed-primitive-families.md) | Accepted | Detect transformed primitive families |
 | [0016](0016-preserve-latent-gaps-between-elements.md) | Accepted | Preserve latent gaps between elements |
 | [0017](0017-use-reference-informed-not-reference-driven-design.md) | Accepted | Use reference-informed, not reference-driven design |
+| [0018](0018-group-letterforms-without-ocr.md) | Accepted | Group letterforms without OCR |

@@ -74,7 +74,7 @@ Possible segment classes:
 - `stroke-like`: line drawing, outline, icon stroke, or hand-drawn mark.
 - `gradient-or-shadow`: deferred material region; detect early to avoid path explosion, but reconstruct in a later phase.
 - `texture-detail`: locally unsuitable for clean SVG reconstruction; candidate for a raster island or aggressive simplification.
-- `text-like`: OCR, font matching, or path-text approximation.
+- `lettering-like`: glyph-like, word-like, or logotype-like region; group by typographic geometry without requiring OCR.
 - `repeated-pattern`: instances, symbols, patterns, or reusable groups.
 - `photo-like-local`: locally photo-like; vectorization should be stylized or posterized, not overly literal.
 
@@ -98,7 +98,7 @@ Useful AI tasks:
    - Examples: primitive fitting, free path, stroke reconstruction, pattern, deferred material, raster fallback.
 
 4. Prior Injection
-   - Provide hypotheses such as: "probably a circle behind a leaf", "these forms are rotated repeats", "this region is a shadow", "this region is text".
+   - Provide hypotheses such as: "probably a circle behind a leaf", "these forms are rotated repeats", "this region is a shadow", "this region is lettering-like".
 
 5. Error-Guided Repair
    - Analyze areas with high render difference.
