@@ -28,3 +28,4 @@ ADRs are used to capture durable decisions about goals, architecture, modeling c
 | [0007](0007-use-synthetic-first-evaluation-corpus.md) | Accepted | Use a synthetic-first evaluation corpus |
 | [0008](0008-use-resvg-as-canonical-evaluation-renderer.md) | Accepted | Use resvg as the canonical evaluation renderer |
 | [0009](0009-use-shape-first-mvp-scope.md) | Accepted | Use a shape-first MVP scope |
+| [0010](0010-model-negative-space-and-cutouts-explicitly.md) | Accepted | Model negative space and cutouts explicitly |
