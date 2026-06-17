@@ -37,6 +37,24 @@ Raster Image
 
 The renderer remains the source of truth: candidate SVG scenes are rasterized and compared against the original. AI provides hypotheses, groupings, and semantic priors, but it does not produce final SVG code without verification.
 
+## Technical Architecture Direction
+
+The implementation should use a Rust core with a Python AI/research layer. Rust owns the deterministic engine: raster normalization, palette and alpha analysis, connected components, Segment Graph construction, contour extraction, primitive fitting, layer inference, SVG scene modeling, rendering, metrics, CLI behavior, and stable tests.
+
+Python owns model-driven proposal generation and research iteration: SAM/DINO/Grounding-style models, embeddings, experimental grouping, synthetic-data training, notebooks, and optional proposal services. Python output should cross into the Rust core as structured proposals, not as final SVG.
+
+Initial boundary objects:
+
+- `SegmentGraph`
+- `MaskProposal`
+- `FeatureEmbedding`
+- `GroupProposal`
+- `ShapeCandidate`
+- `LayerHypothesis`
+- `EvaluationReport`
+
+The boundary should be versioned and inspectable. JSON is suitable for metadata and debugging; masks and embeddings can use compact binary formats once needed. The core engine must still run without AI so that baseline tracing, testing, and packaging stay deterministic.
+
 ## Segment-Based View
 
 Instead of asking, "What is this image?", the engine asks:

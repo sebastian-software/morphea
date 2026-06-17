@@ -22,3 +22,4 @@ ADRs are used to capture durable decisions about goals, architecture, modeling c
 | [0003](0003-use-ai-as-assistance-layer.md) | Accepted | Use AI as an assistance layer, not as the final SVG authority |
 | [0004](0004-use-renderer-verified-optimization.md) | Proposed | Use renderer-verified optimization as the source of truth |
 | [0005](0005-use-small-conventional-commits.md) | Accepted | Use small Conventional Commits |
+| [0006](0006-use-rust-core-with-python-ai-layer.md) | Accepted | Use a Rust core with a Python AI layer |
