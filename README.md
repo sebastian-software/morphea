@@ -91,6 +91,7 @@ The default target is `faithful-editable`.
 - [Research branches](docs/research-branches.md): broader method map for segmentation, shape understanding, primitive detection, amodal layering, differentiable optimization, and synthetic training data.
 - [Evaluation strategy](docs/evaluation-strategy.md): metrics, corpora, reports, ablations, and CI tiers for measuring vectorization quality.
 - [Synthetic test graphics](docs/synthetic-test-graphics.md): plan for generating SVG/raster fixtures with full ground truth.
+- [Synthetic fixture corpus RFC](docs/rfc-synthetic-fixture-corpus.md): scope, commit policy, and first Golden fixture batch for regression testing.
 - [Shape recognition and AI pipeline](docs/shape-recognition-and-ai-pipeline.md): candidate generation, primitive fitting, AI proposal providers, and scoring architecture.
 - [Tracing algorithms and preprocessing](docs/tracing-algorithms-and-preprocessing.md): Potrace, `mkbitmap`, VTracer, contour formulas, and evidence-preserving preprocessing strategy.
 - [Competitor gap analysis](docs/competitor-gap-analysis.md): quality differentiators and uncovered competitor-inspired planning gaps.

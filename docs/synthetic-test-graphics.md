@@ -4,6 +4,8 @@ Date: 2026-06-17
 
 This document describes how Morphea should efficiently generate its own test graphics for evaluation, training, and debugging. The goal is not to create pretty artwork. The goal is to create controlled SVG scenes whose intended structure is known before they are rasterized.
 
+For corpus scope, commit policy, and the first Golden fixture batch, see [RFC: Synthetic Fixture Corpus](rfc-synthetic-fixture-corpus.md).
+
 ## Core Idea
 
 Generate SVG source scenes procedurally, render them under controlled conditions, and preserve a complete ground-truth manifest. Start with high-quality clean raster variants, then add low-resolution and degraded variants as robustness tiers.
