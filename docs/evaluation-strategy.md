@@ -1,0 +1,344 @@
+# Evaluation Strategy
+
+Date: 2026-06-17
+
+This document defines how Morphea should evaluate pixel-to-vector quality. The core problem is multi-objective: a result can look correct but be uneditable, or be beautifully structured but visibly wrong. Evaluation must therefore measure fidelity, topology, editability, semantic structure, and robustness separately.
+
+## Evaluation Goals
+
+Morphea should answer these questions for every run:
+
+1. Did the rendered SVG match the source raster?
+2. Did it preserve topology: holes, separations, containment, alpha edges, and occlusions?
+3. Did it recover editable structure: primitives, strokes, groups, layers, repeated symbols, and gradients?
+4. Did it avoid excessive nodes and tiny artifact paths?
+5. Did it choose the right local strategy for each region?
+6. Did AI proposals help, harm, or do nothing?
+7. Is the output stable under resolution, antialiasing, compression, and palette changes?
+
+## Corpus Types
+
+### 1. Synthetic Ground Truth Corpus
+
+Primary benchmark.
+
+Generated SVG scenes are rendered into raster inputs. The generator preserves original scene structure and labels. This makes it possible to evaluate both appearance and intended construction.
+
+Use for:
+
+- automated regression tests
+- training data
+- ablation studies
+- metric development
+- CI-friendly benchmark subsets
+
+### 2. Hand-Curated Golden Fixtures
+
+Small, manually designed SVG/raster pairs that represent important edge cases.
+
+Use for:
+
+- high-signal regression tests
+- debugging geometry failures
+- documenting expected behavior
+- validating specific algorithmic changes
+
+### 3. Real-World Regression Set
+
+Real icons, logos, badges, screenshots, scans, and illustrations with clear licenses or internal permission.
+
+Use for:
+
+- qualitative inspection
+- product realism checks
+- robustness evaluation
+- comparison against baseline tools where legally allowed
+
+These samples usually lack construction ground truth, so they should not be the main source for editability metrics.
+
+### 4. Competitor Comparison Set
+
+Optional legal-reviewed set for comparing outputs from VTracer, Potrace, Inkscape, Illustrator, Vector Magic, PowerTRACE, Vectorizer.AI, Recraft, Kittl, VectorEZ, and similar tools.
+
+Use carefully:
+
+- respect product terms
+- do not use restricted outputs for training
+- do not publish benchmark claims without legal review and reproducible methodology
+- store metadata about tool version, settings, and date
+
+## Test Families
+
+### Flat Icon Basics
+
+Purpose: verify the deterministic MVP.
+
+Cases:
+
+- single filled circle, ellipse, rectangle, rounded rectangle, polygon
+- compound paths with holes
+- same-color disconnected components
+- nested shapes
+- alpha background
+- antialiased hard edges
+
+Required metrics:
+
+- pixel error
+- edge error
+- primitive recovery rate
+- node count
+- topology match
+
+### Layer and Occlusion
+
+Purpose: test whether Morphea reconstructs complete shapes rather than tracing visible remainders.
+
+Cases:
+
+- circle behind rectangle
+- badge ring behind text strip
+- overlapping petals
+- icon mark with clipped highlight
+- hidden parts of repeated motifs
+
+Required metrics:
+
+- layer order accuracy
+- amodal mask IoU
+- visible mask IoU
+- primitive parameter error
+- editability score
+
+### Stroke and Centerline
+
+Purpose: test true stroke reconstruction instead of narrow filled outlines.
+
+Cases:
+
+- monoline icons
+- variable-width strokes
+- rounded caps and joins
+- signatures and simple sketches
+- technical line drawings
+
+Required metrics:
+
+- centerline distance
+- stroke width error
+- cap/join classification
+- filled-outline false-positive rate
+- render error
+
+### Repetition and Symmetry
+
+Purpose: test symbol/group recovery.
+
+Cases:
+
+- radial stars
+- flower petals
+- dot grids
+- mirrored logo marks
+- repeated decorative elements
+
+Required metrics:
+
+- instance detection precision/recall
+- transform parameter error
+- symbol reuse ratio
+- render error after symbolization
+- group purity
+
+### Gradients, Shadows, and Alpha
+
+Purpose: prevent palette explosion and texture-like tracing.
+
+Cases:
+
+- linear gradients
+- radial gradients
+- drop shadows
+- soft highlights
+- semi-transparent overlays
+
+Required metrics:
+
+- gradient classification accuracy
+- alpha error
+- color stop error
+- raster fallback area
+- path explosion penalty
+
+### Text-Like Regions
+
+Purpose: avoid misrepresenting letters as arbitrary blobs when text strategy is needed.
+
+Cases:
+
+- simple wordmarks
+- single letters
+- icon labels
+- outlined text
+- partially occluded glyph-like shapes
+
+Required metrics:
+
+- text-like classification accuracy
+- glyph/path topology match
+- editability mode behavior
+- OCR/font matching can be separate later
+
+### Raster-Unsuitable Regions
+
+Purpose: ensure photos/textures do not destroy SVG quality.
+
+Cases:
+
+- tiny photographic inset
+- noisy scan patch
+- texture fill
+- detailed raster illustration region
+
+Required metrics:
+
+- raster fallback decision accuracy
+- path count avoided
+- local render error
+- mode-dependent behavior
+
+## Core Metrics
+
+### Visual Fidelity
+
+- RGBA pixel error, preferably linearized.
+- Perceptual color error in OKLab/Lab.
+- Alpha-weighted error.
+- Edge-weighted error.
+- Local max-error heatmap.
+
+Do not rely on one global pixel score. Logos can fail badly in a tiny region while still scoring well overall.
+
+### Boundary Fidelity
+
+- Chamfer distance between source and rendered edges.
+- Hausdorff-like outlier distance for sharp failures.
+- Corner preservation score.
+- Boundary normal alignment where available.
+
+### Topology
+
+- connected component count
+- hole count
+- containment tree match
+- intersection/overlap relationships
+- layer ordering correctness for synthetic data
+
+### Shape and Primitive Recovery
+
+- primitive type precision/recall
+- parameter error for circles, ellipses, rectangles, rounded rectangles, polygons, lines, arcs, and strokes
+- boolean/compound path recovery
+- stroke vs filled-outline classification
+
+### Editability
+
+- node count
+- path count
+- primitive ratio
+- stroke ratio
+- group count and group purity
+- symbol/instance reuse
+- layer count and layer plausibility
+- tiny-artifact path count
+
+### Robustness
+
+Run the same source scene through degradations:
+
+- different render sizes
+- antialiasing modes
+- alpha compositing backgrounds
+- JPEG/WebP compression
+- blur/noise
+- limited palettes
+- upscaled/downscaled inputs
+
+Measure metric drift and structural stability.
+
+## Evaluation Report
+
+Every engine run should be able to emit a report:
+
+```text
+EvaluationReport {
+  input_id
+  engine_version
+  profile
+  source_metadata
+  render_metrics
+  topology_metrics
+  primitive_metrics
+  editability_metrics
+  ai_proposal_metrics
+  timing
+  warnings[]
+  artifacts[]
+}
+```
+
+Artifacts should include:
+
+- input raster
+- output SVG
+- rendered output raster
+- diff heatmap
+- edge diff image
+- segment overlay
+- layer overlay
+- JSON scene graph summary
+- proposal provenance summary
+
+## Ablations
+
+Ablations should become routine once the first pipeline exists.
+
+Initial ablations:
+
+- deterministic only
+- deterministic plus AI masks
+- deterministic plus dense features
+- deterministic plus primitive fitting
+- deterministic plus layer inference
+- renderer refinement on/off
+- simplification on/off
+
+AI is useful only if it improves measured output or reduces manual correction. The report should track when proposals were accepted, rejected, or harmful.
+
+## CI Strategy
+
+Use tiers:
+
+- `smoke`: tiny fixtures, runs on every change.
+- `core`: representative synthetic cases, runs in CI.
+- `nightly`: larger synthetic matrix and real regression set.
+- `research`: expensive AI/model benchmarks, manual or scheduled.
+
+The first implementation should make `smoke` and `core` cheap enough to run locally.
+
+## Initial Eval Milestones
+
+1. Build 50 synthetic flat-icon fixtures.
+2. Build 20 occlusion/layer fixtures.
+3. Build 20 stroke/centerline fixtures.
+4. Implement render-diff and edge-diff reports.
+5. Implement node/path/primitive editability metrics.
+6. Add a real-world qualitative set with licensing notes.
+7. Add AI ablation reporting once proposals exist.
+
+## Open Questions
+
+- Which renderer should be the canonical evaluator for SVG output?
+- Should browser rendering differences be part of compatibility testing?
+- Which perceptual metric is worth adding beyond pixel, edge, and OKLab error?
+- How strict should synthetic ground truth be when multiple SVG constructions are visually equivalent?
