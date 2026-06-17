@@ -98,6 +98,7 @@ The default target is `faithful-editable`.
 - [Competitor gap analysis](docs/competitor-gap-analysis.md): quality differentiators and uncovered competitor-inspired planning gaps.
 - [People and research lineage](docs/people-and-research-lineage.md): public founder, academic, paper, and company lineage behind relevant competitors.
 - [Competitor research index](docs/competitors/README.md): grouping by implementation idea and research queue.
+- [Planning documentation audit](docs/planning-audit.md): gaps, problems, and proposed solutions across the planning corpus.
 
 ## Primary Research Baselines
 
