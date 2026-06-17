@@ -30,6 +30,9 @@ The Rust core should extract stable evidence before asking AI for help.
 - color distribution
 - antialias bands
 - edge map
+- line support map
+- corner evidence
+- arc/curvature evidence
 - local gradients
 - noise/compression estimate
 - palette candidates
@@ -70,7 +73,7 @@ For each segment or segment group, generate multiple candidates.
 Use when:
 
 - region boundary is irregular
-- primitive fit is poor
+- primitive, line, arc, or corner fit is poor
 - exact visible contour matters
 
 Score with:
@@ -78,7 +81,9 @@ Score with:
 - render error
 - contour error
 - node count
+- straight-edge preservation
 - corner preservation
+- curvature consistency
 - smoothness
 
 ### Primitive Candidate
@@ -95,9 +100,9 @@ Try primitives whenever a region or group approximately matches one:
 - arc
 - line
 
-Primitive fitting should use boundary points, edge confidence, area, moments, and render feedback.
+Primitive fitting should use boundary points, edge confidence, straight-line support, corner evidence, curvature estimates, area, moments, and render feedback.
 
-A primitive wins when render error is close to the freeform path and editability is better.
+A primitive wins when render error is close to the freeform path and editability is better. Straight lines and supported sharp corners should not be rounded merely to reduce nodes.
 
 ### Stroke Candidate
 
@@ -176,15 +181,34 @@ A practical first implementation can follow this order:
 
 1. Extract connected components and contours.
 2. Build a segment graph.
-3. Fit simple primitives per component.
-4. Fit freeform paths per component.
-5. Search component groups for compound shapes, negative-space candidates, and occlusion candidates.
-6. Fit strokes for narrow/skeletonizable components.
-7. Detect repeated or symmetric groups.
-8. Render competing candidates.
-9. Select candidates with multi-objective scoring.
+3. Detect line, corner, arc, and curvature intervals on contours.
+4. Fit simple primitives per component.
+5. Fit freeform paths per component only after preserving supported regular geometry.
+6. Search component groups for compound shapes, negative-space candidates, and occlusion candidates.
+7. Fit strokes for narrow/skeletonizable components.
+8. Detect repeated or symmetric groups.
+9. Render competing candidates.
+10. Select candidates with multi-objective scoring.
 
 ## Primitive Fitting Signals
+
+### Lines, Corners, and Arcs
+
+Signals:
+
+- boundary interval has low orthogonal distance to a line
+- adjacent intervals form a stable corner angle
+- corner location is supported by edge and curvature evidence
+- arc interval has stable radius or ellipse parameters
+- tangent continuity matches the expected primitive
+- low render residual without corner rounding
+
+Reject when:
+
+- line support is caused by raster aliasing only
+- a hand-drawn contour is intentionally irregular
+- forcing an arc removes visible asymmetric detail
+- a sharp corner is actually a rounded corner with measurable radius
 
 ### Circle/Ellipse
 
@@ -224,6 +248,7 @@ Signals:
 
 - strong corner count
 - straight edge support
+- low line-fit residual per edge
 - repeated angular pattern
 - symmetry support
 
@@ -231,6 +256,7 @@ Reject when:
 
 - antialias/noise creates false corners
 - curved shape is forced into too few segments
+- true straight edges would be replaced by unnecessary curves
 
 ### Stroke
 
@@ -343,6 +369,8 @@ score =
   + topology_error * W_topology
   + alpha_error * W_alpha
   + primitive_cost * W_primitive
+  + line_curvature_error * W_line_curvature
+  + corner_rounding_error * W_corners
   + node_cost * W_nodes
   + layer_cost * W_layers
   + group_cost * W_groups
@@ -369,6 +397,7 @@ Train small Morphea-specific models on generated SVG/raster pairs:
 - segment strategy classifier
 - group proposal classifier
 - primitive likelihood model
+- line/corner/arc preservation model
 - stroke-vs-fill classifier
 - raster fallback classifier
 - occlusion/layer hint model
@@ -407,10 +436,11 @@ Start without AI dependency:
 1. Flat-fill connected components.
 2. Contour extraction.
 3. Freeform path fitting.
-4. Circle/ellipse/rectangle/polygon fitting.
-5. Basic compound paths with holes, counters, and cutouts.
-6. Render diff and node count metrics.
-7. Synthetic eval report.
+4. Line/corner/arc detection.
+5. Circle/ellipse/rectangle/polygon fitting.
+6. Basic compound paths with holes, counters, and cutouts.
+7. Render diff, straight-edge, corner, arc, and node count metrics.
+8. Synthetic eval report.
 
 Then add:
 

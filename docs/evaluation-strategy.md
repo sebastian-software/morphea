@@ -87,6 +87,8 @@ Required metrics:
 - pixel error
 - edge error
 - primitive recovery rate
+- straight-edge error
+- corner preservation
 - node count
 - topology match
 
@@ -218,11 +220,14 @@ Required metrics:
 
 Do not rely on one global pixel score. Logos can fail badly in a tiny region while still scoring well overall.
 
-### Boundary Fidelity
+### Boundary and Geometry Fidelity
 
 - Chamfer distance between source and rendered edges.
 - Hausdorff-like outlier distance for sharp failures.
-- Corner preservation score.
+- Straight-edge deviation for boundaries that should be lines.
+- Corner preservation score and corner-angle error.
+- Arc/circle/ellipse parameter error where ground truth exists.
+- Curvature consistency for smooth regular curves.
 - Boundary normal alignment where available.
 
 ### Topology
@@ -239,6 +244,8 @@ Do not rely on one global pixel score. Logos can fail badly in a tiny region whi
 
 - primitive type precision/recall
 - parameter error for circles, ellipses, rectangles, rounded rectangles, polygons, lines, arcs, and strokes
+- false curvature on straight edges
+- false corner rounding
 - boolean/compound path/cutout recovery
 - stroke vs filled-outline classification
 
@@ -334,8 +341,9 @@ The first implementation should make `smoke` and `core` cheap enough to run loca
 3. Build 20 stroke/centerline fixtures.
 4. Implement render-diff and edge-diff reports.
 5. Implement node/path/primitive editability metrics.
-6. Add a real-world qualitative set with licensing notes.
-7. Add AI ablation reporting once proposals exist.
+6. Implement straight-edge, corner-preservation, and arc-recovery metrics.
+7. Add a real-world qualitative set with licensing notes.
+8. Add AI ablation reporting once proposals exist.
 
 ## Open Questions
 

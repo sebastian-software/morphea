@@ -67,7 +67,7 @@ Instead of asking, "What is this image?", the engine asks:
 
 Possible segment classes:
 
-- `flat-fill-shape`: hard edge, uniform color, ideal for primitives or free paths.
+- `flat-fill-shape`: hard edge, uniform color, ideal for primitives, straight lines, arcs, corners, or free paths.
 - `antialiased-flat-shape`: semantically hard shape with soft boundary pixels.
 - `stroke-like`: line drawing, outline, icon stroke, or hand-drawn mark.
 - `gradient-or-shadow`: deferred material region; detect early to avoid path explosion, but reconstruct in a later phase.
@@ -216,15 +216,17 @@ The SceneGraph is the SVG-adjacent intermediate representation. Different export
 ### 4. Segment Graph
 
 - Capture adjacency, contact, overlap, containment, holes, counters, and cutout candidates.
+- Capture straight-edge, corner, arc, tangent, and curvature evidence before smoothing.
 - Generate candidates for occlusion, layering, compound paths, masks/clips, and boolean subtraction.
-- Search for symmetry, repetition, and alignment.
+- Search for symmetry, repetition, alignment, parallel edges, and consistent radii.
 
 ## Shape Reconstruction
 
 For each segment or group, the engine generates multiple vector hypotheses:
 
-- free Bézier contour
-- line or polyline
+- free Bezier contour
+- straight line or polyline
+- circular or elliptical arc
 - circle or ellipse
 - rectangle or rounded rectangle
 - polygon
@@ -235,7 +237,7 @@ For each segment or group, the engine generates multiple vector hypotheses:
 - pattern, symbol, or instance
 - raster fallback for locally unsuitable regions
 
-Primitives should be preferred when the render error remains comparable. A real circle is more editable than a circle approximated by many Bézier or polygon points.
+Primitives and regular geometry should be preferred when the render error remains comparable. A real circle is more editable than a circle approximated by many Bezier or polygon points; a straight edge should remain straight rather than becoming a slightly curved cubic segment.
 
 ## Layer Inference
 
@@ -344,12 +346,12 @@ MVP scope:
 - Palette extraction with an antialias model.
 - Connected components and Segment Graph.
 - Path extraction for flat-fill segments.
-- Primitive fitting for circles, ellipses, rectangles, and polygons.
+- Primitive fitting for circles, ellipses, rectangles, polygons, straight segments, arcs, and corners.
 - Basic compound paths, holes, counters, and cutout candidates.
 - Simple layer ordering.
 - Render/compare loop using `resvg` as the canonical evaluator.
 - SVG export with `faithful` and `editable` profiles.
-- Metrics: pixel difference, edge difference, node count, primitive ratio.
+- Metrics: pixel difference, edge difference, straight-edge error, corner preservation, arc recovery, node count, primitive ratio.
 
 Next steps after MVP:
 

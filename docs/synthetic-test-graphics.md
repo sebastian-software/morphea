@@ -120,8 +120,11 @@ Generate:
 - rectangles
 - rounded rectangles
 - triangles and polygons
+- hard-corner polygons with known angles
 - stars
+- straight-line icons
 - arcs and rings
+- rounded rectangles with known radii
 - compound paths with holes and counters
 - boolean-style cutouts
 - same-color foreground/background ambiguity
@@ -130,6 +133,8 @@ Variations:
 
 - rotation
 - non-uniform scale
+- near-horizontal and near-vertical straight edges
+- very acute and obtuse corners
 - border strokes
 - alpha fills
 - near-touching shapes
@@ -279,6 +284,7 @@ Examples:
 badge_occlusion_v1(seed)
 radial_petals_v1(seed)
 monoline_icon_v1(seed)
+straight_arc_corner_v1(seed)
 deferred_material_button_v1(seed)
 compound_negative_space_v1(seed)
 texture_island_v1(seed)
@@ -305,6 +311,9 @@ Each should have a clean PNG and one degraded PNG. Expand the degradation matrix
 Synthetic fixtures let Morphea measure exact shape recovery:
 
 - circle recognized as circle
+- straight line remains a line rather than a curved Bezier
+- sharp corner remains sharp unless a radius is intended
+- arc represented as an arc/regular curve instead of arbitrary cubic segments
 - rectangle recognized as rounded rectangle
 - stroke reconstructed as stroke, not outline
 - repeated instance represented as symbol/transform
