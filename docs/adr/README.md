@@ -42,3 +42,4 @@ ADRs are used to capture durable decisions about goals, architecture, modeling c
 | [0021](0021-support-palette-constraints-as-segmentation-evidence.md) | Accepted | Support palette constraints as segmentation evidence |
 | [0022](0022-separate-export-profiles-from-scene-reconstruction.md) | Accepted | Separate export profiles from scene reconstruction |
 | [0023](0023-treat-segmentation-corrections-as-graph-edits.md) | Accepted | Treat segmentation corrections as graph edits |
+| [0024](0024-use-multi-metric-quality-gates.md) | Accepted | Use multi-metric quality gates |

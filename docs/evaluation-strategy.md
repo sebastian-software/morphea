@@ -4,6 +4,8 @@ Date: 2026-06-17
 
 This document defines how Morphea should evaluate pixel-to-vector quality. The core problem is multi-objective: a result can look correct but be uneditable, or be beautifully structured but visibly wrong. Evaluation must therefore measure fidelity, topology, editability, semantic structure, and robustness separately.
 
+Rendered pixel comparison is required, but it is not sufficient. Morphea uses multi-metric quality gates: visual fidelity must pass, and structurally poor SVGs can still fail even when they render similarly.
+
 ## Evaluation Goals
 
 Morphea should answer these questions for every run:
