@@ -12,7 +12,7 @@ This document records implementation progress against [Implementation Milestones
 | M0 Repository and Runtime Foundation | In progress, runnable | Rust workspace, CLI skeleton, shared schemas, fixture validation, empty `EvaluationReport`, and tests exist. |
 | M1a Fixture generator and schemas | Started | `morphea fixtures generate` creates ten primitive Golden fixture bundles with SVG, PNGs, visible masks, ground truth, and expected metrics. |
 | M1b Evaluation harness | Started | `eval` renders `source.svg` with `resvg`, compares it against the first fixture raster, reports pixel/local max/edge error, emits gate results, and can emit rendered-source, heatmap, and edge-diff artifacts. |
-| M2 Raster evidence and LayerMaskBundle baseline | Started | `analyze` emits exact palette evidence, dominant color-family segments, segment masks, segment/background/uncertainty overlays, and visible segment IoU when fixture ground truth is provided. `analyze smoke` runs the pass across Golden fixtures with a best-visible-IoU gate. |
+| M2 Raster evidence and LayerMaskBundle baseline | Started | `analyze` emits exact palette evidence, dominant color-family segments, segment masks, segment/background/uncertainty/artifact-risk overlays, and visible segment IoU when fixture ground truth is provided. `analyze smoke` runs the pass across Golden fixtures with a best-visible-IoU gate. |
 
 ## Implemented Artifacts
 
@@ -76,6 +76,10 @@ Yes. They are cheap for single-shape primitive fixtures and unlock M2's visible 
 ### Should raster analysis have its own smoke command?
 
 Yes. `eval smoke` protects renderer parity, but it does not prove that the raster evidence layer still segments fixtures in a reviewable way. `analyze smoke` runs the LayerMaskBundle pass over every Golden fixture, writes per-fixture masks and overlays, and gates on best visible segment IoU. The first threshold is `0.99`, which leaves room for antialias-boundary mismatch while still catching obvious segmentation regressions.
+
+### Should artifact risk be a separate overlay?
+
+Yes. Artifact risk is not the same thing as a segment. The first version marks partial-alpha coverage and visible pixels that do not fit any dominant color-family seed. That makes antialiasing, palette misses, and potential compression/noise boundaries visible without forcing the vectorizer to treat them as real geometry.
 
 ## Next Implementation Steps
 

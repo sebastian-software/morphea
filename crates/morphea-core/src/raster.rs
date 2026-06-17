@@ -54,6 +54,7 @@ pub struct ImageEvidence {
     pub visible_pixels: u64,
     pub transparent_pixels: u64,
     pub uncertain_pixels: u64,
+    pub artifact_risk_pixels: u64,
     pub effective_resolution: EffectiveResolution,
 }
 
@@ -146,6 +147,8 @@ pub fn analyze_raster_to_layer_mask_bundle(
     palette.truncate(options.max_palette_entries);
 
     let segment_seeds = segment_palette_seeds(&palette, options.max_palette_entries);
+    let artifact_risk_pixels =
+        count_artifact_risk_pixels(raw, &segment_seeds, options.color_tolerance);
     let mut segments = Vec::with_capacity(segment_seeds.len());
     let mut overlays = vec![];
     let output_dir = output_dir.map(Path::to_path_buf);
@@ -224,6 +227,23 @@ pub fn analyze_raster_to_layer_mask_bundle(
                 height: Some(height),
                 sha256: None,
             });
+
+            let artifact_risk_path = output_dir.join("artifact-risk.png");
+            write_artifact_risk_png(
+                &artifact_risk_path,
+                raw,
+                width,
+                height,
+                &segment_seeds,
+                options.color_tolerance,
+            )?;
+            overlays.push(ArtifactRef {
+                kind: ArtifactKind::LayerMaskBundle,
+                path: artifact_risk_path.display().to_string(),
+                width: Some(width),
+                height: Some(height),
+                sha256: None,
+            });
         }
     }
 
@@ -236,6 +256,7 @@ pub fn analyze_raster_to_layer_mask_bundle(
             visible_pixels: u64::from(width) * u64::from(height) - transparent_pixels,
             transparent_pixels,
             uncertain_pixels,
+            artifact_risk_pixels,
             effective_resolution: EffectiveResolution {
                 width,
                 height,
@@ -365,6 +386,23 @@ fn build_color_family_mask(raw: &[u8], rgba: [u8; 4], tolerance: u8) -> Vec<u8> 
             }
         })
         .collect()
+}
+
+fn count_artifact_risk_pixels(raw: &[u8], seeds: &[PaletteEntry], tolerance: u8) -> u64 {
+    raw.chunks_exact(4)
+        .filter(|pixel| is_artifact_risk_pixel(pixel, seeds, tolerance))
+        .count() as u64
+}
+
+fn is_artifact_risk_pixel(pixel: &[u8], seeds: &[PaletteEntry], tolerance: u8) -> bool {
+    if pixel[3] == 0 {
+        return false;
+    }
+
+    pixel[3] < 255
+        || !seeds
+            .iter()
+            .any(|entry| rgb_within_tolerance(pixel, entry.rgba, tolerance))
 }
 
 fn rgb_within_tolerance(pixel: &[u8], rgba: [u8; 4], tolerance: u8) -> bool {
@@ -501,6 +539,34 @@ fn write_alpha_class_png(
     .map_err(|err| RasterError::Image(err.to_string()))
 }
 
+fn write_artifact_risk_png(
+    path: impl AsRef<Path>,
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    seeds: &[PaletteEntry],
+    tolerance: u8,
+) -> Result<(), RasterError> {
+    let mut rgba = Vec::with_capacity(raw.len());
+    for pixel in raw.chunks_exact(4) {
+        if is_artifact_risk_pixel(pixel, seeds, tolerance) {
+            rgba.extend_from_slice(&[245, 158, 11, 255]);
+        } else {
+            rgba.extend_from_slice(&[0, 0, 0, 0]);
+        }
+    }
+
+    image::save_buffer_with_format(
+        path,
+        &rgba,
+        width,
+        height,
+        image::ColorType::Rgba8,
+        image::ImageFormat::Png,
+    )
+    .map_err(|err| RasterError::Image(err.to_string()))
+}
+
 fn overlay_colors() -> &'static [[u8; 4]] {
     &[
         [31, 111, 235, 255],
@@ -539,6 +605,22 @@ mod tests {
         let raw = vec![31, 111, 235, 255, 32, 112, 236, 64, 120, 10, 10, 255];
         let mask = build_color_family_mask(&raw, [31, 111, 235, 255], 8);
         assert_eq!(mask, vec![255, 255, 0]);
+    }
+
+    #[test]
+    fn artifact_risk_marks_partial_alpha_and_unassigned_pixels() {
+        let seeds = vec![PaletteEntry {
+            color: "#1f6febff".to_owned(),
+            rgba: [31, 111, 235, 255],
+            pixel_count: 1,
+        }];
+        let raw = vec![
+            31, 111, 235, 255, // assigned
+            32, 112, 236, 64, // partial alpha
+            180, 10, 10, 255, // unassigned
+            0, 0, 0, 0, // transparent
+        ];
+        assert_eq!(count_artifact_risk_pixels(&raw, &seeds, 8), 2);
     }
 
     #[test]
