@@ -161,10 +161,12 @@ ShapeCandidate {
   sourceSegments[]
   visibleMask
   inferredFullShape
+  basePrimitive?
   primitiveType
   fill
   stroke
   transform
+  clippingOrOcclusion?
   zOrderCandidates[]
   renderError
   editCost
@@ -173,6 +175,8 @@ ShapeCandidate {
 ```
 
 The distinction between `visibleMask` and `inferredFullShape` is critical. Many high-quality results only become possible when hidden or clipped forms are reconstructed as complete vector shapes.
+
+Shape candidates should preserve base geometry and transform separately when practical. A rotated rectangle, affine-transformed rounded rectangle, or ellipse derived from a transformed circle should not be degraded into unrelated freeform path nodes when a transformed primitive explains the pixels with comparable render error.
 
 ### LayerMaskBundle
 
@@ -255,6 +259,7 @@ The SceneGraph is the SVG-adjacent intermediate representation. Different export
 - Combine color-based, edge-based, and mask-based segmentation.
 - Classify small segments as detail, noise, antialiasing, or relevant symbol parts.
 - Preserve ambiguous regions instead of merging them irreversibly too early.
+- Treat pixel connectivity as evidence, not authority. A connected raster region may still represent multiple vector elements separated by a subpixel or antialias-hidden gap.
 
 ### 4. Segment Graph
 
@@ -262,6 +267,7 @@ The SceneGraph is the SVG-adjacent intermediate representation. Different export
 - Capture straight-edge, corner, arc, tangent, and curvature evidence before smoothing.
 - Weight geometric evidence by local edge confidence and minimum reliable feature size.
 - Generate candidates for occlusion, layering, compound paths, masks/clips, and boolean subtraction.
+- Generate split candidates for weak bridges, near-tangent contacts, and latent gaps that are not visible as empty pixels.
 - Search for symmetry, repetition, alignment, parallel edges, and consistent radii.
 
 ## Shape Reconstruction
@@ -273,6 +279,7 @@ For each segment or group, the engine generates multiple vector hypotheses:
 - circular or elliptical arc
 - circle or ellipse
 - rectangle or rounded rectangle
+- transformed primitive, such as rotated, scaled, skewed, or clipped base geometry
 - polygon
 - stroke with width, caps, and joins
 - compound path with holes or counters

@@ -33,3 +33,5 @@ ADRs are used to capture durable decisions about goals, architecture, modeling c
 | [0012](0012-output-layer-mask-bundles-for-review.md) | Accepted | Output layer mask bundles for review |
 | [0013](0013-model-raster-sampling-and-antialias-uncertainty.md) | Accepted | Model raster sampling and antialias uncertainty |
 | [0014](0014-use-evidence-preserving-preprocessing.md) | Accepted | Use evidence-preserving preprocessing |
+| [0015](0015-detect-transformed-primitive-families.md) | Accepted | Detect transformed primitive families |
+| [0016](0016-preserve-latent-gaps-between-elements.md) | Accepted | Preserve latent gaps between elements |
