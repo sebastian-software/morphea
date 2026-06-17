@@ -1,0 +1,204 @@
+use std::{collections::BTreeMap, path::Path};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum VectorizeError {
+    #[error("image error: {0}")]
+    Image(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Point {
+    x: u32,
+    y: u32,
+}
+
+pub fn vectorize_visible_alpha_to_svg(
+    input_path: impl AsRef<Path>,
+) -> Result<String, VectorizeError> {
+    let image = image::open(input_path.as_ref())
+        .map_err(|err| VectorizeError::Image(err.to_string()))?
+        .to_rgba8();
+    let (width, height) = image.dimensions();
+    let raw = image.as_raw();
+    let mask: Vec<u8> = raw
+        .chunks_exact(4)
+        .map(|pixel| if pixel[3] == 0 { 0 } else { 255 })
+        .collect();
+    let fill = dominant_visible_color(raw).unwrap_or([0, 0, 0, 255]);
+    let paths = trace_mask_to_svg_paths(&mask, width, height);
+    let mut svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">"#
+    );
+    for path in paths {
+        svg.push_str(&format!(
+            r#"<path d="{path}" fill="{}" fill-rule="evenodd"/>"#,
+            rgba_to_css(fill)
+        ));
+    }
+    svg.push_str("</svg>\n");
+    Ok(svg)
+}
+
+pub fn trace_mask_to_svg_paths(mask: &[u8], width: u32, height: u32) -> Vec<String> {
+    debug_assert_eq!(mask.len(), (width * height) as usize);
+    let mut edges: BTreeMap<Point, Vec<Point>> = BTreeMap::new();
+
+    for y in 0..height {
+        for x in 0..width {
+            if !is_on(mask, width, height, x, y) {
+                continue;
+            }
+
+            if x == 0 || !is_on(mask, width, height, x - 1, y) {
+                push_edge(&mut edges, Point { x, y: y + 1 }, Point { x, y });
+            }
+            if y == 0 || !is_on(mask, width, height, x, y - 1) {
+                push_edge(&mut edges, Point { x, y }, Point { x: x + 1, y });
+            }
+            if x + 1 == width || !is_on(mask, width, height, x + 1, y) {
+                push_edge(
+                    &mut edges,
+                    Point { x: x + 1, y },
+                    Point { x: x + 1, y: y + 1 },
+                );
+            }
+            if y + 1 == height || !is_on(mask, width, height, x, y + 1) {
+                push_edge(
+                    &mut edges,
+                    Point { x: x + 1, y: y + 1 },
+                    Point { x, y: y + 1 },
+                );
+            }
+        }
+    }
+
+    let mut paths = vec![];
+    while let Some(start) = edges.keys().next().copied() {
+        let mut points = vec![start];
+        let mut current = start;
+        while let Some(next) = pop_edge(&mut edges, current) {
+            current = next;
+            if current == start {
+                break;
+            }
+            points.push(current);
+        }
+        if points.len() >= 3 {
+            paths.push(points_to_svg_path(&simplify_collinear(points)));
+        }
+    }
+    paths
+}
+
+fn is_on(mask: &[u8], width: u32, height: u32, x: u32, y: u32) -> bool {
+    if x >= width || y >= height {
+        return false;
+    }
+    mask[(y * width + x) as usize] != 0
+}
+
+fn push_edge(edges: &mut BTreeMap<Point, Vec<Point>>, from: Point, to: Point) {
+    edges.entry(from).or_default().push(to);
+}
+
+fn pop_edge(edges: &mut BTreeMap<Point, Vec<Point>>, from: Point) -> Option<Point> {
+    let targets = edges.get_mut(&from)?;
+    let next = targets.pop();
+    if targets.is_empty() {
+        edges.remove(&from);
+    }
+    next
+}
+
+fn simplify_collinear(points: Vec<Point>) -> Vec<Point> {
+    if points.len() < 3 {
+        return points;
+    }
+
+    let mut simplified = Vec::with_capacity(points.len());
+    for index in 0..points.len() {
+        let prev = points[(index + points.len() - 1) % points.len()];
+        let current = points[index];
+        let next = points[(index + 1) % points.len()];
+        let a = (
+            current.x as i64 - prev.x as i64,
+            current.y as i64 - prev.y as i64,
+        );
+        let b = (
+            next.x as i64 - current.x as i64,
+            next.y as i64 - current.y as i64,
+        );
+        if a.0 * b.1 != a.1 * b.0 {
+            simplified.push(current);
+        }
+    }
+    simplified
+}
+
+fn points_to_svg_path(points: &[Point]) -> String {
+    let mut path = format!("M {} {}", points[0].x, points[0].y);
+    for point in &points[1..] {
+        path.push_str(&format!(" L {} {}", point.x, point.y));
+    }
+    path.push_str(" Z");
+    path
+}
+
+fn dominant_visible_color(raw: &[u8]) -> Option<[u8; 4]> {
+    let mut counts: BTreeMap<[u8; 4], u64> = BTreeMap::new();
+    for pixel in raw.chunks_exact(4) {
+        if pixel[3] == 0 {
+            continue;
+        }
+        *counts
+            .entry([pixel[0], pixel[1], pixel[2], pixel[3]])
+            .or_default() += 1;
+    }
+    counts
+        .into_iter()
+        .max_by(|(left_color, left_count), (right_color, right_count)| {
+            left_count
+                .cmp(right_count)
+                .then_with(|| right_color.cmp(left_color))
+        })
+        .map(|(color, _)| color)
+}
+
+fn rgba_to_css(rgba: [u8; 4]) -> String {
+    if rgba[3] == 255 {
+        format!("#{:02x}{:02x}{:02x}", rgba[0], rgba[1], rgba[2])
+    } else {
+        format!(
+            "rgba({}, {}, {}, {:.3})",
+            rgba[0],
+            rgba[1],
+            rgba[2],
+            rgba[3] as f32 / 255.0
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn traces_rectangle_mask_as_single_path() {
+        let mask = vec![255, 255, 255, 255, 255, 255];
+        let paths = trace_mask_to_svg_paths(&mask, 3, 2);
+        assert_eq!(paths, vec!["M 0 0 L 3 0 L 3 2 L 0 2 Z"]);
+    }
+
+    #[test]
+    fn ignores_empty_mask() {
+        let mask = vec![0, 0, 0, 0];
+        let paths = trace_mask_to_svg_paths(&mask, 2, 2);
+        assert!(paths.is_empty());
+    }
+
+    #[test]
+    fn formats_opaque_color_as_hex() {
+        assert_eq!(rgba_to_css([31, 111, 235, 255]), "#1f6feb");
+    }
+}

@@ -11,6 +11,7 @@ use morphea_core::{
         LayerMaskBundle, LayerMaskOptions, analyze_raster_to_layer_mask_bundle,
         attach_visible_iou_from_ground_truth, write_layer_mask_bundle,
     },
+    vectorize::vectorize_visible_alpha_to_svg,
 };
 use std::{fs, path::PathBuf};
 
@@ -149,6 +150,9 @@ struct AnalyzeSmokeArgs {
 struct VectorizeArgs {
     /// Input raster path.
     input: PathBuf,
+    /// Output SVG path.
+    #[arg(short, long, default_value = "target/vectorize/output.svg")]
+    output: PathBuf,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -160,7 +164,7 @@ fn main() -> anyhow::Result<()> {
         },
         Command::Eval(command) => eval_command(command),
         Command::Analyze(command) => analyze_command(command),
-        Command::Vectorize(args) => not_implemented("vectorize", args.input),
+        Command::Vectorize(args) => vectorize(args),
         Command::Version => {
             let version = serde_json::json!({
                 "name": "morphea",
@@ -398,9 +402,21 @@ fn max_visible_iou(bundle: &LayerMaskBundle) -> Option<f64> {
         })
 }
 
-fn not_implemented(command: &str, input: PathBuf) -> anyhow::Result<()> {
-    anyhow::bail!(
-        "`morphea {command}` is reserved for a later milestone; input was {}",
-        input.display()
-    )
+fn vectorize(args: VectorizeArgs) -> anyhow::Result<()> {
+    let svg = vectorize_visible_alpha_to_svg(&args.input)
+        .with_context(|| format!("failed to vectorize {}", args.input.display()))?;
+    if let Some(parent) = args.output.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("failed to create {}", parent.display()))?;
+    }
+    fs::write(&args.output, svg)
+        .with_context(|| format!("failed to write {}", args.output.display()))?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&serde_json::json!({
+            "output": args.output,
+            "profile": "faithful_contour_baseline",
+        }))?
+    );
+    Ok(())
 }
