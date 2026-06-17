@@ -88,6 +88,9 @@ The default target is `faithful-editable`.
 - [Competitor landscape](docs/competitors.md): broad competitor and baseline overview.
 - [AI models and methods](docs/ai-models-and-methods.md): research on segmentation, grounding, grouping, amodal reconstruction, SVG-specific VLMs, and Morphea-specific training procedures.
 - [Research branches](docs/research-branches.md): broader method map for segmentation, shape understanding, primitive detection, amodal layering, differentiable optimization, and synthetic training data.
+- [Evaluation strategy](docs/evaluation-strategy.md): metrics, corpora, reports, ablations, and CI tiers for measuring vectorization quality.
+- [Synthetic test graphics](docs/synthetic-test-graphics.md): plan for generating SVG/raster fixtures with full ground truth.
+- [Shape recognition and AI pipeline](docs/shape-recognition-and-ai-pipeline.md): candidate generation, primitive fitting, AI proposal providers, and scoring architecture.
 - [People and research lineage](docs/people-and-research-lineage.md): public founder, academic, paper, and company lineage behind relevant competitors.
 - [Competitor research index](docs/competitors/README.md): grouping by implementation idea and research queue.
 

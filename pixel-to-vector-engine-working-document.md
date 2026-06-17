@@ -316,6 +316,13 @@ The core rule remains: decide locally which representation makes sense.
 - Over-aggressive simplification can visibly alter brand-critical shapes.
 - Text and fonts are a substantial problem space of their own.
 
+## Related Planning Documents
+
+- [Evaluation strategy](docs/evaluation-strategy.md) defines how output quality should be measured.
+- [Synthetic test graphics](docs/synthetic-test-graphics.md) defines how to generate controlled fixtures with ground truth.
+- [Shape recognition and AI pipeline](docs/shape-recognition-and-ai-pipeline.md) defines the candidate/proposal/scoring architecture.
+- [Research branches](docs/research-branches.md) maps broader external research directions.
+
 ## Open Decisions
 
 1. Which sources should be used as the gold-standard test set?
