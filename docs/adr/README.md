@@ -32,3 +32,4 @@ ADRs are used to capture durable decisions about goals, architecture, modeling c
 | [0011](0011-preserve-lines-corners-and-regular-curves.md) | Accepted | Preserve lines, corners, and regular curves |
 | [0012](0012-output-layer-mask-bundles-for-review.md) | Accepted | Output layer mask bundles for review |
 | [0013](0013-model-raster-sampling-and-antialias-uncertainty.md) | Accepted | Model raster sampling and antialias uncertainty |
+| [0014](0014-use-evidence-preserving-preprocessing.md) | Accepted | Use evidence-preserving preprocessing |
