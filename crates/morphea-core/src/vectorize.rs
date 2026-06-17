@@ -13,6 +13,14 @@ struct Point {
     y: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Rect {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BaselineVectorization {
     pub svg: String,
@@ -29,16 +37,43 @@ pub fn vectorize_visible_alpha_to_svg(
 pub fn vectorize_visible_alpha_baseline(
     input_path: impl AsRef<Path>,
 ) -> Result<BaselineVectorization, VectorizeError> {
+    let (width, height, mask, fill) = load_alpha_vectorization_input(input_path)?;
+    Ok(contour_baseline_from_mask(&mask, width, height, fill))
+}
+
+pub fn vectorize_visible_alpha_editable(
+    input_path: impl AsRef<Path>,
+) -> Result<BaselineVectorization, VectorizeError> {
+    let (width, height, mask, fill) = load_alpha_vectorization_input(input_path)?;
+    if let Some(rect) = detect_solid_axis_aligned_rectangle(&mask, width, height) {
+        return Ok(rect_vectorization(width, height, fill, rect));
+    }
+
+    Ok(contour_baseline_from_mask(&mask, width, height, fill))
+}
+
+fn load_alpha_vectorization_input(
+    input_path: impl AsRef<Path>,
+) -> Result<(u32, u32, Vec<u8>, [u8; 4]), VectorizeError> {
     let image = image::open(input_path.as_ref())
         .map_err(|err| VectorizeError::Image(err.to_string()))?
         .to_rgba8();
     let (width, height) = image.dimensions();
-    let raw = image.as_raw();
+    let raw = image.into_raw();
     let mask: Vec<u8> = raw
         .chunks_exact(4)
         .map(|pixel| if pixel[3] == 0 { 0 } else { 255 })
         .collect();
-    let fill = dominant_visible_color(raw).unwrap_or([0, 0, 0, 255]);
+    let fill = dominant_visible_color(&raw).unwrap_or([0, 0, 0, 255]);
+    Ok((width, height, mask, fill))
+}
+
+fn contour_baseline_from_mask(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    fill: [u8; 4],
+) -> BaselineVectorization {
     let paths = trace_mask_to_svg_paths(&mask, width, height);
     let path_count = u32::from(!paths.is_empty());
     let node_count = paths.iter().map(|path| path.node_count).sum();
@@ -58,11 +93,69 @@ pub fn vectorize_visible_alpha_baseline(
         ));
     }
     svg.push_str("</svg>\n");
-    Ok(BaselineVectorization {
+    BaselineVectorization {
         svg,
         path_count,
         node_count,
-    })
+    }
+}
+
+fn rect_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    fill: [u8; 4],
+    rect: Rect,
+) -> BaselineVectorization {
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}"><rect x="{}" y="{}" width="{}" height="{}" fill="{}"/></svg>
+"#,
+        rect.x,
+        rect.y,
+        rect.width,
+        rect.height,
+        rgba_to_css(fill),
+    );
+    BaselineVectorization {
+        svg,
+        path_count: 1,
+        node_count: 4,
+    }
+}
+
+fn detect_solid_axis_aligned_rectangle(mask: &[u8], width: u32, height: u32) -> Option<Rect> {
+    let mut min_x = width;
+    let mut min_y = height;
+    let mut max_x = 0;
+    let mut max_y = 0;
+    let mut visible = 0_u64;
+
+    for y in 0..height {
+        for x in 0..width {
+            if is_on(mask, width, height, x, y) {
+                min_x = min_x.min(x);
+                min_y = min_y.min(y);
+                max_x = max_x.max(x);
+                max_y = max_y.max(y);
+                visible += 1;
+            }
+        }
+    }
+
+    if visible == 0 {
+        return None;
+    }
+
+    let rect = Rect {
+        x: min_x,
+        y: min_y,
+        width: max_x - min_x + 1,
+        height: max_y - min_y + 1,
+    };
+    if visible != u64::from(rect.width) * u64::from(rect.height) {
+        return None;
+    }
+
+    Some(rect)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -255,5 +348,25 @@ mod tests {
     #[test]
     fn formats_opaque_color_as_hex() {
         assert_eq!(rgba_to_css([31, 111, 235, 255]), "#1f6feb");
+    }
+
+    #[test]
+    fn detects_solid_axis_aligned_rectangle() {
+        let mask = vec![0, 0, 0, 0, 255, 255, 0, 255, 255];
+        assert_eq!(
+            detect_solid_axis_aligned_rectangle(&mask, 3, 3),
+            Some(Rect {
+                x: 1,
+                y: 1,
+                width: 2,
+                height: 2,
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_non_rectangular_mask_as_rectangle() {
+        let mask = vec![0, 0, 0, 0, 255, 0, 0, 255, 255];
+        assert_eq!(detect_solid_axis_aligned_rectangle(&mask, 3, 3), None);
     }
 }

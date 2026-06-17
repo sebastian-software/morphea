@@ -1,5 +1,5 @@
 use anyhow::Context;
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use morphea_core::{
     SCHEMA_VERSION,
     eval::{EvaluationOptions, EvaluationReport, compare_svg_to_raster},
@@ -11,7 +11,7 @@ use morphea_core::{
         LayerMaskBundle, LayerMaskOptions, analyze_raster_to_layer_mask_bundle,
         attach_visible_iou_from_ground_truth, write_layer_mask_bundle,
     },
-    vectorize::vectorize_visible_alpha_baseline,
+    vectorize::{vectorize_visible_alpha_baseline, vectorize_visible_alpha_editable},
 };
 use std::{fs, path::PathBuf};
 
@@ -162,6 +162,15 @@ struct VectorizeArgs {
     /// Optional directory for rendered-vector and diff artifacts.
     #[arg(long)]
     artifacts: Option<PathBuf>,
+    /// Vectorization profile to use.
+    #[arg(long, value_enum, default_value_t = VectorizeProfile::Faithful)]
+    profile: VectorizeProfile,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum VectorizeProfile {
+    Faithful,
+    Editable,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -416,8 +425,11 @@ fn max_visible_iou(bundle: &LayerMaskBundle) -> Option<f64> {
 }
 
 fn vectorize(args: VectorizeArgs) -> anyhow::Result<()> {
-    let vectorization = vectorize_visible_alpha_baseline(&args.input)
-        .with_context(|| format!("failed to vectorize {}", args.input.display()))?;
+    let vectorization = match args.profile {
+        VectorizeProfile::Faithful => vectorize_visible_alpha_baseline(&args.input),
+        VectorizeProfile::Editable => vectorize_visible_alpha_editable(&args.input),
+    }
+    .with_context(|| format!("failed to vectorize {}", args.input.display()))?;
     if let Some(parent) = args.output.parent() {
         fs::create_dir_all(parent)
             .with_context(|| format!("failed to create {}", parent.display()))?;
@@ -431,7 +443,10 @@ fn vectorize(args: VectorizeArgs) -> anyhow::Result<()> {
         "{}",
         serde_json::to_string_pretty(&serde_json::json!({
             "output": args.output,
-            "profile": "faithful_contour_baseline",
+            "profile": match args.profile {
+                VectorizeProfile::Faithful => "faithful_contour_baseline",
+                VectorizeProfile::Editable => "editable_conservative",
+            },
             "render_metrics": comparison.metrics,
             "editability_metrics": {
                 "path_count": vectorization.path_count,

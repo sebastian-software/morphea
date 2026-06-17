@@ -13,7 +13,7 @@ This document records implementation progress against [Implementation Milestones
 | M1a Fixture generator and schemas | Started | `morphea fixtures generate` creates ten primitive Golden fixture bundles with SVG, PNGs, visible masks, ground truth, and expected metrics. |
 | M1b Evaluation harness | Started | `eval` renders `source.svg` with `resvg`, compares it against the first fixture raster, reports pixel/local max/edge error, emits gate results, and can emit rendered-source, heatmap, and edge-diff artifacts. `eval --baseline-vectorize` records current vectorizer render/editability metrics and enforces baseline-specific gates. |
 | M2 Raster evidence and LayerMaskBundle baseline | Started | `analyze` emits exact palette evidence, dominant color-family segments, segment masks, segment/background/uncertainty/artifact-risk overlays, and visible segment IoU when fixture ground truth is provided. `analyze smoke` runs the pass across Golden fixtures with a best-visible-IoU gate. |
-| M3 Baseline Shape Vectorizer | Started | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks and reports path/node counts plus render metrics against the input raster. Primitive recovery and editable profiles are not implemented yet. |
+| M3 Baseline Shape Vectorizer | Started | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks and reports path/node counts plus render metrics against the input raster. `--profile editable` currently recovers exact solid axis-aligned rectangles and otherwise falls back to faithful contours. |
 
 ## Implemented Artifacts
 
@@ -101,6 +101,10 @@ Yes, behind an explicit `--baseline-vectorize` flag. The default `eval` path sti
 ### Should multiple traced contours export as separate paths?
 
 No for the first single-fill baseline. Multiple contours from the same visible mask should be emitted as one compound path with `fill-rule="evenodd"`. This preserves holes and cutouts, as shown by `primitive-ring-cutout`, and keeps the baseline faithful enough for later topology tests.
+
+### Should editable primitive recovery start with rectangles?
+
+Yes. Exact solid axis-aligned rectangles are the lowest-risk primitive recovery case: they are easy to prove from a mask bounding box, render exactly for clean fixtures, and establish the faithful-vs-editable profile split without introducing curve fitting yet. Rotated rectangles, rounded rectangles, circles, ellipses, arcs, and stars remain later candidate families.
 
 ## Next Implementation Steps
 
