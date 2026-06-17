@@ -1,6 +1,10 @@
 use anyhow::Context;
 use clap::{Args, Parser, Subcommand};
-use morphea_core::{SCHEMA_VERSION, eval::EvaluationReport, fixtures::generate_minimal_golden_set};
+use morphea_core::{
+    SCHEMA_VERSION,
+    eval::{EvaluationOptions, EvaluationReport},
+    fixtures::generate_minimal_golden_set,
+};
 use std::{fs, path::PathBuf};
 
 #[derive(Debug, Parser)]
@@ -54,6 +58,9 @@ struct EvalArgs {
     /// Optional report output path. Defaults to stdout.
     #[arg(short, long)]
     output: Option<PathBuf>,
+    /// Optional directory for rendered comparison artifacts.
+    #[arg(long)]
+    artifacts: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]
@@ -98,8 +105,13 @@ fn generate_fixtures(_args: GenerateFixturesArgs) -> anyhow::Result<()> {
 }
 
 fn eval_fixture(args: EvalArgs) -> anyhow::Result<()> {
-    let report = EvaluationReport::validate_fixture(&args.fixture)
-        .with_context(|| format!("failed to evaluate fixture {}", args.fixture.display()))?;
+    let report = EvaluationReport::evaluate_fixture(
+        &args.fixture,
+        EvaluationOptions {
+            artifacts_dir: args.artifacts,
+        },
+    )
+    .with_context(|| format!("failed to evaluate fixture {}", args.fixture.display()))?;
     let encoded = serde_json::to_string_pretty(&report)?;
 
     if let Some(output) = args.output {

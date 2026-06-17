@@ -57,6 +57,7 @@ pub enum ArtifactKind {
     GroundTruth,
     ExpectedMetrics,
     EvaluationReport,
+    RenderedRaster,
     LayerMaskBundle,
     SceneGraph,
     Heatmap,

@@ -170,6 +170,7 @@ pub struct MetricGate {
 }
 
 pub struct FixtureBundle {
+    pub base_path: PathBuf,
     pub manifest: FixtureManifest,
     pub ground_truth: GroundTruth,
     pub expected_metrics: ExpectedMetrics,
@@ -228,6 +229,7 @@ impl FixtureBundle {
         }
 
         Ok(Self {
+            base_path: path.to_path_buf(),
             manifest,
             ground_truth,
             expected_metrics,
@@ -336,12 +338,7 @@ fn write_json(path: PathBuf, value: &impl Serialize) -> Result<(), FixtureError>
     Ok(())
 }
 
-fn render_svg_to_png(
-    svg: &str,
-    path: impl AsRef<Path>,
-    width: u32,
-    height: u32,
-) -> Result<(), FixtureError> {
+pub fn render_svg_to_rgba(svg: &str, width: u32, height: u32) -> Result<Vec<u8>, FixtureError> {
     let tree = usvg::Tree::from_data(svg.as_bytes(), &usvg::Options::default())
         .map_err(|err| FixtureError::SvgParse(err.to_string()))?;
     let mut pixmap =
@@ -353,9 +350,25 @@ fn render_svg_to_png(
         Transform::from_scale(scale_x, scale_y),
         &mut pixmap.as_mut(),
     );
-    pixmap
-        .save_png(path)
-        .map_err(|err| FixtureError::Render(err.to_string()))
+    Ok(pixmap.take_demultiplied())
+}
+
+fn render_svg_to_png(
+    svg: &str,
+    path: impl AsRef<Path>,
+    width: u32,
+    height: u32,
+) -> Result<(), FixtureError> {
+    let rgba = render_svg_to_rgba(svg, width, height)?;
+    image::save_buffer_with_format(
+        path,
+        &rgba,
+        width,
+        height,
+        image::ColorType::Rgba8,
+        image::ImageFormat::Png,
+    )
+    .map_err(|err| FixtureError::Render(err.to_string()))
 }
 
 #[derive(Debug, Clone)]

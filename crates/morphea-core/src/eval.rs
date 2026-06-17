@@ -1,9 +1,13 @@
 use crate::{
-    fixtures::{ExpectedMetrics, FixtureBundle, FixtureError, GroundTruth},
+    fixtures::{ExpectedMetrics, FixtureBundle, FixtureError, GroundTruth, render_svg_to_rgba},
     schema::{ArtifactRef, ExportProfile, Metadata, ProducerInfo, Warning, default_schema_version},
 };
 use serde::{Deserialize, Serialize};
-use std::time::Duration;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EvaluationReport {
@@ -48,6 +52,11 @@ pub struct RenderMetrics {
     pub edge_error: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_max_error: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct EvaluationOptions {
+    pub artifacts_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -130,10 +139,7 @@ impl EvaluationReport {
                 render_calls: 0,
                 budget_exhausted: None,
             },
-            warnings: vec![Warning {
-                code: "vectorization_not_implemented".to_owned(),
-                message: "M0 evaluator validated fixture metadata and emitted a schema-valid report without vectorization.".to_owned(),
-            }],
+            warnings: vec![not_vectorized_warning()],
             layer_mask_bundle: None,
             artifacts: vec![],
             metadata: Metadata::new(),
@@ -145,6 +151,139 @@ impl EvaluationReport {
         let bundle = FixtureBundle::load(path)?;
         Ok(Self::empty_for_fixture(&bundle, started.elapsed()))
     }
+
+    pub fn evaluate_fixture(
+        path: impl AsRef<std::path::Path>,
+        options: EvaluationOptions,
+    ) -> Result<Self, FixtureError> {
+        let started = std::time::Instant::now();
+        let bundle = FixtureBundle::load(path)?;
+        let mut report = Self::empty_for_fixture(&bundle, started.elapsed());
+        let comparison = compare_source_render(&bundle, options.artifacts_dir.as_deref())?;
+
+        report.render_metrics = comparison.metrics;
+        report.timing.render_calls = 1;
+        report.artifacts = comparison.artifacts;
+        report.timing.elapsed_ms = started.elapsed().as_millis();
+        Ok(report)
+    }
+}
+
+fn not_vectorized_warning() -> Warning {
+    Warning {
+        code: "vectorization_not_implemented".to_owned(),
+        message:
+            "Evaluator compared source.svg against the fixture raster; vectorization is not implemented yet."
+                .to_owned(),
+    }
+}
+
+struct RenderComparison {
+    metrics: RenderMetrics,
+    artifacts: Vec<ArtifactRef>,
+}
+
+fn compare_source_render(
+    bundle: &FixtureBundle,
+    artifacts_dir: Option<&Path>,
+) -> Result<RenderComparison, FixtureError> {
+    let input =
+        bundle.manifest.inputs.first().ok_or_else(|| {
+            FixtureError::MissingArtifact("fixture has no raster inputs".to_owned())
+        })?;
+    let source_svg = fs::read_to_string(bundle.base_path.join(&bundle.manifest.source_svg))?;
+    let rendered = render_svg_to_rgba(&source_svg, input.width, input.height)?;
+    let source = image::open(bundle.base_path.join(&input.path))
+        .map_err(|err| FixtureError::Render(err.to_string()))?
+        .to_rgba8();
+
+    let source_bytes = source.as_raw();
+    let metrics = compare_rgba(source_bytes, &rendered);
+    let mut artifacts = vec![];
+
+    if let Some(artifacts_dir) = artifacts_dir {
+        fs::create_dir_all(artifacts_dir)?;
+        let rendered_path = artifacts_dir.join("rendered-source.png");
+        image::save_buffer_with_format(
+            &rendered_path,
+            &rendered,
+            input.width,
+            input.height,
+            image::ColorType::Rgba8,
+            image::ImageFormat::Png,
+        )
+        .map_err(|err| FixtureError::Render(err.to_string()))?;
+        artifacts.push(ArtifactRef {
+            kind: crate::schema::ArtifactKind::RenderedRaster,
+            path: rendered_path.display().to_string(),
+            width: Some(input.width),
+            height: Some(input.height),
+            sha256: None,
+        });
+
+        let heatmap = diff_heatmap(source_bytes, &rendered);
+        let heatmap_path = artifacts_dir.join("pixel-diff-heatmap.png");
+        image::save_buffer_with_format(
+            &heatmap_path,
+            &heatmap,
+            input.width,
+            input.height,
+            image::ColorType::Rgba8,
+            image::ImageFormat::Png,
+        )
+        .map_err(|err| FixtureError::Render(err.to_string()))?;
+        artifacts.push(ArtifactRef {
+            kind: crate::schema::ArtifactKind::Heatmap,
+            path: heatmap_path.display().to_string(),
+            width: Some(input.width),
+            height: Some(input.height),
+            sha256: None,
+        });
+    }
+
+    Ok(RenderComparison { metrics, artifacts })
+}
+
+fn compare_rgba(source: &[u8], rendered: &[u8]) -> RenderMetrics {
+    debug_assert_eq!(source.len(), rendered.len());
+    if source.is_empty() {
+        return RenderMetrics::default();
+    }
+
+    let mut sum = 0.0;
+    let mut local_max = 0.0;
+    for (a, b) in source.chunks_exact(4).zip(rendered.chunks_exact(4)) {
+        let pixel_error = rgba_pixel_error(a, b);
+        sum += pixel_error;
+        if pixel_error > local_max {
+            local_max = pixel_error;
+        }
+    }
+
+    let pixel_count = (source.len() / 4) as f64;
+    RenderMetrics {
+        pixel_error: Some(sum / pixel_count),
+        edge_error: None,
+        local_max_error: Some(local_max),
+    }
+}
+
+fn rgba_pixel_error(a: &[u8], b: &[u8]) -> f64 {
+    let mut sum = 0.0;
+    for channel in 0..4 {
+        let delta = f64::from(a[channel]) - f64::from(b[channel]);
+        sum += delta.abs() / 255.0;
+    }
+    sum / 4.0
+}
+
+fn diff_heatmap(source: &[u8], rendered: &[u8]) -> Vec<u8> {
+    let mut image = Vec::with_capacity(source.len());
+    for (a, b) in source.chunks_exact(4).zip(rendered.chunks_exact(4)) {
+        let error = (rgba_pixel_error(a, b) * 255.0).round() as u8;
+        image.extend_from_slice(&[error, 0, 255u8.saturating_sub(error), 255]);
+    }
+    image
 }
 
 impl TopologyMetrics {
@@ -175,6 +314,7 @@ mod tests {
     #[test]
     fn empty_report_is_schema_valid_json() {
         let bundle = FixtureBundle {
+            base_path: std::path::PathBuf::new(),
             manifest: FixtureManifest {
                 schema_version: default_schema_version(),
                 fixture_id: "circle-basic".to_owned(),
@@ -224,5 +364,21 @@ mod tests {
             value["primitive_metrics"]["expected_primitives"][0],
             "circle"
         );
+    }
+
+    #[test]
+    fn rgba_comparison_is_zero_for_identical_pixels() {
+        let pixels = vec![0, 10, 20, 255, 100, 110, 120, 255];
+        let metrics = compare_rgba(&pixels, &pixels);
+        assert_eq!(metrics.pixel_error, Some(0.0));
+        assert_eq!(metrics.local_max_error, Some(0.0));
+    }
+
+    #[test]
+    fn heatmap_marks_different_pixels() {
+        let source = vec![0, 0, 0, 255];
+        let rendered = vec![255, 255, 255, 255];
+        let heatmap = diff_heatmap(&source, &rendered);
+        assert_eq!(heatmap, vec![191, 0, 64, 255]);
     }
 }

@@ -152,9 +152,10 @@ cargo test
 cargo run -- version
 cargo run -- fixtures generate --force
 cargo run -- eval fixtures/golden/primitive-circle-solid
+cargo run -- eval fixtures/golden/primitive-circle-solid --artifacts target/eval/primitive-circle-solid --output target/eval/primitive-circle-solid/report.json
 ```
 
-Current `eval` validates fixture metadata and emits a schema-valid empty `EvaluationReport`. Pixel/render comparison begins in M1b.
+Current `eval` validates fixture metadata, renders `source.svg` with `resvg`, compares it against the first fixture raster, and emits a schema-valid `EvaluationReport`. Full gate enforcement and edge metrics are still M1b work.
 
 ## Non-Goals
 
