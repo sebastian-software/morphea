@@ -2,7 +2,7 @@ use anyhow::Context;
 use clap::{Args, Parser, Subcommand};
 use morphea_core::{
     SCHEMA_VERSION,
-    eval::{EvaluationOptions, EvaluationReport},
+    eval::{EvaluationOptions, EvaluationReport, compare_svg_to_raster},
     fixtures::{
         FixtureBundle, GroundTruth, discover_fixture_directories, generate_minimal_golden_set,
         read_json,
@@ -153,6 +153,9 @@ struct VectorizeArgs {
     /// Output SVG path.
     #[arg(short, long, default_value = "target/vectorize/output.svg")]
     output: PathBuf,
+    /// Optional directory for rendered-vector and diff artifacts.
+    #[arg(long)]
+    artifacts: Option<PathBuf>,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -411,11 +414,17 @@ fn vectorize(args: VectorizeArgs) -> anyhow::Result<()> {
     }
     fs::write(&args.output, svg)
         .with_context(|| format!("failed to write {}", args.output.display()))?;
+    let svg = fs::read_to_string(&args.output)
+        .with_context(|| format!("failed to read {}", args.output.display()))?;
+    let comparison = compare_svg_to_raster(&svg, &args.input, args.artifacts.as_deref())
+        .with_context(|| "failed to compare vectorized output against input raster")?;
     println!(
         "{}",
         serde_json::to_string_pretty(&serde_json::json!({
             "output": args.output,
             "profile": "faithful_contour_baseline",
+            "render_metrics": comparison.metrics,
+            "artifacts": comparison.artifacts,
         }))?
     );
     Ok(())

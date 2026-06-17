@@ -13,7 +13,7 @@ This document records implementation progress against [Implementation Milestones
 | M1a Fixture generator and schemas | Started | `morphea fixtures generate` creates ten primitive Golden fixture bundles with SVG, PNGs, visible masks, ground truth, and expected metrics. |
 | M1b Evaluation harness | Started | `eval` renders `source.svg` with `resvg`, compares it against the first fixture raster, reports pixel/local max/edge error, emits gate results, and can emit rendered-source, heatmap, and edge-diff artifacts. |
 | M2 Raster evidence and LayerMaskBundle baseline | Started | `analyze` emits exact palette evidence, dominant color-family segments, segment masks, segment/background/uncertainty/artifact-risk overlays, and visible segment IoU when fixture ground truth is provided. `analyze smoke` runs the pass across Golden fixtures with a best-visible-IoU gate. |
-| M3 Baseline Shape Vectorizer | Started | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks. Primitive recovery and editable profiles are not implemented yet. |
+| M3 Baseline Shape Vectorizer | Started | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks and reports render metrics against the input raster. Primitive recovery and editable profiles are not implemented yet. |
 
 ## Implemented Artifacts
 
@@ -88,11 +88,11 @@ Yes. A string operation name is enough for serialization, but not enough for rep
 
 ### Should the first vectorizer be a contour baseline?
 
-Yes. It is not the target quality bar, but it creates a deterministic lower bound: visible-alpha mask to filled SVG path, with boundary stitching and collinear-point simplification. Later primitive recovery, centerline strokes, cutouts, and editable export profiles can beat this baseline using the same render/eval harness.
+Yes. It is not the target quality bar, but it creates a deterministic lower bound: visible-alpha mask to filled SVG path, with boundary stitching, collinear-point simplification, and renderer verification against the input raster. Later primitive recovery, centerline strokes, cutouts, and editable export profiles can beat this baseline using the same render/eval harness.
 
 ## Next Implementation Steps
 
-1. Add render comparison for vectorized output against fixture input.
-2. Add path/node placeholder extraction from baseline SVG output.
+1. Add path/node placeholder extraction from baseline SVG output.
+2. Compare baseline vectorized output in fixture-level evaluation reports.
 3. Replace the initial simple edge metric with a more robust edge metric if it fails real fixture review.
 4. Add CI wiring once repository hosting/CI choice is known.

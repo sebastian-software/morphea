@@ -212,9 +212,38 @@ fn not_vectorized_warning() -> Warning {
     }
 }
 
-struct RenderComparison {
-    metrics: RenderMetrics,
-    artifacts: Vec<ArtifactRef>,
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderComparison {
+    pub metrics: RenderMetrics,
+    pub artifacts: Vec<ArtifactRef>,
+}
+
+pub fn compare_svg_to_raster(
+    svg: &str,
+    raster_path: impl AsRef<Path>,
+    artifacts_dir: Option<&Path>,
+) -> Result<RenderComparison, FixtureError> {
+    let source = image::open(raster_path.as_ref())
+        .map_err(|err| FixtureError::Render(err.to_string()))?
+        .to_rgba8();
+    let (width, height) = source.dimensions();
+    let rendered = render_svg_to_rgba(svg, width, height)?;
+    let source_bytes = source.as_raw();
+    let metrics = compare_rgba(source_bytes, &rendered, width, height);
+    let mut artifacts = vec![];
+
+    if let Some(artifacts_dir) = artifacts_dir {
+        artifacts = write_render_comparison_artifacts(
+            artifacts_dir,
+            "rendered-vector.png",
+            source_bytes,
+            &rendered,
+            width,
+            height,
+        )?;
+    }
+
+    Ok(RenderComparison { metrics, artifacts })
 }
 
 fn compare_source_render(
@@ -236,65 +265,86 @@ fn compare_source_render(
     let mut artifacts = vec![];
 
     if let Some(artifacts_dir) = artifacts_dir {
-        fs::create_dir_all(artifacts_dir)?;
-        let rendered_path = artifacts_dir.join("rendered-source.png");
-        image::save_buffer_with_format(
-            &rendered_path,
+        artifacts = write_render_comparison_artifacts(
+            artifacts_dir,
+            "rendered-source.png",
+            source_bytes,
             &rendered,
             input.width,
             input.height,
-            image::ColorType::Rgba8,
-            image::ImageFormat::Png,
-        )
-        .map_err(|err| FixtureError::Render(err.to_string()))?;
-        artifacts.push(ArtifactRef {
-            kind: crate::schema::ArtifactKind::RenderedRaster,
-            path: rendered_path.display().to_string(),
-            width: Some(input.width),
-            height: Some(input.height),
-            sha256: None,
-        });
-
-        let heatmap = diff_heatmap(source_bytes, &rendered);
-        let heatmap_path = artifacts_dir.join("pixel-diff-heatmap.png");
-        image::save_buffer_with_format(
-            &heatmap_path,
-            &heatmap,
-            input.width,
-            input.height,
-            image::ColorType::Rgba8,
-            image::ImageFormat::Png,
-        )
-        .map_err(|err| FixtureError::Render(err.to_string()))?;
-        artifacts.push(ArtifactRef {
-            kind: crate::schema::ArtifactKind::Heatmap,
-            path: heatmap_path.display().to_string(),
-            width: Some(input.width),
-            height: Some(input.height),
-            sha256: None,
-        });
-
-        let edge_diff = edge_diff_image(source_bytes, &rendered, input.width, input.height);
-        let edge_diff_path = artifacts_dir.join("edge-diff.png");
-        image::save_buffer_with_format(
-            &edge_diff_path,
-            &edge_diff,
-            input.width,
-            input.height,
-            image::ColorType::Rgba8,
-            image::ImageFormat::Png,
-        )
-        .map_err(|err| FixtureError::Render(err.to_string()))?;
-        artifacts.push(ArtifactRef {
-            kind: crate::schema::ArtifactKind::EdgeDiff,
-            path: edge_diff_path.display().to_string(),
-            width: Some(input.width),
-            height: Some(input.height),
-            sha256: None,
-        });
+        )?;
     }
 
     Ok(RenderComparison { metrics, artifacts })
+}
+
+fn write_render_comparison_artifacts(
+    artifacts_dir: &Path,
+    rendered_name: &str,
+    source: &[u8],
+    rendered: &[u8],
+    width: u32,
+    height: u32,
+) -> Result<Vec<ArtifactRef>, FixtureError> {
+    fs::create_dir_all(artifacts_dir)?;
+    let mut artifacts = vec![];
+    let rendered_path = artifacts_dir.join(rendered_name);
+    image::save_buffer_with_format(
+        &rendered_path,
+        rendered,
+        width,
+        height,
+        image::ColorType::Rgba8,
+        image::ImageFormat::Png,
+    )
+    .map_err(|err| FixtureError::Render(err.to_string()))?;
+    artifacts.push(ArtifactRef {
+        kind: crate::schema::ArtifactKind::RenderedRaster,
+        path: rendered_path.display().to_string(),
+        width: Some(width),
+        height: Some(height),
+        sha256: None,
+    });
+
+    let heatmap = diff_heatmap(source, rendered);
+    let heatmap_path = artifacts_dir.join("pixel-diff-heatmap.png");
+    image::save_buffer_with_format(
+        &heatmap_path,
+        &heatmap,
+        width,
+        height,
+        image::ColorType::Rgba8,
+        image::ImageFormat::Png,
+    )
+    .map_err(|err| FixtureError::Render(err.to_string()))?;
+    artifacts.push(ArtifactRef {
+        kind: crate::schema::ArtifactKind::Heatmap,
+        path: heatmap_path.display().to_string(),
+        width: Some(width),
+        height: Some(height),
+        sha256: None,
+    });
+
+    let edge_diff = edge_diff_image(source, rendered, width, height);
+    let edge_diff_path = artifacts_dir.join("edge-diff.png");
+    image::save_buffer_with_format(
+        &edge_diff_path,
+        &edge_diff,
+        width,
+        height,
+        image::ColorType::Rgba8,
+        image::ImageFormat::Png,
+    )
+    .map_err(|err| FixtureError::Render(err.to_string()))?;
+    artifacts.push(ArtifactRef {
+        kind: crate::schema::ArtifactKind::EdgeDiff,
+        path: edge_diff_path.display().to_string(),
+        width: Some(width),
+        height: Some(height),
+        sha256: None,
+    });
+
+    Ok(artifacts)
 }
 
 fn compare_rgba(source: &[u8], rendered: &[u8], width: u32, height: u32) -> RenderMetrics {
