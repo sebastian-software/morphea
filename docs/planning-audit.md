@@ -1,11 +1,11 @@
 # Planning Documentation Audit
 
 Date: 2026-06-18
-Status: Proposed
+Status: Resolved
 
 This document is a point-in-time audit of Morphea's planning corpus: the
-`README.md`, the working document, the strategy notes in `docs/`, the 25 ADRs,
-and the 21 competitor dossiers (~42k words, no code yet). It records gaps,
+`README.md`, the working document, the strategy notes in `docs/`, the ADRs,
+and the competitor/research dossiers. It records gaps,
 problems, and concrete proposed solutions so the findings can be tracked,
 prioritized, and closed.
 
@@ -28,7 +28,7 @@ A finding index with all ids, severities, and owners-to-assign is at the end.
 
 The technical depth is above average. The core thesis — do not *trace* visible
 pixels but *reconstruct the intended vector scene*, with AI as a hypothesis
-provider and the renderer as arbiter — is clear, consistently maintained, and
+provider and the renderer as the primary visual gate — is clear, consistently maintained, and
 well grounded in current research (spot-checked arXiv ids, company facts, and
 repositories are all real). The ADRs are honest about negative consequences, and
 the evaluation strategy is unusually mature.
@@ -45,6 +45,50 @@ project*. The largest gaps are not in detail but in four structural areas:
 
 Sections C–F cover consistency, competitor/research, risky individual decisions,
 and ADR-specific detail. A prioritized action plan closes the document.
+
+## Resolution Pass
+
+Resolution date: 2026-06-18
+
+This audit has been actioned as a planning hardening pass. Findings were either implemented, intentionally deferred with an explicit owner document, or rejected in favor of a narrower alternative.
+
+| ID | Disposition | Resolution |
+| --- | --- | --- |
+| A1 | Accepted | Added ADR 0025 for underdetermined reconstructions, amodal confidence, construction-only metrics, and non-render tie-breakers. ADR 0004 was reframed from "source of truth" to primary visual gate. |
+| A2 | Accepted | Added distribution coverage to the fixture RFC and made a real-world qualitative regression set a release gate in the evaluation strategy. |
+| A3 | Accepted | Added ADR 0026 for performance/compute budgets and added perf metrics/CI tier placeholders. Numeric targets remain TBD until baseline data exists. |
+| A4 | Accepted | Added `docs/product-scope.md`; annotated milestones with effort/risk/type and fallback paths. |
+| A5 | Accepted | Split M1 into M1a generator foundation and M1b harness/corpus; narrowed early ground truth to minimum primitive-fixture needs. |
+| B1 | Partially accepted | Added ADR 0027 as an interim conservative policy. Final project license remains owner decision. GPL reuse warnings were added at Potrace/AutoTrace sites. |
+| B2 | Accepted | Added ADR 0028 choosing file/subprocess transport for Python proposal providers. |
+| B3 | Accepted | Added ADR 0029 for schema and CLI versioning. |
+| B4 | Accepted | Added metric direction/TBD threshold policy in the evaluation strategy. Numeric values wait for M1/M3 data. |
+| B5 | Accepted | Added ADR 0030 for runtime contracts: errors, input limits, security, and deterministic behavior. |
+| C1 | Accepted | Centralized the MVP primitive set through ADR 0009 and replaced duplicate lists with links. |
+| C2 | Accepted | README MVP now includes the LayerMaskBundle stage. |
+| C3 | Accepted | README points to the canonical evaluation strategy instead of maintaining a divergent metric list. |
+| C4 | Accepted | The working document now references the layer-mask stage before final SVG and aligns final export wording with the milestone plan. |
+| C5 | Accepted | Added `docs/glossary.md` for canonical boundary-object and export-profile terms. |
+| C6 | Accepted | Added `docs/open-questions.md`; local open-question sections now point to the central tracker where appropriate. |
+| C7 | Accepted | Added glossary. |
+| C8 | Partially accepted | Added status metadata to new planning artifacts and adopted a convention: ADR/RFC/milestone/scope/tracker docs carry status; dossiers may remain date-only unless they represent decisions. |
+| C9 | Accepted | Clarified `faithful-editable` as a balancing policy, not a sixth export-profile enum. |
+| C10 | Accepted | Linked the ADR template from the ADR index and aligned rule wording with the template. |
+| D1 | Accepted | Updated VectorEZ in the landscape/index to use the validated official-site dossier instead of stale comparison-table facts. |
+| D2 | Accepted | Added dossiers for ImageTracer.js, Primitive, and LIVE Layer-wise Image Vectorization; updated research/index docs. Geometrize remains covered indirectly by the Primitive-style approximation family until a separate high-value source is found. |
+| D3 | Accepted | Added "as of 2026-06-17" and public/self-reported claim caveats to major commercial dossiers. |
+| D4 | Accepted | Minimized small-company personal data in the people/research lineage document; retained named public founder/research lineage only where analytically relevant. |
+| D5 | Accepted | Added explicit GPL-family reuse cautions to Potrace and AutoTrace dossiers and ADR 0027. |
+| D6 | Accepted | Added Morphea decisions to SAMVG, AmodalSVG, StarVector, VFIG, DiffVG, Primitive, ImageTracer.js, and LIVE dossiers. |
+| E1 | Accepted with validation hook | Kept Rust+Python as current direction, added ADR 0028 transport constraints and an M6 revalidation note in ADR 0006. |
+| E2 | Accepted | ADR 0008 and the milestone plan now require a small browser/editor compatibility sample early while keeping `resvg` as primary evaluator. |
+| E3 | Accepted | Amodal reconstruction now has conservative confidence reporting, visible-remainder fallback, and underdetermined-alternative handling. |
+| E4 | Alternative chosen | Added a milestone-scope map in the ADR index instead of editing related-links into every ADR, avoiding noisy churn while preserving navigation. |
+| F1 | Accepted | Added Decision Drivers to ADRs 0001-0006. |
+| F2 | Accepted | ADR 0008 clarifies that `resvg` can render gradients, while ADR 0009 defers gradient reconstruction. |
+| F3 | Accepted | ADR 0004 title and decision language now say "primary visual gate"; the renderer is no longer presented as construction truth. |
+| F4 | Accepted | README ADR rule list now matches the template/index requirements. |
+| F5 | Accepted | Added a central milestone scope map in the ADR index. |
 
 ---
 
@@ -129,7 +173,7 @@ and ADR-specific detail. A prioritized action plan closes the document.
 
 - **Severity:** High
 - **Affected:** [README.md](../README.md), [implementation-milestones.md](implementation-milestones.md)
-- **Problem:** 25 ADRs and 42k words of engineering, but nowhere: who is the
+- **Problem:** The planning corpus contains substantial engineering depth, but nowhere: who is the
   user, what is the delivery form (CLI / library / SaaS / editor plugin), what
   defines project success. The extensive competitor analysis implies commercial
   ambition but no document connects vision to market or user need. In parallel,
@@ -452,7 +496,7 @@ Weaknesses:
 - **Severity:** High
 - **Affected:** [adr/0006-use-rust-core-with-python-ai-layer.md](adr/0006-use-rust-core-with-python-ai-layer.md), [adr/0004-use-renderer-verified-optimization.md](adr/0004-use-renderer-verified-optimization.md), [adr/README.md](adr/README.md)
 - **Problem:** ADR 0006 cements a permanent two-runtime architecture on day zero
-  as "Accepted," while its foundation (ADR 0004) is only "Proposed." 24/25 ADRs
+  as "Accepted," while its foundation (ADR 0004) is only "Proposed." Almost all ADRs
   were accepted the same day with no code or validation, so the "Accepted"
   status carries little information.
 - **Proposed solution:** Either downgrade 0006 to "Proposed" until a validating
