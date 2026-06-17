@@ -15,6 +15,7 @@ Morphea should answer these questions for every run:
 5. Did it choose the right local strategy for each region?
 6. Did AI proposals help, harm, or do nothing?
 7. Is the output stable under resolution, antialiasing, compression, and palette changes?
+8. Did it avoid turning sampling artifacts into fake geometry?
 
 ## Corpus Types
 
@@ -216,6 +217,8 @@ Required metrics:
 - Perceptual color error in OKLab/Lab.
 - Alpha-weighted error.
 - Edge-weighted error.
+- Artifact-overfit error for unsupported tiny details.
+- Unsupported-detail rate below the estimated reliable feature size.
 - Local max-error heatmap.
 
 Do not rely on one global pixel score. Logos can fail badly in a tiny region while still scoring well overall.
@@ -228,6 +231,7 @@ Do not rely on one global pixel score. Logos can fail badly in a tiny region whi
 - Corner preservation score and corner-angle error.
 - Arc/circle/ellipse parameter error where ground truth exists.
 - Curvature consistency for smooth regular curves.
+- False dent/notch rate caused by antialias or compression evidence.
 - Boundary normal alignment where available.
 
 ### Topology
@@ -326,6 +330,7 @@ Metrics:
 - layer hypothesis precision/recall
 - cutout/hole/counter mask recovery
 - uncertainty calibration
+- artifact-vs-geometry flag accuracy
 - relationship graph precision/recall
 - human-review flag quality
 
@@ -367,8 +372,9 @@ The first implementation should make `smoke` and `core` cheap enough to run loca
 5. Implement render-diff and edge-diff reports.
 6. Implement node/path/primitive editability metrics.
 7. Implement straight-edge, corner-preservation, and arc-recovery metrics.
-8. Add a real-world qualitative set with licensing notes.
-9. Add AI ablation reporting once proposals exist.
+8. Implement artifact-overfit and unsupported-detail metrics.
+9. Add a real-world qualitative set with licensing notes.
+10. Add AI ablation reporting once proposals exist.
 
 ## Open Questions
 

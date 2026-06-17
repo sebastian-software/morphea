@@ -52,6 +52,7 @@ Initial boundary objects:
 - `ShapeCandidate`
 - `LayerHypothesis`
 - `LayerMaskBundle`
+- `EffectiveResolutionModel`
 - `EvaluationReport`
 
 The boundary should be versioned and inspectable. JSON is suitable for metadata and debugging; masks and embeddings can use compact binary formats once needed. The core engine must still run without AI so that baseline tracing, testing, and packaging stay deterministic.
@@ -192,6 +193,25 @@ LayerMaskBundle {
 
 The LayerMaskBundle is the first reviewable output stage. It stores the engine's current understanding as pixel masks, overlays, relationships, confidences, and a readable summary before final vector fitting.
 
+### EffectiveResolutionModel
+
+```text
+EffectiveResolutionModel {
+  inputSize
+  estimatedSourceScale
+  antialiasBandWidth
+  subpixelCoverageModel
+  alphaMode
+  compressionNoiseScore
+  blurScore
+  localEdgeConfidence
+  minimumReliableFeatureSize
+  artifactRiskRegions[]
+}
+```
+
+The EffectiveResolutionModel estimates how much geometric detail the raster can actually support. It helps decide whether a tiny dent, bump, notch, or corner is real geometry, antialias smoothing, compression noise, or an uncertain detail that needs review.
+
 ### SceneGraph
 
 ```text
@@ -215,7 +235,9 @@ The SceneGraph is the SVG-adjacent intermediate representation. Different export
 
 - Convert colors to OKLab/Lab or linear RGB.
 - Separate alpha and background cleanly.
-- Treat antialiasing as an edge model, not as true object color.
+- Treat antialiasing as an edge and coverage model, not as true object color.
+- Estimate effective source resolution and minimum reliable feature size before preserving tiny details.
+- Track artifact risk for dents, bumps, notches, and false corners suggested only by antialias or compression pixels.
 - Apply denoising only for poor-quality sources.
 - Apply upscaling only when contours cannot otherwise be extracted reliably.
 
@@ -237,6 +259,7 @@ The SceneGraph is the SVG-adjacent intermediate representation. Different export
 
 - Capture adjacency, contact, overlap, containment, holes, counters, and cutout candidates.
 - Capture straight-edge, corner, arc, tangent, and curvature evidence before smoothing.
+- Weight geometric evidence by local edge confidence and minimum reliable feature size.
 - Generate candidates for occlusion, layering, compound paths, masks/clips, and boolean subtraction.
 - Search for symmetry, repetition, alignment, parallel edges, and consistent radii.
 
@@ -286,6 +309,8 @@ score =
   + topologyError * highWeight
   + colorError * mediumWeight
   + edgeError * mediumWeight
+  + artifactOverfitPenalty * mediumWeight
+  + unsupportedDetailPenalty * mediumWeight
   + nodeCost * lowToMediumWeight
   + primitivePenalty * lowWeight
   + layerComplexity * lowWeight
@@ -372,7 +397,7 @@ MVP scope:
 - Simple layer ordering.
 - Render/compare loop using `resvg` as the canonical evaluator.
 - SVG export with `faithful` and `editable` profiles after the layer-mask stage is useful.
-- Metrics: pixel difference, edge difference, straight-edge error, corner preservation, arc recovery, node count, primitive ratio.
+- Metrics: pixel difference, edge difference, straight-edge error, corner preservation, arc recovery, artifact overfit, unsupported-detail rate, node count, primitive ratio.
 
 Next steps after MVP:
 

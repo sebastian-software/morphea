@@ -75,6 +75,7 @@ fixture_id/
   palette,
   rasterization_settings,
   degradation_settings,
+  effective_resolution_metadata,
   shapes[],
   groups[],
   symbols[],
@@ -148,6 +149,9 @@ Variations:
 - non-uniform scale
 - near-horizontal and near-vertical straight edges
 - very acute and obtuse corners
+- real tiny notches above the reliable feature size
+- fake tiny dents suggested only by antialiasing
+- low-resolution exports where detail is intentionally unrecoverable
 - border strokes
 - alpha fills
 - near-touching shapes
@@ -246,6 +250,8 @@ Every clean SVG should be rendered through a controlled subset of degradations:
 - resolution: 32, 64, 128, 256, 512 px
 - scale: integer and non-integer scaling
 - antialiasing: normal, supersampled, aliased where useful
+- subpixel offset: varied shape positions relative to the pixel grid
+- effective detail size: features above and below the reliable threshold
 - background: transparent, white, dark, colored
 - compression: PNG, JPEG, WebP
 - blur: small Gaussian blur
@@ -325,6 +331,8 @@ Synthetic fixtures let Morphea measure exact shape recovery:
 
 - circle recognized as circle
 - straight line remains a line rather than a curved Bezier
+- fake antialias dents are not preserved as geometry
+- real notches above the reliable feature size are preserved
 - sharp corner remains sharp unless a radius is intended
 - arc represented as an arc/regular curve instead of arbitrary cubic segments
 - rectangle recognized as rounded rectangle

@@ -30,6 +30,9 @@ The Rust core should extract stable evidence before asking AI for help.
 - background estimate
 - color distribution
 - antialias bands
+- subpixel coverage estimate
+- effective resolution and minimum reliable feature size
+- artifact risk map
 - edge map
 - line support map
 - corner evidence
@@ -208,6 +211,7 @@ Signals:
 Reject when:
 
 - line support is caused by raster aliasing only
+- apparent dent/notch is below the minimum reliable feature size
 - a hand-drawn contour is intentionally irregular
 - forcing an arc removes visible asymmetric detail
 - a sharp corner is actually a rounded corner with measurable radius
@@ -352,6 +356,7 @@ LayerMaskBundle {
 Use cases:
 
 - debug segmentation and layer understanding
+- review artifact-vs-geometry uncertainty regions
 - compare model proposals against synthetic ground truth
 - let humans review ambiguous construction choices
 - create training examples from corrected masks and relationships
@@ -392,6 +397,8 @@ Candidate selection should be multi-objective:
 score =
   visual_error * W_visual
   + edge_error * W_edge
+  + artifact_overfit_error * W_artifact_overfit
+  + unsupported_detail_error * W_unsupported_detail
   + topology_error * W_topology
   + alpha_error * W_alpha
   + primitive_cost * W_primitive
@@ -466,7 +473,7 @@ Start without AI dependency:
 5. Line/corner/arc detection.
 6. Circle/ellipse/rectangle/polygon fitting.
 7. Basic compound paths with holes, counters, and cutouts.
-8. Render diff, straight-edge, corner, arc, and node count metrics.
+8. Render diff, straight-edge, corner, arc, artifact-overfit, unsupported-detail, and node count metrics.
 9. Synthetic eval report.
 
 Then add:
