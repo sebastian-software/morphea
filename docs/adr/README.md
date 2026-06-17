@@ -30,3 +30,4 @@ ADRs are used to capture durable decisions about goals, architecture, modeling c
 | [0009](0009-use-shape-first-mvp-scope.md) | Accepted | Use a shape-first MVP scope |
 | [0010](0010-model-negative-space-and-cutouts-explicitly.md) | Accepted | Model negative space and cutouts explicitly |
 | [0011](0011-preserve-lines-corners-and-regular-curves.md) | Accepted | Preserve lines, corners, and regular curves |
+| [0012](0012-output-layer-mask-bundles-for-review.md) | Accepted | Output layer mask bundles for review |
