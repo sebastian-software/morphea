@@ -9,7 +9,9 @@ ADRs are used to capture durable decisions about goals, architecture, modeling c
 - Working language is English.
 - Use one ADR per decision.
 - Keep ADRs short and concrete.
-- Record the context and consequences, not just the final decision.
+- Record the context, decision drivers, consequences, and alternatives considered, not just the final decision.
+- Every ADR must include meaningful alternatives that were considered but not chosen, with a concrete reason for each rejection.
+- If an obvious alternative was not evaluated in depth, say why it was out of scope rather than omitting it.
 - Do not rewrite accepted ADRs for normal evolution. Add a new ADR that supersedes the old one.
 - Use status values consistently: `Proposed`, `Accepted`, `Superseded`, or `Rejected`.
 
