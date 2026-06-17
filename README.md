@@ -1,0 +1,141 @@
+# Morphea
+
+Morphea is a research and engineering project for rebuilding editable SVG structure from raster images.
+
+The goal is not just to convert pixels into paths. The goal is to infer the vector artwork that most likely produced the pixels: shapes, layers, primitives, strokes, repeated elements, shadows, gradients, and local raster fallbacks where vector reconstruction is the wrong tradeoff.
+
+The initial focus is vector-like raster sources: icons, logos, badges, simple illustrations, UI graphics, marks, and flat graphics with a manageable number of colors. Drawings and photos matter, but they are secondary to high-quality reconstruction of sources that were likely vector artwork before they were flattened into pixels.
+
+## Working Language
+
+English is the working language for durable project artifacts: architecture notes, implementation plans, code comments, issue descriptions, PR descriptions, ADRs, and technical documentation.
+
+## Priorities
+
+1. Shape fidelity: the rendered SVG should match the source raster as closely as possible.
+2. Editability: the SVG should remain understandable and editable, with sensible primitives, grouping, and a manageable number of nodes.
+3. Broader support: drawings and photos should be supported through appropriate local strategies, not by weakening the core logo/icon use case.
+
+## Core Idea
+
+Most vectorizers trace visible pixels. Morphea should reconstruct a scene.
+
+```text
+Raster image
+  -> normalization
+  -> low-level segmentation
+  -> segment graph
+  -> AI-assisted segment/group proposals
+  -> per-segment style/material classification
+  -> per-segment vectorization strategy
+  -> cross-segment shape and layer inference
+  -> renderer-verified optimization
+  -> editable SVG scene graph
+```
+
+The key distinction is between a visible raster region and an inferred vector shape. If a circle is partially covered by another shape, a simple tracer emits a partial contour. Morphea should try to recover the full circle plus the covering shape as separate editable layers.
+
+## Differentiation
+
+Morphea is intentionally different from a conventional tracing tool.
+
+| Existing approach | Typical behavior | Morphea direction |
+| --- | --- | --- |
+| Binary tracers such as Potrace | Excellent mask-to-path conversion for black-and-white sources. | Reuse contour and curve-fitting ideas inside a richer segment/layer system. |
+| Color auto-tracers such as Vector Magic, Illustrator Image Trace, PowerTRACE, and VTracer | Convert color regions into vector objects with smoothing, palette controls, and curve fitting. | Preserve color-region strengths but add semantic grouping, inferred full shapes, primitive preservation, and layer reasoning. |
+| AI design platforms such as Canva, Kittl, and Recraft | Optimize for fast design workflows, generation, and broad platform integration. | Optimize for faithful reconstruction, inspectability, deterministic quality metrics, and editable SVG structure. |
+| AI/vector hybrids such as Vectorizer.AI | Strong direct benchmark with AI, geometric fitting, symmetry, sub-pixel precision, and proprietary vector graph claims. | Compete through controllability, transparent intermediate structures, segment/layer inspection, reproducible output, and explicit quality metrics. |
+| Research systems such as SAMVG, StarVector, AmodalSVG, VFIG, DiffVG, and VectorFusion | Explore segmentation, semantic SVG generation, amodal layers, differentiable rendering, and structural metrics. | Pull the best ideas into a pragmatic engine with renderer verification and production-oriented editability. |
+
+## Design Principles
+
+- Segment locally, do not classify the whole image globally.
+- Treat AI as a hypothesis layer, not as the final SVG authority.
+- Keep deterministic geometry and rendering checks in the loop.
+- Prefer primitives when fidelity is comparable: circles, ellipses, rectangles, rounded rectangles, polygons, strokes, symbols, gradients, and patterns.
+- Preserve ambiguity until the renderer, topology checks, and editability cost can decide between candidates.
+- Optimize for fewer cleanup steps in real vector editors.
+- Make intermediate data inspectable: segments, groups, shape candidates, inferred layers, render errors, and editability metrics.
+
+## AI Role
+
+AI should help propose and classify structure:
+
+- segment and mask proposals
+- semantic grouping
+- strategy selection per segment group
+- primitive and occlusion priors
+- error-guided repair suggestions
+
+AI should not directly own final SVG output. Final decisions should be validated through geometry, SVG rendering, topology checks, and measurable comparison against the source image.
+
+## Intended Outputs
+
+Morphea should eventually support multiple export profiles:
+
+- `faithful`: maximize visual match, even with more nodes.
+- `editable`: prefer primitives, fewer nodes, and clearer groups.
+- `semantic`: preserve named groups, symbols, patterns, repeated instances, and inferred layers.
+- `tiny`: minimize file size and SVG verbosity.
+- `hybrid`: allow embedded raster islands where local vectorization would create misleading or uneditable output.
+
+The default target is `faithful-editable`.
+
+## Current Documentation
+
+- [Working document](pixel-to-vector-engine-working-document.md): evolving architecture notes and design direction.
+- [ADRs](docs/adr/README.md): durable architecture decisions.
+- [Competitor landscape](docs/competitors.md): broad competitor and baseline overview.
+- [AI models and methods](docs/ai-models-and-methods.md): research on segmentation, grounding, grouping, amodal reconstruction, SVG-specific VLMs, and Morphea-specific training procedures.
+- [Competitor research index](docs/competitors/README.md): grouping by implementation idea and research queue.
+
+## Primary Research Baselines
+
+High-priority baselines and references:
+
+- [Vectorizer.AI](docs/competitors/vectorizer-ai.md): closest direct commercial benchmark.
+- [VTracer](docs/competitors/vtracer.md): most useful open-source color-vectorization baseline.
+- [Potrace](docs/competitors/potrace.md): foundational binary contour tracing baseline.
+- [Inkscape Trace Bitmap](docs/competitors/inkscape-trace-bitmap.md): free editor workflow and UX baseline.
+- [AmodalSVG](docs/competitors/amodalsvg.md): strong research alignment for occluded shape reconstruction.
+- [SAMVG](docs/competitors/samvg.md): segmentation-first vectorization research.
+- [StarVector](docs/competitors/starvector.md): semantic SVG code/primitives research.
+- [DiffVG](docs/competitors/diffvg.md): differentiable-rendering reference for vector optimization.
+
+## MVP Direction
+
+The first useful MVP should focus on flat icons and logos, not broad photo conversion.
+
+MVP scope:
+
+- PNG input with alpha.
+- Palette extraction with antialias modeling.
+- Connected components and segment graph.
+- Path extraction for flat-fill segments.
+- Primitive fitting for circles, ellipses, rectangles, rounded rectangles, and polygons.
+- Basic layer ordering.
+- Render/compare loop.
+- SVG export with `faithful` and `editable` profiles.
+- Metrics for pixel difference, edge difference, node count, primitive ratio, and file size.
+
+Next stages:
+
+- AI-assisted grouping.
+- Occlusion reconstruction.
+- Stroke reconstruction.
+- Gradients and shadows.
+- Text handling.
+- Hybrid raster/vector export.
+- Interactive correction of segments, groups, layers, and primitives.
+
+## Non-Goals
+
+- Do not build a black-box AI-to-SVG generator as the core system.
+- Do not optimize first for arbitrary photos.
+- Do not treat all output as generic paths when meaningful SVG primitives are available.
+- Do not collapse the problem into a single global image mode such as logo, icon, drawing, or photo.
+- Do not use visual fidelity alone as the only quality metric; editability and structure matter.
+
+## Repository Status
+
+This repository currently contains research notes, ADRs, competitor dossiers, and early architecture direction. Implementation has not started yet.
