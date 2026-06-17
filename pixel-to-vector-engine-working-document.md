@@ -51,6 +51,7 @@ Initial boundary objects:
 - `GroupProposal`
 - `ShapeCandidate`
 - `LayerHypothesis`
+- `LayerMaskBundle`
 - `EvaluationReport`
 
 The boundary should be versioned and inspectable. JSON is suitable for metadata and debugging; masks and embeddings can use compact binary formats once needed. The core engine must still run without AI so that baseline tracing, testing, and packaging stay deterministic.
@@ -171,6 +172,25 @@ ShapeCandidate {
 ```
 
 The distinction between `visibleMask` and `inferredFullShape` is critical. Many high-quality results only become possible when hidden or clipped forms are reconstructed as complete vector shapes.
+
+### LayerMaskBundle
+
+```text
+LayerMaskBundle {
+  inputId
+  schemaVersion
+  visibleSegments[]
+  layerHypotheses[]
+  amodalShapeMasks[]
+  cutoutMasks[]
+  uncertaintyMasks[]
+  overlays[]
+  relationships[]
+  reviewSummary
+}
+```
+
+The LayerMaskBundle is the first reviewable output stage. It stores the engine's current understanding as pixel masks, overlays, relationships, confidences, and a readable summary before final vector fitting.
 
 ### SceneGraph
 
@@ -343,6 +363,7 @@ A useful MVP should not start with photo support or gradient/shadow reconstructi
 MVP scope:
 
 - PNG input and SVG-rendered-raster input with alpha.
+- Layer-mask bundle output for review/debug before final SVG.
 - Palette extraction with an antialias model.
 - Connected components and Segment Graph.
 - Path extraction for flat-fill segments.
@@ -350,7 +371,7 @@ MVP scope:
 - Basic compound paths, holes, counters, and cutout candidates.
 - Simple layer ordering.
 - Render/compare loop using `resvg` as the canonical evaluator.
-- SVG export with `faithful` and `editable` profiles.
+- SVG export with `faithful` and `editable` profiles after the layer-mask stage is useful.
 - Metrics: pixel difference, edge difference, straight-edge error, corner preservation, arc recovery, node count, primitive ratio.
 
 Next steps after MVP:

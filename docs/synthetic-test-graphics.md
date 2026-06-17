@@ -45,6 +45,19 @@ fixture_id/
     visible_shape_000.png
     amodal_shape_000.png
     stroke_centerline_000.png
+  layer_bundle/
+    manifest.json
+    review.md
+    masks/
+      visible_segment_000.png
+      layer_hypothesis_000.png
+      cutout_000.png
+      uncertainty_000.png
+    overlays/
+      visible_segments.png
+      layer_hypotheses.png
+      cutouts.png
+      uncertainty.png
   previews/
     layers.png
     labels.png
@@ -326,6 +339,7 @@ Without synthetic ground truth, these errors are hard to score objectively.
 ## Open Questions
 
 - Should masks be stored as PNG, RLE, or binary arrays?
+- Which layer-mask bundle fields are mandatory for the first implementation?
 - Should shape ids be embedded into SVG attributes for debugging?
 - Which renderer should produce canonical input rasters?
 - How much generated fixture data belongs in git?

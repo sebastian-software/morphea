@@ -276,7 +276,7 @@ Measure metric drift and structural stability.
 
 ## Evaluation Report
 
-Every engine run should be able to emit a report:
+Every engine run should be able to emit a report. Early shape-understanding runs may emit a `LayerMaskBundle` without final SVG output; full vectorization runs should include both bundle artifacts and SVG/render artifacts.
 
 ```text
 EvaluationReport {
@@ -291,6 +291,7 @@ EvaluationReport {
   ai_proposal_metrics
   timing
   warnings[]
+  layer_mask_bundle?
   artifacts[]
 }
 ```
@@ -298,14 +299,37 @@ EvaluationReport {
 Artifacts should include:
 
 - input raster
-- output SVG
-- rendered output raster
-- diff heatmap
-- edge diff image
+- layer mask bundle directory
+- visible segment masks
+- layer hypothesis masks
+- amodal/full-shape masks
+- cutout/hole/counter masks
+- uncertainty masks
 - segment overlay
 - layer overlay
-- JSON scene graph summary
+- human review summary
+- output SVG when available
+- rendered output raster when available
+- diff heatmap when available
+- edge diff image when available
+- JSON scene graph summary when available
 - proposal provenance summary
+
+## Layer Mask Bundle Evaluation
+
+The layer-mask bundle should be evaluable independently from final SVG output.
+
+Metrics:
+
+- visible segment mask IoU
+- amodal mask IoU where ground truth exists
+- layer hypothesis precision/recall
+- cutout/hole/counter mask recovery
+- uncertainty calibration
+- relationship graph precision/recall
+- human-review flag quality
+
+This enables an early implementation milestone: decompose a raster into reviewable masks, overlays, relationships, and a readable explanation before vector fitting is complete.
 
 ## Ablations
 
@@ -337,13 +361,14 @@ The first implementation should make `smoke` and `core` cheap enough to run loca
 ## Initial Eval Milestones
 
 1. Build 50 synthetic flat-icon fixtures.
-2. Build 20 occlusion/layer fixtures.
-3. Build 20 stroke/centerline fixtures.
-4. Implement render-diff and edge-diff reports.
-5. Implement node/path/primitive editability metrics.
-6. Implement straight-edge, corner-preservation, and arc-recovery metrics.
-7. Add a real-world qualitative set with licensing notes.
-8. Add AI ablation reporting once proposals exist.
+2. Implement initial layer-mask bundle export.
+3. Build 20 occlusion/layer fixtures.
+4. Build 20 stroke/centerline fixtures.
+5. Implement render-diff and edge-diff reports.
+6. Implement node/path/primitive editability metrics.
+7. Implement straight-edge, corner-preservation, and arc-recovery metrics.
+8. Add a real-world qualitative set with licensing notes.
+9. Add AI ablation reporting once proposals exist.
 
 ## Open Questions
 

@@ -10,6 +10,7 @@ This document sketches how Morphea should recognize shapes and how the AI layer 
 Raster input
   -> deterministic observations
   -> proposal bank
+  -> layer mask bundle
   -> candidate generation
   -> candidate scoring
   -> scene graph selection
@@ -17,7 +18,7 @@ Raster input
   -> SVG export
 ```
 
-The engine should not choose one segmentation early. It should build a bank of competing observations and hypotheses, then select the smallest editable scene graph that renders correctly.
+The engine should not choose one segmentation early. It should build a bank of competing observations and hypotheses, emit a reviewable layer-mask bundle, then select the smallest editable scene graph that renders correctly.
 
 ## Deterministic Observations
 
@@ -188,7 +189,8 @@ A practical first implementation can follow this order:
 7. Fit strokes for narrow/skeletonizable components.
 8. Detect repeated or symmetric groups.
 9. Render competing candidates.
-10. Select candidates with multi-objective scoring.
+10. Emit a layer-mask bundle for review and evaluation.
+11. Select candidates with multi-objective scoring.
 
 ## Primitive Fitting Signals
 
@@ -330,6 +332,30 @@ After render comparison, AI can inspect high-error regions and propose:
 - deferred-material misclassification
 - raster fallback required
 
+## Layer Mask Bundle
+
+Before final SVG selection, Morphea should be able to emit a reviewable bundle:
+
+```text
+LayerMaskBundle {
+  visible_segments[]
+  layer_hypotheses[]
+  amodal_shape_masks[]
+  cutout_masks[]
+  uncertainty_masks[]
+  relationships[]
+  overlays[]
+  review_summary
+}
+```
+
+Use cases:
+
+- debug segmentation and layer understanding
+- compare model proposals against synthetic ground truth
+- let humans review ambiguous construction choices
+- create training examples from corrected masks and relationships
+
 ## Proposal Format
 
 A proposal should carry provenance and confidence:
@@ -434,13 +460,14 @@ These should be stored as training examples only with explicit permission and cl
 Start without AI dependency:
 
 1. Flat-fill connected components.
-2. Contour extraction.
-3. Freeform path fitting.
-4. Line/corner/arc detection.
-5. Circle/ellipse/rectangle/polygon fitting.
-6. Basic compound paths with holes, counters, and cutouts.
-7. Render diff, straight-edge, corner, arc, and node count metrics.
-8. Synthetic eval report.
+2. Initial layer-mask bundle export with visible segment masks and overlays.
+3. Contour extraction.
+4. Freeform path fitting.
+5. Line/corner/arc detection.
+6. Circle/ellipse/rectangle/polygon fitting.
+7. Basic compound paths with holes, counters, and cutouts.
+8. Render diff, straight-edge, corner, arc, and node count metrics.
+9. Synthetic eval report.
 
 Then add:
 
