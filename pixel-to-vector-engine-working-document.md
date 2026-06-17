@@ -1,0 +1,337 @@
+# Pixel-to-Vector Engine: Working Document
+
+Date: 2026-06-17
+
+Working language: English. All architecture notes, implementation plans, code comments, issue descriptions, PR descriptions, and technical discussions for this project should use English unless there is a specific reason to quote or preserve non-English source material.
+
+## Target
+
+The engine should convert raster images into meaningful, editable SVG structures. The primary focus is on sources that already look vector-like but exist only as pixel images: icons, logos, simple illustrations, UI graphics, marks, badges, and flat graphics with a manageable number of colors.
+
+Priorities:
+
+1. Shape fidelity: the rendered SVG should match the original as closely as possible.
+2. Editability: the SVG structure should remain editable, with a manageable number of nodes, sensible primitives, and understandable layering.
+3. Broader image support: drawings and photos should be supported, but not at the cost of quality for the vector-like core use cases.
+
+The engine should not be a pure tracing pipeline. The goal is not to mechanically trace visible pixel contours, but to reconstruct the likely intended vector structure.
+
+## Core Principle
+
+The engine should not rely on a global classification of the entire image. Logos and illustrations can contain very different local regions: hard shapes, detailed graphics, text, shadows, raster details, line drawings, and photo-like elements. Classification should therefore happen at the segment or segment-group level.
+
+Pipeline:
+
+```text
+Raster Image
+  -> normalization
+  -> low-level segmentation
+  -> segment graph
+  -> AI-assisted segment/group proposals
+  -> per-segment style/material classification
+  -> per-segment vectorization strategy
+  -> cross-segment shape and layer inference
+  -> render/compare optimization loop
+  -> simplification and SVG export
+```
+
+The renderer remains the source of truth: candidate SVG scenes are rasterized and compared against the original. AI provides hypotheses, groupings, and semantic priors, but it does not produce final SVG code without verification.
+
+## Segment-Based View
+
+Instead of asking, "What is this image?", the engine asks:
+
+- What is this segment?
+- Which other segments does it belong with?
+- Is it a visible partial shape or the remainder of a larger occluded shape?
+- Should it be represented as a fill, stroke, primitive, gradient, pattern, text, or raster island?
+
+Possible segment classes:
+
+- `flat-fill-shape`: hard edge, uniform color, ideal for primitives or free paths.
+- `antialiased-flat-shape`: semantically hard shape with soft boundary pixels.
+- `stroke-like`: line drawing, outline, icon stroke, or hand-drawn mark.
+- `gradient-or-shadow`: better represented as a gradient, filter, blur, or opacity model than as many tiny regions.
+- `texture-detail`: locally unsuitable for clean SVG reconstruction; candidate for a raster island or aggressive simplification.
+- `text-like`: OCR, font matching, or path-text approximation.
+- `repeated-pattern`: instances, symbols, patterns, or reusable groups.
+- `photo-like-local`: locally photo-like; vectorization should be stylized or posterized, not overly literal.
+
+## AI Role
+
+AI should be used as an assistance layer, not as the sole SVG generator.
+
+Useful AI tasks:
+
+1. Segment Proposal
+   - Generate object or mask proposals.
+   - Allow multiple possible mask layers instead of forcing one hard partition.
+   - Especially useful for overlapping logos and illustrations.
+
+2. Semantic Grouping
+   - Combine separate segments into semantic groups.
+   - Examples: icon element, wordmark, highlight, shadow, decoration, repeated element.
+
+3. Strategy Selection
+   - Suggest a suitable vectorization strategy for each segment group.
+   - Examples: primitive fitting, free path, stroke reconstruction, gradient, pattern, raster fallback.
+
+4. Prior Injection
+   - Provide hypotheses such as: "probably a circle behind a leaf", "these forms are rotated repeats", "this region is a shadow", "this region is text".
+
+5. Error-Guided Repair
+   - Analyze areas with high render difference.
+   - Suggest new hypotheses for missing layers, incorrect occlusion, curve errors, or faulty segmentation.
+
+Less suitable uses:
+
+- Letting AI directly write final SVG code.
+- Using a global image class as a hard pipeline switch.
+- Prioritizing semantics over pixel and render error.
+
+## Internal Data Models
+
+### Segment
+
+```text
+Segment {
+  id
+  mask
+  visibleBounds
+  colorModel
+  alphaModel
+  edgeModel
+  neighbors
+  containment
+  holes
+  occlusionCandidates
+  styleClass
+  semanticGroupId?
+  vectorizationStrategy?
+  confidence
+}
+```
+
+A segment is initially a visible pixel or mask region. It does not need to be identical to the final SVG shape.
+
+### Group
+
+```text
+Group {
+  id
+  segments[]
+  inferredObjectType?
+  styleMix
+  candidateShapes[]
+  layerCandidates[]
+  renderError
+  editCost
+  confidence
+}
+```
+
+A group is a semantically or geometrically related unit. Groups can contain multiple segments and do not need to be connected.
+
+### ShapeCandidate
+
+```text
+ShapeCandidate {
+  id
+  sourceSegments[]
+  visibleMask
+  inferredFullShape
+  primitiveType
+  fill
+  stroke
+  transform
+  zOrderCandidates[]
+  renderError
+  editCost
+  confidence
+}
+```
+
+The distinction between `visibleMask` and `inferredFullShape` is critical. Many high-quality results only become possible when hidden or clipped forms are reconstructed as complete vector shapes.
+
+### SceneGraph
+
+```text
+SceneGraph {
+  viewport
+  palette
+  defs
+  layers[]
+  groups[]
+  shapes[]
+  embeddedRasters[]
+  metrics
+}
+```
+
+The SceneGraph is the SVG-adjacent intermediate representation. Different export variants are generated from it.
+
+## Low-Level Pipeline
+
+### 1. Normalization
+
+- Convert colors to OKLab/Lab or linear RGB.
+- Separate alpha and background cleanly.
+- Treat antialiasing as an edge model, not as true object color.
+- Apply denoising only for poor-quality sources.
+- Apply upscaling only when contours cannot otherwise be extracted reliably.
+
+### 2. Palette and Color Model
+
+- Use edge-aware color quantization instead of purely global quantization.
+- Model dominant colors, local colors, and transparency separately.
+- Assign antialias colors to adjacent main colors.
+- Do not misinterpret gradients and shadows as huge palettes.
+
+### 3. Initial Segmentation
+
+- Build connected components per color/material model.
+- Combine color-based, edge-based, and mask-based segmentation.
+- Classify small segments as detail, noise, antialiasing, or relevant symbol parts.
+- Preserve ambiguous regions instead of merging them irreversibly too early.
+
+### 4. Segment Graph
+
+- Capture adjacency, contact, overlap, containment, and holes.
+- Generate candidates for occlusion and layering.
+- Search for symmetry, repetition, and alignment.
+
+## Shape Reconstruction
+
+For each segment or group, the engine generates multiple vector hypotheses:
+
+- free Bézier contour
+- line or polyline
+- circle or ellipse
+- rectangle or rounded rectangle
+- polygon
+- stroke with width, caps, and joins
+- compound path with holes
+- gradient or shadow shape
+- pattern, symbol, or instance
+- raster fallback for locally unsuitable regions
+
+Primitives should be preferred when the render error remains comparable. A real circle is more editable than a circle approximated by many Bézier or polygon points.
+
+## Layer Inference
+
+Layering is a core problem, not just an export detail.
+
+The engine should not merely turn visible pixel islands into paths. It should reconstruct possible underlying shapes. For example, if a circle is partly covered by a rectangle, the desired result is usually a circle plus a rectangle, not a complex remainder contour of the circle.
+
+Heuristics:
+
+- Larger simple shapes tend to sit lower.
+- Small details, highlights, and strokes tend to sit higher.
+- Prefer continuity behind occluding shapes.
+- Same-color and similar-contour shapes may be instances or groups.
+- Actively search for symmetries and repetitions.
+- Render error overrules hypotheses that are semantically plausible but visually wrong.
+
+## Optimization Loop
+
+Each candidate is rendered as an SVG-like scene and compared against the original.
+
+Objective function:
+
+```text
+score =
+  visualError * highWeight
+  + topologyError * highWeight
+  + colorError * mediumWeight
+  + edgeError * mediumWeight
+  + nodeCost * lowToMediumWeight
+  + primitivePenalty * lowWeight
+  + layerComplexity * lowWeight
+  + rasterFallbackPenalty * modeDependentWeight
+```
+
+Priorities:
+
+1. Low visual error.
+2. Correct topology, such as holes, separations, and occlusions.
+3. Fewer nodes and editable primitives.
+4. Clean grouping and layer structure.
+
+Node costs must not destroy shape fidelity too early. Only when two variants are visually close should the more editable one win.
+
+## Export Modes
+
+The engine should support multiple output profiles:
+
+- `faithful`: maximum shape fidelity; more nodes allowed.
+- `editable`: fewer nodes, more primitives, better groups and layers.
+- `semantic`: named groups, symbols, patterns, and reused instances.
+- `tiny`: minified SVG code; structure is less important.
+- `hybrid`: SVG plus embedded raster islands for locally unsuitable areas.
+
+Default for the core goal: `faithful-editable`.
+
+## Drawings and Photos
+
+Drawings and photos should not be forced through the same hard pipeline.
+
+Drawings:
+
+- Prioritize stroke reconstruction.
+- Estimate line widths, caps, joins, and variable stroke widths.
+- Preserve or smooth small irregularities depending on the selected mode.
+
+Photos:
+
+- Detect local photo-like segments.
+- Offer posterization, flat color groups, or raster fallback.
+- Avoid false precision from thousands of tiny paths.
+
+The core rule remains: decide locally which representation makes sense.
+
+## Technical Risks
+
+- Segmentation can make incorrect decisions too early.
+- Occlusion and hidden shapes are difficult to reconstruct unambiguously.
+- AI hypotheses can be plausible but geometrically wrong.
+- Render comparison can miss perceptual local errors if it only uses pixel difference.
+- Over-aggressive simplification can visibly alter brand-critical shapes.
+- Text and fonts are a substantial problem space of their own.
+
+## Open Decisions
+
+1. Which sources should be used as the gold-standard test set?
+2. Should raster fallback be allowed in the output, or only in explicit modes?
+3. How strict should the maximum node count be per shape or per image?
+4. Should primitives remain semantically preserved in SVG, or may they be normalized to paths in the final export?
+5. Which AI component should be used: local vision model, API model, SAM-like model, or a combination?
+6. Should the engine become interactive, allowing users to correct segment groups and layers?
+
+## MVP Proposal
+
+A useful MVP should not start with photo support. It should start with a strong pipeline for flat icons and logos using segment-level classification.
+
+MVP scope:
+
+- PNG input and SVG-rendered-raster input with alpha.
+- Palette extraction with an antialias model.
+- Connected components and Segment Graph.
+- Path extraction for flat-fill segments.
+- Primitive fitting for circles, ellipses, rectangles, and polygons.
+- Simple layer ordering.
+- Render/compare loop.
+- SVG export with `faithful` and `editable` profiles.
+- Metrics: pixel difference, edge difference, node count, primitive ratio.
+
+Next steps after MVP:
+
+- AI-assisted grouping.
+- Occlusion reconstruction.
+- Stroke reconstruction.
+- Gradients and shadows.
+- Text handling.
+- Hybrid raster/vector export.
+
+## Summary
+
+The engine should be built as a segment-based, renderer-verified shape and layer solver. AI helps with recognition, grouping, and proposals, but final decisions come from geometric candidates, SVG rendering, and measurable error. The critical distinction is between the visible pixel region and the reconstructed SVG form. That distinction is what separates simple tracing from a genuinely editable, intelligent vectorizer.
