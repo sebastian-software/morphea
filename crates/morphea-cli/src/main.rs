@@ -12,7 +12,7 @@ use morphea_core::{
         attach_visible_iou_from_ground_truth, write_layer_mask_bundle,
     },
     region_graph::{RegionGraphOptions, build_region_graph_from_image},
-    schema::{AiProposalBundle, ArtifactKind, ArtifactRef, SceneGroup, SceneNode},
+    schema::{AiProposalBundle, ArtifactKind, ArtifactRef, Metadata, SceneGroup, SceneNode},
     vectorize::{
         VectorizeOptions, vectorize_visible_alpha_baseline_with_options,
         vectorize_visible_alpha_editable_with_options,
@@ -799,6 +799,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let min_layer_order_recovery = args
         .min_layer_order_recovery
         .unwrap_or_else(|| default_min_layer_order_recovery(args.profile));
+    let min_same_color_ambiguity_recovery = default_min_same_color_ambiguity_recovery(args.profile);
     let max_path_count = args
         .max_path_count
         .or_else(|| default_max_path_count(args.profile));
@@ -871,6 +872,11 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
             )?;
             let layer_order_recovery =
                 layer_order_recovery(&bundle.ground_truth, &result.scene_nodes);
+            let same_color_ambiguity_recovery = same_color_ambiguity_recovery(
+                &bundle.ground_truth,
+                &result.scene_metadata,
+                &result.scene_nodes,
+            );
             let topology_passed = topology_matches(&bundle.ground_truth, &result.topology_metrics);
             let path_count_passed = max_path_count
                 .map(|max_path_count| result.path_count <= max_path_count)
@@ -890,6 +896,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 && cutout_recovery >= min_cutout_recovery
                 && amodal_recovery >= min_amodal_recovery
                 && layer_order_recovery >= min_layer_order_recovery
+                && same_color_ambiguity_recovery >= min_same_color_ambiguity_recovery
                 && topology_passed
                 && compatibility_passed;
             if !passed {
@@ -934,6 +941,11 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "expected_ordered_layers": expected_ordered_layers(&bundle.ground_truth),
                 "layer_order_recovery": layer_order_recovery,
             });
+            summary["same_color_ambiguity_metrics"] = serde_json::json!({
+                "expected_same_color_ambiguity": expected_same_color_ambiguity(&bundle.ground_truth),
+                "same_color_ambiguity_recovery": same_color_ambiguity_recovery,
+                "min_same_color_ambiguity_recovery": min_same_color_ambiguity_recovery,
+            });
             summary["editability_gates"] = serde_json::json!({
                 "max_path_count": max_path_count,
                 "path_count_passed": path_count_passed,
@@ -963,6 +975,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "cutout_recovery": cutout_recovery,
                 "amodal_recovery": amodal_recovery,
                 "layer_order_recovery": layer_order_recovery,
+                "same_color_ambiguity_recovery": same_color_ambiguity_recovery,
                 "topology_passed": topology_passed,
                 "compatibility_passed": compatibility_passed,
                 "path_count": result.path_count,
@@ -1002,6 +1015,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         "min_cutout_recovery": min_cutout_recovery,
         "min_amodal_recovery": min_amodal_recovery,
         "min_layer_order_recovery": min_layer_order_recovery,
+        "min_same_color_ambiguity_recovery": min_same_color_ambiguity_recovery,
         "failed": failed,
         "fixtures": results,
     });
@@ -1101,6 +1115,7 @@ struct VectorizeOutput {
     path_count: u32,
     node_count: u32,
     primitive_kinds: Vec<String>,
+    scene_metadata: Metadata,
     scene_nodes: Vec<SceneNode>,
     scene_groups: Vec<SceneGroup>,
     topology_metrics: TopologyMetrics,
@@ -1197,6 +1212,7 @@ fn vectorize_to_output(
             },
             "artifacts": artifacts,
     });
+    let scene_metadata = vectorization.scene_graph.metadata.clone();
     let scene_nodes = vectorization.scene_graph.nodes;
     let scene_groups = vectorization.scene_graph.groups;
     let primitive_kinds = scene_nodes.iter().map(|node| node.kind.clone()).collect();
@@ -1207,6 +1223,7 @@ fn vectorize_to_output(
         path_count: vectorization.path_count,
         node_count: vectorization.node_count,
         primitive_kinds,
+        scene_metadata,
         scene_nodes,
         scene_groups,
         topology_metrics,
@@ -1589,6 +1606,57 @@ fn layer_order_recovery(ground_truth: &GroundTruth, scene_nodes: &[SceneNode]) -
     matched as f64 / expected.len() as f64
 }
 
+fn same_color_ambiguity_recovery(
+    ground_truth: &GroundTruth,
+    scene_metadata: &Metadata,
+    scene_nodes: &[SceneNode],
+) -> f64 {
+    if !expected_same_color_ambiguity(ground_truth) {
+        return 1.0;
+    }
+
+    let scene_records_fallback = scene_metadata
+        .get("same_color_ambiguity")
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false)
+        && scene_metadata
+            .get("ambiguity_strategy")
+            .and_then(|value| value.as_str())
+            == Some("fallback_visible_union");
+    let node_records_visible_union = scene_nodes.iter().any(|node| {
+        node.metadata
+            .get("ambiguity_kind")
+            .and_then(|value| value.as_str())
+            == Some("same_color_overlap")
+            && node
+                .metadata
+                .get("construction")
+                .and_then(|value| value.as_str())
+                == Some("visible_union_fallback")
+    });
+
+    if scene_records_fallback && node_records_visible_union {
+        1.0
+    } else {
+        0.0
+    }
+}
+
+fn expected_same_color_ambiguity(ground_truth: &GroundTruth) -> bool {
+    ground_truth
+        .metadata
+        .get("expected_same_color_ambiguity")
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false)
+        || ground_truth.shapes.iter().any(|shape| {
+            shape
+                .params
+                .get("ambiguity_kind")
+                .and_then(|value| value.as_str())
+                == Some("same_color_overlap")
+        })
+}
+
 fn expected_ordered_layers(ground_truth: &GroundTruth) -> usize {
     ground_truth
         .shapes
@@ -1645,6 +1713,13 @@ fn default_min_amodal_recovery(profile: VectorizeProfile) -> f64 {
 }
 
 fn default_min_layer_order_recovery(profile: VectorizeProfile) -> f64 {
+    match profile {
+        VectorizeProfile::Faithful => 0.0,
+        VectorizeProfile::Editable => 1.0,
+    }
+}
+
+fn default_min_same_color_ambiguity_recovery(profile: VectorizeProfile) -> f64 {
     match profile {
         VectorizeProfile::Faithful => 0.0,
         VectorizeProfile::Editable => 1.0,
@@ -2155,6 +2230,74 @@ mod tests {
             .params
             .insert("z_order".to_owned(), serde_json::json!(0));
         assert_eq!(layer_order_recovery(&ground_truth, &recovered), 0.5);
+    }
+
+    #[test]
+    fn same_color_ambiguity_recovery_requires_visible_union_fallback() {
+        let ground_truth = GroundTruth {
+            schema_version: SCHEMA_VERSION.to_owned(),
+            fixture_id: "same-color-overlap-test".to_owned(),
+            viewport: Default::default(),
+            palette: vec![],
+            shapes: vec![morphea_core::fixtures::ShapeTruth {
+                shape_id: "shape_000".to_owned(),
+                kind: "rectangle".to_owned(),
+                expected_strategy: "ambiguous-same-color-overlap-source".to_owned(),
+                params: [(
+                    "ambiguity_kind".to_owned(),
+                    serde_json::json!("same_color_overlap"),
+                )]
+                .into_iter()
+                .collect(),
+                fill: None,
+                stroke: None,
+                visible_mask: None,
+                amodal_mask: None,
+            }],
+            groups: vec![],
+            topology: Default::default(),
+            metadata: [(
+                "expected_same_color_ambiguity".to_owned(),
+                serde_json::json!(true),
+            )]
+            .into_iter()
+            .collect(),
+        };
+        let scene_metadata = [
+            ("same_color_ambiguity".to_owned(), serde_json::json!(true)),
+            (
+                "ambiguity_strategy".to_owned(),
+                serde_json::json!("fallback_visible_union"),
+            ),
+        ]
+        .into_iter()
+        .collect();
+        let recovered = vec![SceneNode {
+            node_id: "node_000".to_owned(),
+            kind: "path".to_owned(),
+            parent_group: None,
+            metadata: [
+                (
+                    "ambiguity_kind".to_owned(),
+                    serde_json::json!("same_color_overlap"),
+                ),
+                (
+                    "construction".to_owned(),
+                    serde_json::json!("visible_union_fallback"),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        }];
+
+        assert_eq!(
+            same_color_ambiguity_recovery(&ground_truth, &scene_metadata, &recovered),
+            1.0
+        );
+        assert_eq!(
+            same_color_ambiguity_recovery(&ground_truth, &Default::default(), &[]),
+            0.0
+        );
     }
 
     #[test]

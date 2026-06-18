@@ -275,6 +275,11 @@ pub fn vectorize_visible_alpha_editable_with_options(
     if let Some(polygon) = detect_simple_polygon(&mask, width, height, 6) {
         return Ok(polygon_vectorization(width, height, fill, &polygon).with_editability_metadata());
     }
+    if let Some(vectorization) =
+        same_color_overlap_ambiguity_fallback_from_mask(&mask, width, height, fill)
+    {
+        return Ok(vectorization.with_editability_metadata());
+    }
 
     Ok(contour_baseline_from_mask(&mask, width, height, fill).with_editability_metadata())
 }
@@ -710,6 +715,93 @@ fn contour_baseline_from_mask(
                 .collect(),
         ),
     }
+}
+
+fn same_color_overlap_ambiguity_fallback_from_mask(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    fill: [u8; 4],
+) -> Option<BaselineVectorization> {
+    let (rect, visible) = visible_bounding_rect(mask, width, height)?;
+    if rect.width < 48 || rect.height < 48 {
+        return None;
+    }
+    let bbox_area = u64::from(rect.width) * u64::from(rect.height);
+    if bbox_area == 0 {
+        return None;
+    }
+    let fill_ratio = visible as f64 / bbox_area as f64;
+    if !(0.30..=0.80).contains(&fill_ratio) {
+        return None;
+    }
+
+    let loops = trace_mask_to_point_loops(mask, width, height);
+    let [outline] = loops.as_slice() else {
+        return None;
+    };
+    if simplify_polygon(outline.clone(), 1.0).len() < 8 {
+        return None;
+    }
+
+    let paths = trace_mask_to_svg_paths(mask, width, height);
+    if paths.is_empty() {
+        return None;
+    }
+    let path_data = paths
+        .iter()
+        .map(|path| path.data.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}"><path d="{path_data}" fill="{}" fill-rule="evenodd"/></svg>
+"#,
+        rgba_to_css(fill)
+    );
+    let node = scene_node_with_metadata(
+        "node_000",
+        "path",
+        [
+            ("ambiguity", serde_json::json!(true)),
+            ("ambiguity_kind", serde_json::json!("same_color_overlap")),
+            ("construction", serde_json::json!("visible_union_fallback")),
+            (
+                "rejected_alternative",
+                serde_json::json!("split_same_color_amodal_rectangles"),
+            ),
+            ("x", serde_json::json!(rect.x)),
+            ("y", serde_json::json!(rect.y)),
+            ("width", serde_json::json!(rect.width)),
+            ("height", serde_json::json!(rect.height)),
+            ("fill_ratio", serde_json::json!(fill_ratio)),
+        ],
+    );
+    let mut scene_graph = scene_graph("same_color_overlap_ambiguity_fallback", vec![node]);
+    scene_graph
+        .metadata
+        .insert("same_color_ambiguity".to_owned(), serde_json::json!(true));
+    scene_graph.metadata.insert(
+        "ambiguity_strategy".to_owned(),
+        serde_json::json!("fallback_visible_union"),
+    );
+    scene_graph
+        .metadata
+        .insert("amodal_uncertainty".to_owned(), serde_json::json!(true));
+    scene_graph.metadata.insert(
+        "selected_construction".to_owned(),
+        serde_json::json!("visible_union"),
+    );
+    scene_graph.metadata.insert(
+        "rejected_alternative".to_owned(),
+        serde_json::json!("split_same_color_amodal_rectangles"),
+    );
+
+    Some(BaselineVectorization {
+        svg,
+        path_count: 1,
+        node_count: paths.iter().map(|path| path.node_count).sum(),
+        scene_graph,
+    })
 }
 
 fn rect_vectorization(
@@ -3822,6 +3914,48 @@ mod tests {
         assert_eq!(group.metadata["uniform_spacing"], false);
         assert_eq!(group.metadata["instance_candidate"], false);
         assert_eq!(group.metadata["prototype_node"], "node_000");
+    }
+
+    #[test]
+    fn same_color_overlap_records_visible_union_ambiguity() {
+        let width = 64;
+        let height = 64;
+        let mut mask = vec![0; (width * height) as usize];
+        for y in 24..40 {
+            for x in 8..56 {
+                mask[(y * width + x) as usize] = 255;
+            }
+        }
+        for y in 8..56 {
+            for x in 24..40 {
+                mask[(y * width + x) as usize] = 255;
+            }
+        }
+
+        let vectorization = same_color_overlap_ambiguity_fallback_from_mask(
+            &mask,
+            width,
+            height,
+            [9, 105, 218, 255],
+        )
+        .unwrap();
+
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "same_color_overlap_ambiguity_fallback"
+        );
+        assert_eq!(
+            vectorization.scene_graph.metadata["ambiguity_strategy"],
+            "fallback_visible_union"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["ambiguity_kind"],
+            "same_color_overlap"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["construction"],
+            "visible_union_fallback"
+        );
     }
 
     #[test]

@@ -9,15 +9,14 @@ Morphea should build a deterministic synthetic fixture corpus for icons, logos, 
 
 This RFC defines the scope, shape families, file policy, and first fixture set.
 
-Implementation snapshot: the current committed seed contains 35 Golden fixtures,
-not the full proposed first batch. Keep the 36-fixture first-batch target, but
-grow toward it in small reviewable promotions while M1/M2/M3/M4 gates stabilize.
-The seed now includes simple linear-gradient, soft-shadow, transparency, and
+Implementation snapshot: the current committed seed contains 36 Golden fixtures,
+matching the proposed first-batch target narrowly. Continue growing beyond that
+target in small reviewable promotions while M1/M2/M3/M4 gates stabilize. The
+seed now includes simple linear-gradient, soft-shadow, transparency, and
 raster-unsuitable island material fixtures, a foreground-circle-over-rectangle
-layer fixture plus an offset variant, and narrow low-resolution,
-palette-reduced, JPEG-compressed, noisy, and blurred circle degradation
-fixtures. The next low-risk gap should come from already-salvaged raw media:
-same-color ambiguity cases.
+layer fixture plus an offset variant, a same-color overlap ambiguity fixture,
+and narrow low-resolution, palette-reduced, JPEG-compressed, noisy, and blurred
+circle degradation fixtures.
 
 ## Goals
 
@@ -433,7 +432,7 @@ Commit:
 - generator code
 - schema files
 - seeds and manifests
-- the current 35-fixture Golden seed and small promotions toward the 36-fixture first batch
+- the current 36-fixture Golden seed and small promotions beyond the first batch
 - expected metrics for Golden fixtures
 - small preview images for review
 
@@ -456,7 +455,7 @@ real-world, or degraded corpus artifacts.
 2. Build minimal generator for the first 10 primitive Golden fixtures.
 3. Add render step for `512x512` and `256x256`.
 4. Add expected metrics and a basic fixture loader.
-5. Expand to the full 36-fixture first Golden batch.
+5. Expand beyond the first 36-fixture Golden batch with narrow green promotions.
 6. Add generated matrix manifest and seeds.
 7. Add CI tiers: smoke Golden set, full Golden set, generated sample.
 8. Add degradation tiers only after clean high-quality fixtures are stable.
