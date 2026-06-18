@@ -352,12 +352,14 @@ fn write_fixture(
     render_svg_to_png(&svg, fixture_dir.join("input-256.png"), 256, 256)?;
     render_svg_to_png(&svg, fixture_dir.join("preview.png"), 256, 256)?;
     fs::create_dir_all(fixture_dir.join("masks"))?;
-    render_visible_mask_png(
-        &svg,
-        fixture_dir.join("masks/visible_shape_000.png"),
-        512,
-        512,
-    )?;
+    for (index, mask_svg) in spec.visible_mask_svgs().into_iter().enumerate() {
+        render_visible_mask_png(
+            &mask_svg,
+            fixture_dir.join(format!("masks/visible_shape_{index:03}.png")),
+            512,
+            512,
+        )?;
+    }
 
     let manifest = spec.manifest();
     let ground_truth = spec.ground_truth();
@@ -448,14 +450,30 @@ struct PrimitiveFixtureSpec {
 
 impl PrimitiveFixtureSpec {
     fn source_svg(&self) -> String {
+        self.svg_for_body(self.svg_body)
+    }
+
+    fn svg_for_body(&self, body: &str) -> String {
         format!(
             r##"<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <rect width="512" height="512" fill="#ffffff" fill-opacity="0"/>
 {}
 </svg>
 "##,
-            self.svg_body
+            body
         )
+    }
+
+    fn visible_mask_svgs(&self) -> Vec<String> {
+        if self.primitive_kind == "multi_shape_mark" {
+            self.svg_body
+                .lines()
+                .filter(|line| !line.trim().is_empty())
+                .map(|line| self.svg_for_body(line))
+                .collect()
+        } else {
+            vec![self.source_svg()]
+        }
     }
 
     fn manifest(&self) -> FixtureManifest {
@@ -628,7 +646,7 @@ impl PrimitiveFixtureSpec {
                     params: Metadata::new(),
                     fill: Some((*color).to_owned()),
                     stroke: None,
-                    visible_mask: None,
+                    visible_mask: Some(format!("masks/visible_shape_{index:03}.png")),
                     amodal_mask: None,
                 })
                 .collect();
