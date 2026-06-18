@@ -514,8 +514,41 @@ fn polygon_vectorization(
         svg,
         path_count: 1,
         node_count: points.len() as u32,
-        scene_graph: scene_graph("editable_polygon", vec![scene_node("node_000", "polygon")]),
+        scene_graph: scene_graph(
+            if is_rotated_rectangle(points) {
+                "editable_rotated_rectangle"
+            } else {
+                "editable_polygon"
+            },
+            vec![scene_node(
+                "node_000",
+                if is_rotated_rectangle(points) {
+                    "rotated_rectangle"
+                } else {
+                    "polygon"
+                },
+            )],
+        ),
     }
+}
+
+fn is_rotated_rectangle(points: &[Point]) -> bool {
+    if points.len() != 4 {
+        return false;
+    }
+
+    (0..4).all(|index| {
+        let previous = points[(index + 3) % 4];
+        let corner = points[index];
+        let next = points[(index + 1) % 4];
+        let ux = f64::from(previous.x) - f64::from(corner.x);
+        let uy = f64::from(previous.y) - f64::from(corner.y);
+        let vx = f64::from(next.x) - f64::from(corner.x);
+        let vy = f64::from(next.y) - f64::from(corner.y);
+        let dot = ux * vx + uy * vy;
+        let lengths = ((ux * ux + uy * uy) * (vx * vx + vy * vy)).sqrt();
+        lengths > 0.0 && (dot.abs() / lengths) <= 0.02
+    })
 }
 
 fn scene_graph(scene_id: &str, nodes: Vec<SceneNode>) -> SceneGraph {
@@ -1505,6 +1538,29 @@ mod tests {
         assert!(polygon_matches_mask(
             &mask, width, height, &polygon, 0.0, 0.0
         ));
+    }
+
+    #[test]
+    fn classifies_orthogonal_quadrilateral_as_rotated_rectangle() {
+        let points = vec![
+            Point { x: 193, y: 372 },
+            Point { x: 128, y: 225 },
+            Point { x: 319, y: 140 },
+            Point { x: 384, y: 287 },
+        ];
+        let vectorization = polygon_vectorization(512, 512, [10, 127, 131, 255], &points);
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "rotated_rectangle");
+    }
+
+    #[test]
+    fn keeps_triangle_as_polygon() {
+        let points = vec![
+            Point { x: 1, y: 1 },
+            Point { x: 7, y: 1 },
+            Point { x: 4, y: 7 },
+        ];
+        let vectorization = polygon_vectorization(8, 8, [31, 111, 235, 255], &points);
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "polygon");
     }
 
     #[test]

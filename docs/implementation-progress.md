@@ -168,6 +168,10 @@ Yes, for the simple topology values already present in ground truth. The generat
 
 Yes. Render and topology gates can pass while the SVG remains too generic. `vectorize smoke` now compares expected primitive kinds from fixture metadata against recovered SceneGraph node kinds and reports a multiset-based `primitive_recovery` score per fixture. The default minimum is `0.0` so current unsupported families remain visible without blocking all progress; `--min-primitive-recovery` can be raised when a fixture subset becomes structurally reliable. `centerline_stroke` ground-truth labels intentionally match `stroke` SceneGraph nodes because the recovered SVG primitive is the editable stroke representation.
 
+### Should four-point polygons become rotated rectangles?
+
+Only when the geometry is convincingly orthogonal. The first transformed-primitive classification keeps the SVG as a polygon for compatibility, but marks a four-point SceneGraph node as `rotated_rectangle` when all adjacent edge pairs are nearly perpendicular. This improves structural reporting for the rotated-rectangle fixture without pretending that arbitrary quadrilaterals are rectangles.
+
 ## Next Implementation Steps
 
 1. Replace the initial simple edge metric with a more robust edge metric if it fails real fixture review.
