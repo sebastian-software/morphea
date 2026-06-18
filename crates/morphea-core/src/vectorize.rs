@@ -68,10 +68,10 @@ struct EllipseBehindRectOcclusion {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct RectangleBehindCircleOverlay {
+struct RectangleBehindEllipseOverlay {
     base_rect: Rect,
     base_fill: [u8; 4],
-    foreground_circle: Ellipse,
+    foreground_ellipse: Ellipse,
     foreground_fill: [u8; 4],
     confidence: f64,
 }
@@ -480,9 +480,9 @@ fn color_segment_editable_from_rgba(
     color_tolerance: u8,
 ) -> BaselineVectorization {
     if let Some(overlay) =
-        detect_rectangle_behind_circle_overlay(raw, width, height, color_tolerance)
+        detect_rectangle_behind_ellipse_overlay(raw, width, height, color_tolerance)
     {
-        return rectangle_behind_circle_overlay_vectorization(width, height, overlay);
+        return rectangle_behind_ellipse_overlay_vectorization(width, height, overlay);
     }
     if let Some(occlusion) =
         detect_ellipse_behind_rectangle_occlusion(raw, width, height, color_tolerance)
@@ -1400,7 +1400,6 @@ fn rect_circle_cutout_element(fill: [u8; 4], cutout: RectCircleCutout) -> String
 fn rect_circle_cutout_path_data(cutout: RectCircleCutout) -> String {
     let rect = cutout.rect;
     let circle = cutout.circle;
-    let radius = (circle.rx + circle.ry) / 2.0;
     format!(
         "M {} {} H {} V {} H {} Z M {} {} A {} {} 0 1 0 {} {} A {} {} 0 1 0 {} {} Z",
         format_number(f64::from(rect.x)),
@@ -1408,15 +1407,15 @@ fn rect_circle_cutout_path_data(cutout: RectCircleCutout) -> String {
         format_number(f64::from(rect.x + rect.width)),
         format_number(f64::from(rect.y + rect.height)),
         format_number(f64::from(rect.x)),
-        format_number(circle.cx + radius),
+        format_number(circle.cx + circle.rx),
         format_number(circle.cy),
-        format_number(radius),
-        format_number(radius),
-        format_number(circle.cx - radius),
+        format_number(circle.rx),
+        format_number(circle.ry),
+        format_number(circle.cx - circle.rx),
         format_number(circle.cy),
-        format_number(radius),
-        format_number(radius),
-        format_number(circle.cx + radius),
+        format_number(circle.rx),
+        format_number(circle.ry),
+        format_number(circle.cx + circle.rx),
         format_number(circle.cy),
     )
 }
@@ -1428,24 +1427,44 @@ fn rect_circle_cutout_scene_node(
 ) -> SceneNode {
     let rect = cutout.rect;
     let circle = cutout.circle;
-    let radius = (circle.rx + circle.ry) / 2.0;
-    let mut node = scene_node_with_metadata(
-        node_id,
-        "compound_path",
-        [
-            ("outer_shape", serde_json::json!("rectangle")),
-            ("negative_shape_hint", serde_json::json!("circle")),
-            ("cutout_count", serde_json::json!(1)),
-            ("construction", serde_json::json!("compound_path_evenodd")),
-            ("x", serde_json::json!(rect.x)),
-            ("y", serde_json::json!(rect.y)),
-            ("width", serde_json::json!(rect.width)),
-            ("height", serde_json::json!(rect.height)),
-            ("cutout_cx", serde_json::json!(circle.cx)),
-            ("cutout_cy", serde_json::json!(circle.cy)),
-            ("cutout_r", serde_json::json!(radius)),
-        ],
-    );
+    let mut node = if circle_axis_mismatch(circle) <= 0.001 {
+        scene_node_with_metadata(
+            node_id,
+            "compound_path",
+            [
+                ("outer_shape", serde_json::json!("rectangle")),
+                ("negative_shape_hint", serde_json::json!("circle")),
+                ("cutout_count", serde_json::json!(1)),
+                ("construction", serde_json::json!("compound_path_evenodd")),
+                ("x", serde_json::json!(rect.x)),
+                ("y", serde_json::json!(rect.y)),
+                ("width", serde_json::json!(rect.width)),
+                ("height", serde_json::json!(rect.height)),
+                ("cutout_cx", serde_json::json!(circle.cx)),
+                ("cutout_cy", serde_json::json!(circle.cy)),
+                ("cutout_r", serde_json::json!(circle.rx)),
+            ],
+        )
+    } else {
+        scene_node_with_metadata(
+            node_id,
+            "compound_path",
+            [
+                ("outer_shape", serde_json::json!("rectangle")),
+                ("negative_shape_hint", serde_json::json!("ellipse")),
+                ("cutout_count", serde_json::json!(1)),
+                ("construction", serde_json::json!("compound_path_evenodd")),
+                ("x", serde_json::json!(rect.x)),
+                ("y", serde_json::json!(rect.y)),
+                ("width", serde_json::json!(rect.width)),
+                ("height", serde_json::json!(rect.height)),
+                ("cutout_cx", serde_json::json!(circle.cx)),
+                ("cutout_cy", serde_json::json!(circle.cy)),
+                ("cutout_rx", serde_json::json!(circle.rx)),
+                ("cutout_ry", serde_json::json!(circle.ry)),
+            ],
+        )
+    };
     if let Some(parent_group) = parent_group {
         node.parent_group = Some(parent_group.to_owned());
     }
@@ -1544,28 +1563,57 @@ fn ellipse_behind_rectangle_occlusion_vectorization(
     }
 }
 
-fn rectangle_behind_circle_overlay_vectorization(
+fn rectangle_behind_ellipse_overlay_vectorization(
     canvas_width: u32,
     canvas_height: u32,
-    overlay: RectangleBehindCircleOverlay,
+    overlay: RectangleBehindEllipseOverlay,
 ) -> BaselineVectorization {
     let rect = overlay.base_rect;
-    let circle = overlay.foreground_circle;
-    let radius = (circle.rx + circle.ry) / 2.0;
+    let ellipse = overlay.foreground_ellipse;
     let rect_element = rect_element(overlay.base_fill, rect);
-    let circle_element = format!(
-        r#"<circle cx="{}" cy="{}" r="{}" fill="{}"/>"#,
-        format_number(circle.cx),
-        format_number(circle.cy),
-        format_number(radius),
-        rgba_to_css(overlay.foreground_fill),
-    );
+    let ellipse_element = ellipse_element(overlay.foreground_fill, ellipse);
     let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{rect_element}{circle_element}</svg>
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{rect_element}{ellipse_element}</svg>
 "#,
     );
+    let foreground_is_circle = circle_axis_mismatch(ellipse) <= 0.001;
+    let scene_id = if foreground_is_circle {
+        "editable_rectangle_with_foreground_circle_layer"
+    } else {
+        "editable_rectangle_with_foreground_ellipse_layer"
+    };
+    let foreground_node = if foreground_is_circle {
+        scene_node_with_metadata(
+            "node_001",
+            "circle",
+            [
+                ("cx", serde_json::json!(ellipse.cx)),
+                ("cy", serde_json::json!(ellipse.cy)),
+                ("r", serde_json::json!(ellipse.rx)),
+                ("occludes", serde_json::json!(["node_000"])),
+                ("layer_index", serde_json::json!(1)),
+                ("z_order", serde_json::json!(1)),
+                ("construction", serde_json::json!("foreground_circle")),
+            ],
+        )
+    } else {
+        scene_node_with_metadata(
+            "node_001",
+            "ellipse",
+            [
+                ("cx", serde_json::json!(ellipse.cx)),
+                ("cy", serde_json::json!(ellipse.cy)),
+                ("rx", serde_json::json!(ellipse.rx)),
+                ("ry", serde_json::json!(ellipse.ry)),
+                ("occludes", serde_json::json!(["node_000"])),
+                ("layer_index", serde_json::json!(1)),
+                ("z_order", serde_json::json!(1)),
+                ("construction", serde_json::json!("foreground_ellipse")),
+            ],
+        )
+    };
     let scene_graph = scene_graph(
-        "editable_rectangle_with_foreground_circle_layer",
+        scene_id,
         vec![
             scene_node_with_metadata(
                 "node_000",
@@ -1587,19 +1635,7 @@ fn rectangle_behind_circle_overlay_vectorization(
                     ),
                 ],
             ),
-            scene_node_with_metadata(
-                "node_001",
-                "circle",
-                [
-                    ("cx", serde_json::json!(circle.cx)),
-                    ("cy", serde_json::json!(circle.cy)),
-                    ("r", serde_json::json!(radius)),
-                    ("occludes", serde_json::json!(["node_000"])),
-                    ("layer_index", serde_json::json!(1)),
-                    ("z_order", serde_json::json!(1)),
-                    ("construction", serde_json::json!("foreground_circle")),
-                ],
-            ),
+            foreground_node,
         ],
     );
     BaselineVectorization {
@@ -2496,7 +2532,7 @@ fn detect_rect_with_circle_cutout(
     let [hole] = holes.as_slice() else {
         return None;
     };
-    let circle = circle_from_off_component(hole)?;
+    let circle = ellipse_from_off_component(hole)?;
     let cutout = RectCircleCutout { rect, circle };
     rect_circle_cutout_matches_mask(mask, width, height, cutout).then_some(cutout)
 }
@@ -2596,14 +2632,14 @@ fn flood_off_component(
     }
 }
 
-fn circle_from_off_component(component: &OffComponent) -> Option<Ellipse> {
+fn ellipse_from_off_component(component: &OffComponent) -> Option<Ellipse> {
     let rect = component.rect;
     if rect.width < 4 || rect.height < 4 {
         return None;
     }
     let aspect = f64::from(rect.width) / f64::from(rect.height);
     let fill_ratio = component.pixel_count as f64 / f64::from(rect.width * rect.height);
-    if !(0.85..=1.15).contains(&aspect) || !(0.60..=0.88).contains(&fill_ratio) {
+    if !(0.35..=2.85).contains(&aspect) || !(0.60..=0.88).contains(&fill_ratio) {
         return None;
     }
     Some(Ellipse {
@@ -2643,12 +2679,12 @@ fn rect_circle_cutout_matches_mask(
     union > 0 && mismatches as f64 / union as f64 <= 0.09
 }
 
-fn detect_rectangle_behind_circle_overlay(
+fn detect_rectangle_behind_ellipse_overlay(
     raw: &[u8],
     width: u32,
     height: u32,
     color_tolerance: u8,
-) -> Option<RectangleBehindCircleOverlay> {
+) -> Option<RectangleBehindEllipseOverlay> {
     let seeds = dominant_opaque_color_seeds(raw)
         .into_iter()
         .take(2)
@@ -2661,7 +2697,7 @@ fn detect_rectangle_behind_circle_overlay(
         .iter()
         .map(|seed| color_family_mask(raw, *seed, color_tolerance))
         .collect::<Vec<_>>();
-    let mut best: Option<RectangleBehindCircleOverlay> = None;
+    let mut best: Option<RectangleBehindEllipseOverlay> = None;
 
     for base_index in 0..seeds.len() {
         let Some(base_cutout) = detect_rect_with_circle_cutout(&masks[base_index], width, height)
@@ -2672,25 +2708,22 @@ fn detect_rectangle_behind_circle_overlay(
             if foreground_index == base_index {
                 continue;
             }
-            let Some(foreground_circle) =
+            let Some(foreground_ellipse) =
                 detect_solid_axis_aligned_ellipse(&masks[foreground_index], width, height)
             else {
                 continue;
             };
-            if circle_axis_mismatch(foreground_circle) > 0.02 {
-                continue;
-            }
-            let Some(confidence) = overlay_circle_match_confidence(
+            let Some(confidence) = overlay_ellipse_match_confidence(
                 base_cutout.circle,
-                foreground_circle,
+                foreground_ellipse,
                 base_cutout.rect,
             ) else {
                 continue;
             };
-            let candidate = RectangleBehindCircleOverlay {
+            let candidate = RectangleBehindEllipseOverlay {
                 base_rect: base_cutout.rect,
                 base_fill: seeds[base_index],
-                foreground_circle,
+                foreground_ellipse,
                 foreground_fill: seeds[foreground_index],
                 confidence,
             };
@@ -2707,28 +2740,31 @@ fn detect_rectangle_behind_circle_overlay(
     best
 }
 
-fn overlay_circle_match_confidence(
-    cutout_circle: Ellipse,
-    foreground_circle: Ellipse,
+fn overlay_ellipse_match_confidence(
+    cutout_ellipse: Ellipse,
+    foreground_ellipse: Ellipse,
     base_rect: Rect,
 ) -> Option<f64> {
-    let radius = (foreground_circle.rx + foreground_circle.ry) / 2.0;
-    let center_delta = ((cutout_circle.cx - foreground_circle.cx).powi(2)
-        + (cutout_circle.cy - foreground_circle.cy).powi(2))
+    let center_delta = ((cutout_ellipse.cx - foreground_ellipse.cx).powi(2)
+        + (cutout_ellipse.cy - foreground_ellipse.cy).powi(2))
     .sqrt();
-    let radius_delta = ((cutout_circle.rx + cutout_circle.ry) / 2.0 - radius).abs();
-    if center_delta > 2.0 || radius_delta > 2.0 {
+    let axis_delta = (cutout_ellipse.rx - foreground_ellipse.rx)
+        .abs()
+        .max((cutout_ellipse.ry - foreground_ellipse.ry).abs());
+    if center_delta > 2.0 || axis_delta > 2.0 {
         return None;
     }
-    if foreground_circle.cx - radius < f64::from(base_rect.x) + 1.0
-        || foreground_circle.cy - radius < f64::from(base_rect.y) + 1.0
-        || foreground_circle.cx + radius > f64::from(base_rect.x + base_rect.width) - 1.0
-        || foreground_circle.cy + radius > f64::from(base_rect.y + base_rect.height) - 1.0
+    if foreground_ellipse.cx - foreground_ellipse.rx < f64::from(base_rect.x) + 1.0
+        || foreground_ellipse.cy - foreground_ellipse.ry < f64::from(base_rect.y) + 1.0
+        || foreground_ellipse.cx + foreground_ellipse.rx
+            > f64::from(base_rect.x + base_rect.width) - 1.0
+        || foreground_ellipse.cy + foreground_ellipse.ry
+            > f64::from(base_rect.y + base_rect.height) - 1.0
     {
         return None;
     }
 
-    Some((1.0 - (center_delta + radius_delta) / 8.0).clamp(0.0, 1.0))
+    Some((1.0 - (center_delta + axis_delta) / 8.0).clamp(0.0, 1.0))
 }
 
 fn detect_ellipse_behind_rectangle_occlusion(
@@ -4577,9 +4613,9 @@ mod tests {
         let base_fill = [29, 78, 216, 255];
         let foreground_fill = [249, 115, 22, 255];
         let raw =
-            rectangle_circle_overlay_rgba(width, height, rect, circle, base_fill, foreground_fill);
+            rectangle_ellipse_overlay_rgba(width, height, rect, circle, base_fill, foreground_fill);
 
-        let overlay = detect_rectangle_behind_circle_overlay(&raw, width, height, 0).unwrap();
+        let overlay = detect_rectangle_behind_ellipse_overlay(&raw, width, height, 0).unwrap();
         assert_eq!(overlay.base_rect, rect);
         assert_eq!(overlay.base_fill, base_fill);
         assert_eq!(overlay.foreground_fill, foreground_fill);
@@ -4608,6 +4644,67 @@ mod tests {
         );
         assert!(vectorization.svg.contains("<rect"));
         assert!(vectorization.svg.contains("<circle"));
+        assert!(!vectorization.svg.contains("fill-rule=\"evenodd\""));
+    }
+
+    #[test]
+    fn detects_rectangle_behind_foreground_ellipse_as_layers() {
+        let width = 128;
+        let height = 112;
+        let rect = Rect {
+            x: 16,
+            y: 20,
+            width: 96,
+            height: 72,
+        };
+        let ellipse = Ellipse {
+            cx: 76.0,
+            cy: 56.0,
+            rx: 28.0,
+            ry: 18.0,
+        };
+        let base_fill = [29, 78, 216, 255];
+        let foreground_fill = [249, 115, 22, 255];
+        let raw = rectangle_ellipse_overlay_rgba(
+            width,
+            height,
+            rect,
+            ellipse,
+            base_fill,
+            foreground_fill,
+        );
+
+        let overlay = detect_rectangle_behind_ellipse_overlay(&raw, width, height, 0).unwrap();
+        assert_eq!(overlay.base_rect, rect);
+        assert_eq!(overlay.base_fill, base_fill);
+        assert_eq!(overlay.foreground_fill, foreground_fill);
+        assert!((overlay.foreground_ellipse.rx - ellipse.rx).abs() <= 1.0);
+        assert!((overlay.foreground_ellipse.ry - ellipse.ry).abs() <= 1.0);
+        assert!(overlay.confidence > 0.9);
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_rectangle_with_foreground_ellipse_layer"
+        );
+        assert_eq!(vectorization.path_count, 2);
+        assert_eq!(vectorization.node_count, 8);
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "rectangle");
+        assert_eq!(vectorization.scene_graph.nodes[1].kind, "ellipse");
+        assert_eq!(
+            vectorization.scene_graph.nodes[1].metadata["construction"],
+            "foreground_ellipse"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["z_order"],
+            serde_json::json!(0)
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[1].metadata["z_order"],
+            serde_json::json!(1)
+        );
+        assert!(vectorization.svg.contains("<rect"));
+        assert!(vectorization.svg.contains("<ellipse"));
         assert!(!vectorization.svg.contains("fill-rule=\"evenodd\""));
     }
 
@@ -4798,18 +4895,18 @@ mod tests {
         raw
     }
 
-    fn rectangle_circle_overlay_rgba(
+    fn rectangle_ellipse_overlay_rgba(
         width: u32,
         height: u32,
         rect: Rect,
-        circle: Ellipse,
+        ellipse: Ellipse,
         base_fill: [u8; 4],
         foreground_fill: [u8; 4],
     ) -> Vec<u8> {
         let mut raw = Vec::with_capacity((width * height * 4) as usize);
         for y in 0..height {
             for x in 0..width {
-                if point_inside_ellipse(x, y, circle, 0.0) {
+                if point_inside_ellipse(x, y, ellipse, 0.0) {
                     raw.extend_from_slice(&foreground_fill);
                 } else if x >= rect.x
                     && y >= rect.y
