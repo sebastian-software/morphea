@@ -853,6 +853,11 @@ aggregates pass/fail/skip counts per gate name, records failed gate names, and
 keeps M7c CI/API consumers from special-casing every report-specific metric
 field just to identify which gate family regressed.
 
+Current status update: Smoke `batch_report.json` artifacts now include
+`engine_version` plus a `producer` block naming the CLI producer and version.
+This keeps CI/API consumers from having to infer which executable produced a
+stored report artifact.
+
 ### Should the current CI path include clippy and generated fixtures?
 
 Yes. The GitHub Actions smoke workflow is now the authoritative cheap gate for

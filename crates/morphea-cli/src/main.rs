@@ -27,6 +27,8 @@ use std::{
 };
 
 const SMOKE_BATCH_REPORT_FILE: &str = "batch_report.json";
+const SMOKE_BATCH_REPORT_KIND: &str = "morphea_smoke_batch_report";
+const SMOKE_BATCH_REPORT_PRODUCER: &str = "morphea-cli";
 
 #[derive(Debug, Parser)]
 #[command(name = "morphea")]
@@ -724,8 +726,10 @@ fn eval_smoke(args: EvalSmokeArgs) -> anyhow::Result<()> {
     let batch_report = smoke_batch_report_path(&args.output);
     let summary = serde_json::json!({
         "schema_version": SCHEMA_VERSION,
-        "kind": "morphea_smoke_batch_report",
+        "kind": SMOKE_BATCH_REPORT_KIND,
         "command": "eval smoke",
+        "engine_version": env!("CARGO_PKG_VERSION"),
+        "producer": smoke_batch_report_producer(),
         "passed": passed,
         "output": &args.output,
         "batch_report": &batch_report,
@@ -952,8 +956,10 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
     let batch_report = smoke_batch_report_path(&args.output);
     let summary = serde_json::json!({
         "schema_version": SCHEMA_VERSION,
-        "kind": "morphea_smoke_batch_report",
+        "kind": SMOKE_BATCH_REPORT_KIND,
         "command": "analyze smoke",
+        "engine_version": env!("CARGO_PKG_VERSION"),
+        "producer": smoke_batch_report_producer(),
         "passed": passed,
         "output": &args.output,
         "batch_report": &batch_report,
@@ -1590,8 +1596,10 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         write_vectorize_compatibility_sample(&args.output, args.profile, &compatibility_samples)?;
     let summary = serde_json::json!({
         "schema_version": SCHEMA_VERSION,
-        "kind": "morphea_smoke_batch_report",
+        "kind": SMOKE_BATCH_REPORT_KIND,
         "command": "vectorize smoke",
+        "engine_version": env!("CARGO_PKG_VERSION"),
+        "producer": smoke_batch_report_producer(),
         "passed": passed,
         "output": &args.output,
         "batch_report": &batch_report,
@@ -1638,6 +1646,13 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
 
 fn smoke_batch_report_path(output: &Path) -> PathBuf {
     output.join(SMOKE_BATCH_REPORT_FILE)
+}
+
+fn smoke_batch_report_producer() -> serde_json::Value {
+    serde_json::json!({
+        "name": SMOKE_BATCH_REPORT_PRODUCER,
+        "version": env!("CARGO_PKG_VERSION"),
+    })
 }
 
 fn write_smoke_batch_report(path: &Path, summary: &serde_json::Value) -> anyhow::Result<()> {
@@ -4196,7 +4211,8 @@ mod tests {
         let report_path = smoke_batch_report_path(&dir);
         let summary = serde_json::json!({
             "schema_version": SCHEMA_VERSION,
-            "kind": "morphea_smoke_batch_report",
+            "kind": SMOKE_BATCH_REPORT_KIND,
+            "producer": smoke_batch_report_producer(),
             "passed": true,
         });
 
@@ -4205,7 +4221,9 @@ mod tests {
         assert_eq!(report_path, dir.join("batch_report.json"));
         let written: serde_json::Value =
             serde_json::from_slice(&fs::read(&report_path).unwrap()).unwrap();
-        assert_eq!(written["kind"], "morphea_smoke_batch_report");
+        assert_eq!(written["kind"], SMOKE_BATCH_REPORT_KIND);
+        assert_eq!(written["producer"]["name"], SMOKE_BATCH_REPORT_PRODUCER);
+        assert_eq!(written["producer"]["version"], env!("CARGO_PKG_VERSION"));
         fs::remove_dir_all(&dir).unwrap();
     }
 
