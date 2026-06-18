@@ -1,4 +1,4 @@
-use crate::schema::{Metadata, SceneGraph, SceneNode, default_schema_version};
+use crate::schema::{Metadata, SceneGraph, SceneGroup, SceneNode, default_schema_version};
 use std::{collections::BTreeMap, path::Path};
 use thiserror::Error;
 
@@ -347,11 +347,22 @@ fn rectangles_vectorization(
         .map(|rect| rect_element(fill, *rect))
         .collect::<Vec<_>>()
         .join("");
+    let group_id = "group_000";
     let nodes = rects
         .iter()
         .enumerate()
-        .map(|(index, _rect)| scene_node(&format!("node_{index:03}"), "rectangle"))
+        .map(|(index, _rect)| {
+            scene_node_in_group(&format!("node_{index:03}"), "rectangle", group_id)
+        })
         .collect::<Vec<_>>();
+    let group = scene_group_with_metadata(
+        group_id,
+        nodes.iter().map(|node| node.node_id.clone()).collect(),
+        [
+            ("relationship", serde_json::json!("same_color_repetition")),
+            ("repeat_count", serde_json::json!(rects.len())),
+        ],
+    );
     let svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{elements}</svg>
 "#,
@@ -360,7 +371,7 @@ fn rectangles_vectorization(
         svg,
         path_count: rects.len() as u32,
         node_count: (rects.len() * 4) as u32,
-        scene_graph: scene_graph("editable_rectangle_components", nodes),
+        scene_graph: scene_graph_with_groups("editable_rectangle_components", nodes, vec![group]),
     }
 }
 
@@ -654,17 +665,31 @@ fn is_rotated_rectangle(points: &[Point]) -> bool {
 }
 
 fn scene_graph(scene_id: &str, nodes: Vec<SceneNode>) -> SceneGraph {
+    scene_graph_with_groups(scene_id, nodes, vec![])
+}
+
+fn scene_graph_with_groups(
+    scene_id: &str,
+    nodes: Vec<SceneNode>,
+    groups: Vec<SceneGroup>,
+) -> SceneGraph {
     SceneGraph {
         schema_version: default_schema_version(),
         scene_id: scene_id.to_owned(),
         nodes,
-        groups: vec![],
+        groups,
         metadata: Metadata::new(),
     }
 }
 
 fn scene_node(node_id: &str, kind: &str) -> SceneNode {
     scene_node_with_metadata(node_id, kind, [])
+}
+
+fn scene_node_in_group(node_id: &str, kind: &str, group_id: &str) -> SceneNode {
+    let mut node = scene_node(node_id, kind);
+    node.parent_group = Some(group_id.to_owned());
+    node
 }
 
 fn scene_node_with_metadata<const N: usize>(
@@ -676,6 +701,21 @@ fn scene_node_with_metadata<const N: usize>(
         node_id: node_id.to_owned(),
         kind: kind.to_owned(),
         parent_group: None,
+        metadata: metadata
+            .into_iter()
+            .map(|(key, value)| (key.to_owned(), value))
+            .collect(),
+    }
+}
+
+fn scene_group_with_metadata<const N: usize>(
+    group_id: &str,
+    children: Vec<String>,
+    metadata: [(&str, serde_json::Value); N],
+) -> SceneGroup {
+    SceneGroup {
+        group_id: group_id.to_owned(),
+        children,
         metadata: metadata
             .into_iter()
             .map(|(key, value)| (key.to_owned(), value))
@@ -1727,6 +1767,26 @@ mod tests {
                 .nodes
                 .iter()
                 .all(|node| node.kind == "rectangle")
+        );
+        assert!(
+            vectorization
+                .scene_graph
+                .nodes
+                .iter()
+                .all(|node| node.parent_group.as_deref() == Some("group_000"))
+        );
+        assert_eq!(vectorization.scene_graph.groups.len(), 1);
+        assert_eq!(
+            vectorization.scene_graph.groups[0].children,
+            vec!["node_000", "node_001"]
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["relationship"],
+            "same_color_repetition"
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["repeat_count"],
+            2
         );
     }
 
