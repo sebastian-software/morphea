@@ -546,6 +546,11 @@ Current status update: `AiProposalBundle` validation now rejects duplicate
 `ai_proposal_decisions` and ablation accounting keyed by stable, unambiguous
 proposal identities.
 
+Current status update: `AiProposalBundle` validation now also reuses the shared
+`ArtifactRef` kind/path extension contract for bundle-level and per-proposal
+artifacts, so candidate SVGs and proposal bundles are rejected before reports
+consume mismatched file formats.
+
 Current status update: AI proposal imports now score report-only rejection
 criteria explicitly. Each rejected proposal records `proposal_effect =
 "not_applied_report_only"` plus a `scoring` object with renderer-verified render

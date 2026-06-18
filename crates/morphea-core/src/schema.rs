@@ -125,6 +125,38 @@ pub struct ArtifactRef {
     pub sha256: Option<String>,
 }
 
+pub fn validate_artifact_ref_extension(artifact: &ArtifactRef) -> Result<(), SchemaError> {
+    let (kind, extension) = artifact_kind_extension(&artifact.kind);
+    if artifact.path.ends_with(extension) {
+        Ok(())
+    } else {
+        Err(SchemaError::InvalidArtifactRefExtension {
+            kind,
+            path: artifact.path.clone(),
+            extension,
+        })
+    }
+}
+
+pub fn artifact_kind_extension(kind: &ArtifactKind) -> (&'static str, &'static str) {
+    match kind {
+        ArtifactKind::SourceSvg => ("source_svg", ".svg"),
+        ArtifactKind::InputRaster => ("input_raster", ".png"),
+        ArtifactKind::PreviewRaster => ("preview_raster", ".png"),
+        ArtifactKind::GroundTruth => ("ground_truth", ".json"),
+        ArtifactKind::ExpectedMetrics => ("expected_metrics", ".json"),
+        ArtifactKind::EvaluationReport => ("evaluation_report", ".json"),
+        ArtifactKind::RenderedRaster => ("rendered_raster", ".png"),
+        ArtifactKind::VectorizedSvg => ("vectorized_svg", ".svg"),
+        ArtifactKind::LayerMaskBundle => ("layer_mask_bundle", ".json"),
+        ArtifactKind::SceneGraph => ("scene_graph", ".json"),
+        ArtifactKind::RegionGraph => ("region_graph", ".json"),
+        ArtifactKind::AiProposalBundle => ("ai_proposal_bundle", ".json"),
+        ArtifactKind::Heatmap => ("heatmap", ".png"),
+        ArtifactKind::EdgeDiff => ("edge_diff", ".png"),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProducerInfo {
     pub name: String,
@@ -361,12 +393,18 @@ pub struct AiProposalBundle {
 impl AiProposalBundle {
     pub fn validate(&self) -> Result<(), SchemaError> {
         validate_schema_version(&self.schema_version)?;
+        for artifact in &self.artifacts {
+            validate_artifact_ref_extension(artifact)?;
+        }
         let mut proposal_ids = BTreeSet::new();
         for proposal in &self.proposals {
             if !proposal_ids.insert(proposal.proposal_id.clone()) {
                 return Err(SchemaError::DuplicateAiProposalId {
                     proposal_id: proposal.proposal_id.clone(),
                 });
+            }
+            for artifact in &proposal.artifacts {
+                validate_artifact_ref_extension(artifact)?;
             }
             let Some(confidence) = proposal.confidence else {
                 continue;
@@ -1067,6 +1105,80 @@ mod tests {
             err,
             SchemaError::DuplicateAiProposalId { proposal_id }
                 if proposal_id == "proposal_000"
+        ));
+    }
+
+    #[test]
+    fn ai_proposal_bundle_rejects_invalid_bundle_artifact_extension() {
+        let bundle = AiProposalBundle {
+            schema_version: default_schema_version(),
+            input_id: "input-512.png".to_owned(),
+            provider: AiProposalProvider {
+                name: "deterministic-smoke-provider".to_owned(),
+                version: "0.1.0".to_owned(),
+                model: None,
+                model_revision: None,
+            },
+            proposals: vec![],
+            artifacts: vec![ArtifactRef {
+                kind: ArtifactKind::AiProposalBundle,
+                path: "ai_proposals.txt".to_owned(),
+                width: None,
+                height: None,
+                sha256: None,
+            }],
+            metadata: Metadata::new(),
+        };
+
+        let err = bundle.validate().unwrap_err();
+        assert!(matches!(
+            err,
+            SchemaError::InvalidArtifactRefExtension {
+                kind: "ai_proposal_bundle",
+                path,
+                extension: ".json",
+            } if path == "ai_proposals.txt"
+        ));
+    }
+
+    #[test]
+    fn ai_proposal_bundle_rejects_invalid_proposal_artifact_extension() {
+        let bundle = AiProposalBundle {
+            schema_version: default_schema_version(),
+            input_id: "input-512.png".to_owned(),
+            provider: AiProposalProvider {
+                name: "deterministic-smoke-provider".to_owned(),
+                version: "0.1.0".to_owned(),
+                model: None,
+                model_revision: None,
+            },
+            proposals: vec![AiProposal {
+                proposal_id: "proposal_000".to_owned(),
+                proposal_type: AiProposalType::Repair,
+                source: AiProposalSource::Deterministic,
+                confidence: Some(0.75),
+                targets: vec![],
+                artifacts: vec![ArtifactRef {
+                    kind: ArtifactKind::VectorizedSvg,
+                    path: "candidate.json".to_owned(),
+                    width: None,
+                    height: None,
+                    sha256: None,
+                }],
+                metadata: Metadata::new(),
+            }],
+            artifacts: vec![],
+            metadata: Metadata::new(),
+        };
+
+        let err = bundle.validate().unwrap_err();
+        assert!(matches!(
+            err,
+            SchemaError::InvalidArtifactRefExtension {
+                kind: "vectorized_svg",
+                path,
+                extension: ".svg",
+            } if path == "candidate.json"
         ));
     }
 }

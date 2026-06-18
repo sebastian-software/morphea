@@ -1,6 +1,6 @@
 use crate::schema::{
     ArtifactKind, ArtifactRef, Metadata, SchemaError, default_schema_version,
-    validate_schema_version,
+    validate_artifact_ref_extension, validate_schema_version,
 };
 use resvg::{
     tiny_skia::{Pixmap, Transform},
@@ -225,38 +225,6 @@ fn require_extension(
             path: path.to_owned(),
             extension,
         })
-    }
-}
-
-fn validate_artifact_ref_extension(artifact: &ArtifactRef) -> Result<(), SchemaError> {
-    let (kind, extension) = artifact_kind_extension(&artifact.kind);
-    if artifact.path.ends_with(extension) {
-        Ok(())
-    } else {
-        Err(SchemaError::InvalidArtifactRefExtension {
-            kind,
-            path: artifact.path.clone(),
-            extension,
-        })
-    }
-}
-
-fn artifact_kind_extension(kind: &ArtifactKind) -> (&'static str, &'static str) {
-    match kind {
-        ArtifactKind::SourceSvg => ("source_svg", ".svg"),
-        ArtifactKind::InputRaster => ("input_raster", ".png"),
-        ArtifactKind::PreviewRaster => ("preview_raster", ".png"),
-        ArtifactKind::GroundTruth => ("ground_truth", ".json"),
-        ArtifactKind::ExpectedMetrics => ("expected_metrics", ".json"),
-        ArtifactKind::EvaluationReport => ("evaluation_report", ".json"),
-        ArtifactKind::RenderedRaster => ("rendered_raster", ".png"),
-        ArtifactKind::VectorizedSvg => ("vectorized_svg", ".svg"),
-        ArtifactKind::LayerMaskBundle => ("layer_mask_bundle", ".json"),
-        ArtifactKind::SceneGraph => ("scene_graph", ".json"),
-        ArtifactKind::RegionGraph => ("region_graph", ".json"),
-        ArtifactKind::AiProposalBundle => ("ai_proposal_bundle", ".json"),
-        ArtifactKind::Heatmap => ("heatmap", ".png"),
-        ArtifactKind::EdgeDiff => ("edge_diff", ".png"),
     }
 }
 
