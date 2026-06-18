@@ -1340,21 +1340,28 @@ fn instance_recovery(expected: &[GroupTruth], recovered: &[SceneGroup]) -> f64 {
         return 1.0;
     }
 
-    let mut recovered_counts = std::collections::BTreeMap::<usize, usize>::new();
-    for group in recovered.iter().filter(|group| {
-        recovered_group_kind(group) == "same_color_repetition"
-            && group
-                .metadata
-                .get("instance_candidate")
-                .and_then(|value| value.as_bool())
-                .unwrap_or(false)
-    }) {
-        *recovered_counts.entry(group.children.len()).or_default() += 1;
+    let mut recovered_counts = std::collections::BTreeMap::<(usize, bool), usize>::new();
+    for group in recovered
+        .iter()
+        .filter(|group| recovered_group_kind(group) == "same_color_repetition")
+    {
+        let instance_candidate = group
+            .metadata
+            .get("instance_candidate")
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false);
+        *recovered_counts
+            .entry((group.children.len(), instance_candidate))
+            .or_default() += 1;
     }
 
     let mut matched = 0_usize;
     for group in &expected {
-        if let Some(count) = recovered_counts.get_mut(&group.children.len()) {
+        let key = (
+            group.children.len(),
+            expected_group_instance_candidate(group),
+        );
+        if let Some(count) = recovered_counts.get_mut(&key) {
             if *count > 0 {
                 *count -= 1;
                 matched += 1;
@@ -1365,10 +1372,20 @@ fn instance_recovery(expected: &[GroupTruth], recovered: &[SceneGroup]) -> f64 {
     matched as f64 / expected.len() as f64
 }
 
+fn expected_group_instance_candidate(group: &GroupTruth) -> bool {
+    group
+        .metadata
+        .get("expected_instance_candidate")
+        .and_then(|value| value.as_bool())
+        .unwrap_or(true)
+}
+
 fn expected_instance_candidates(expected: &[GroupTruth]) -> usize {
     expected
         .iter()
-        .filter(|group| group.kind == "same_color_repetition")
+        .filter(|group| {
+            group.kind == "same_color_repetition" && expected_group_instance_candidate(group)
+        })
         .count()
 }
 
@@ -1900,6 +1917,7 @@ mod tests {
                 "shape_002".to_owned(),
             ],
             kind: "same_color_repetition".to_owned(),
+            metadata: Default::default(),
         }];
         let recovered = vec![SceneGroup {
             group_id: "recovered".to_owned(),
@@ -1925,6 +1943,7 @@ mod tests {
             group_id: "expected".to_owned(),
             children: vec!["shape_000".to_owned(), "shape_001".to_owned()],
             kind: "same_color_repetition".to_owned(),
+            metadata: Default::default(),
         }];
         let recovered = vec![SceneGroup {
             group_id: "recovered".to_owned(),
@@ -1950,6 +1969,7 @@ mod tests {
                 "shape_002".to_owned(),
             ],
             kind: "same_color_repetition".to_owned(),
+            metadata: Default::default(),
         }];
         let recovered = vec![SceneGroup {
             group_id: "recovered".to_owned(),
@@ -1980,6 +2000,7 @@ mod tests {
             group_id: "expected".to_owned(),
             children: vec!["shape_000".to_owned(), "shape_001".to_owned()],
             kind: "same_color_repetition".to_owned(),
+            metadata: Default::default(),
         }];
         let recovered = vec![SceneGroup {
             group_id: "recovered".to_owned(),
@@ -1996,6 +2017,46 @@ mod tests {
         }];
 
         assert_eq!(instance_recovery(&expected, &recovered), 0.0);
+    }
+
+    #[test]
+    fn instance_recovery_accepts_expected_non_instance_repetition_groups() {
+        let expected = vec![GroupTruth {
+            group_id: "expected".to_owned(),
+            children: vec![
+                "shape_000".to_owned(),
+                "shape_001".to_owned(),
+                "shape_002".to_owned(),
+            ],
+            kind: "same_color_repetition".to_owned(),
+            metadata: [(
+                "expected_instance_candidate".to_owned(),
+                serde_json::json!(false),
+            )]
+            .into_iter()
+            .collect(),
+        }];
+        let recovered = vec![SceneGroup {
+            group_id: "recovered".to_owned(),
+            children: vec![
+                "node_000".to_owned(),
+                "node_001".to_owned(),
+                "node_002".to_owned(),
+            ],
+            metadata: [
+                (
+                    "relationship".to_owned(),
+                    serde_json::json!("same_color_repetition"),
+                ),
+                ("instance_candidate".to_owned(), serde_json::json!(false)),
+            ]
+            .into_iter()
+            .collect(),
+        }];
+
+        assert_eq!(instance_recovery(&expected, &recovered), 1.0);
+        assert_eq!(expected_instance_candidates(&expected), 0);
+        assert_eq!(recovered_instance_candidate_count(&recovered), 0);
     }
 
     #[test]

@@ -133,6 +133,12 @@ pub struct GroupTruth {
     pub children: Vec<String>,
     #[serde(default)]
     pub kind: String,
+    #[serde(default, skip_serializing_if = "metadata_is_empty")]
+    pub metadata: Metadata,
+}
+
+fn metadata_is_empty(metadata: &Metadata) -> bool {
+    metadata.is_empty()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -1563,6 +1569,7 @@ impl PrimitiveFixtureSpec {
                     group_id: "group_000".to_owned(),
                     children: vec!["shape_000".to_owned()],
                     kind: "icon_group".to_owned(),
+                    metadata: Metadata::new(),
                 },
                 GroupTruth {
                     group_id: "group_001".to_owned(),
@@ -1570,6 +1577,7 @@ impl PrimitiveFixtureSpec {
                         .map(|index| format!("shape_{index:03}"))
                         .collect(),
                     kind: "lettering_like_group".to_owned(),
+                    metadata: Metadata::new(),
                 },
             ];
         }
@@ -1580,6 +1588,7 @@ impl PrimitiveFixtureSpec {
                     .map(|index| format!("shape_{index:03}"))
                     .collect(),
                 kind: "lettering_like_group".to_owned(),
+                metadata: Metadata::new(),
             }];
         }
         if self.primitive_kind == "lettering_counter_mark" {
@@ -1589,6 +1598,22 @@ impl PrimitiveFixtureSpec {
                     .map(|index| format!("shape_{index:03}"))
                     .collect(),
                 kind: "lettering_like_group".to_owned(),
+                metadata: Metadata::new(),
+            }];
+        }
+        if self.primitive_kind == "same_color_nonuniform_repetition" {
+            return vec![GroupTruth {
+                group_id: "group_000".to_owned(),
+                children: (0..self.shape_count())
+                    .map(|index| format!("shape_{index:03}"))
+                    .collect(),
+                kind: "same_color_repetition".to_owned(),
+                metadata: [(
+                    "expected_instance_candidate".to_owned(),
+                    serde_json::json!(false),
+                )]
+                .into_iter()
+                .collect(),
             }];
         }
         if self.is_multi_shape() && self.shape_count() > 1 && self.unique_palette_count() == 1 {
@@ -1598,6 +1623,7 @@ impl PrimitiveFixtureSpec {
                     .map(|index| format!("shape_{index:03}"))
                     .collect(),
                 kind: "same_color_repetition".to_owned(),
+                metadata: Metadata::new(),
             }];
         }
         vec![]
@@ -1625,6 +1651,7 @@ impl PrimitiveFixtureSpec {
         matches!(
             self.primitive_kind,
             "multi_shape_mark"
+                | "same_color_nonuniform_repetition"
                 | "multi_shape_circle_mark"
                 | "lettering_like_mark"
                 | "lettering_counter_mark"
@@ -1901,6 +1928,20 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             svg_body: r##"  <rect id="shape_000" x="88" y="160" width="80" height="192" fill="#0969da"/>
   <rect id="shape_001" x="216" y="160" width="80" height="192" fill="#0969da"/>
   <rect id="shape_002" x="344" y="160" width="80" height="192" fill="#0969da"/>"##,
+            palette: &["#0969da", "#0969da", "#0969da"],
+            fill: None,
+            stroke: None,
+            connected_components: 3,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "mark-same-color-nonuniform-repeat-blocks",
+            title: "Same-Color Nonuniform Repeated Blocks",
+            primitive_kind: "same_color_nonuniform_repetition",
+            family: "mark",
+            svg_body: r##"  <rect id="shape_000" x="80" y="160" width="80" height="192" fill="#0969da"/>
+  <rect id="shape_001" x="216" y="160" width="80" height="192" fill="#0969da"/>
+  <rect id="shape_002" x="368" y="160" width="80" height="192" fill="#0969da"/>"##,
             palette: &["#0969da", "#0969da", "#0969da"],
             fill: None,
             stroke: None,
@@ -2537,11 +2578,13 @@ mod tests {
                     group_id: "group_000".to_owned(),
                     children: vec!["shape_000".to_owned()],
                     kind: "same_color_repetition".to_owned(),
+                    metadata: Metadata::new(),
                 },
                 GroupTruth {
                     group_id: "group_000".to_owned(),
                     children: vec!["shape_000".to_owned()],
                     kind: "same_color_repetition".to_owned(),
+                    metadata: Metadata::new(),
                 },
             ],
             topology: TopologyTruth::default(),
@@ -2564,6 +2607,7 @@ mod tests {
                 group_id: "group_000".to_owned(),
                 children: vec!["missing_shape".to_owned()],
                 kind: "same_color_repetition".to_owned(),
+                metadata: Metadata::new(),
             }],
             topology: TopologyTruth::default(),
             metadata: Metadata::new(),
@@ -2586,7 +2630,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 38);
+        assert_eq!(summary.fixture_count, 39);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
@@ -2627,7 +2671,7 @@ mod tests {
         generate_minimal_golden_set(&dir, false).unwrap();
 
         let discovered = discover_fixture_directories(&dir).unwrap();
-        assert_eq!(discovered.len(), 38);
+        assert_eq!(discovered.len(), 39);
         assert_eq!(discovered[0].fixture_id, "background-ignore-dark-ellipse");
         assert_eq!(discovered[1].fixture_id, "background-ignore-white-circle");
         assert_eq!(
@@ -2665,16 +2709,20 @@ mod tests {
         );
         assert_eq!(
             discovered[17].fixture_id,
+            "mark-same-color-nonuniform-repeat-blocks"
+        );
+        assert_eq!(
+            discovered[18].fixture_id,
             "mark-same-color-overlap-ambiguity"
         );
         assert_eq!(
-            discovered[21].fixture_id,
+            discovered[22].fixture_id,
             "material-linear-gradient-deferred"
         );
-        assert_eq!(discovered[22].fixture_id, "material-raster-island-deferred");
-        assert_eq!(discovered[23].fixture_id, "material-soft-shadow-deferred");
-        assert_eq!(discovered[24].fixture_id, "material-transparency-deferred");
-        assert_eq!(discovered[37].fixture_id, "stroke-polyline-round-join");
+        assert_eq!(discovered[23].fixture_id, "material-raster-island-deferred");
+        assert_eq!(discovered[24].fixture_id, "material-soft-shadow-deferred");
+        assert_eq!(discovered[25].fixture_id, "material-transparency-deferred");
+        assert_eq!(discovered[38].fixture_id, "stroke-polyline-round-join");
 
         let blur_bundle = FixtureBundle::load(dir.join("degradation-blur-circle")).unwrap();
         assert!(
