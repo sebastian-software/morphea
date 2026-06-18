@@ -42,6 +42,12 @@
       "blocking": true
     },
     {
+      "metric": "stroke_recovery",
+      "direction": "min",
+      "family": "structure",
+      "blocking": true
+    },
+    {
       "metric": "connected_components_actual",
       "direction": "equal",
       "value": 3.0,

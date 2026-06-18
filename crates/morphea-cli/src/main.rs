@@ -208,6 +208,9 @@ struct VectorizeSmokeArgs {
     /// Minimum expected group recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
     #[arg(long)]
     min_group_recovery: Option<f64>,
+    /// Minimum expected centerline stroke recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
+    #[arg(long)]
+    min_stroke_recovery: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -514,6 +517,9 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let min_group_recovery = args
         .min_group_recovery
         .unwrap_or_else(|| default_min_group_recovery(args.profile));
+    let min_stroke_recovery = args
+        .min_stroke_recovery
+        .unwrap_or_else(|| default_min_stroke_recovery(args.profile));
 
     let mut failed = Vec::new();
     let mut results = Vec::new();
@@ -544,11 +550,13 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 &result.primitive_kinds,
             );
             let group_recovery = group_recovery(&bundle.ground_truth.groups, &result.scene_groups);
+            let stroke_recovery = stroke_recovery(&bundle.ground_truth, &result.primitive_kinds);
             let passed = pixel_error
                 .map(|value| value <= max_pixel_error)
                 .unwrap_or(false)
                 && primitive_recovery >= min_primitive_recovery
-                && group_recovery >= min_group_recovery;
+                && group_recovery >= min_group_recovery
+                && stroke_recovery >= min_stroke_recovery;
             if !passed {
                 failed.push(format!("{}:{}", fixture.fixture_id, input.path));
             }
@@ -568,6 +576,11 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "recovered_groups": result.scene_groups,
                 "group_recovery": group_recovery,
             });
+            summary["stroke_metrics"] = serde_json::json!({
+                "expected_centerline_strokes": expected_centerline_strokes(&bundle.ground_truth),
+                "recovered_strokes": recovered_stroke_count(&result.primitive_kinds),
+                "stroke_recovery": stroke_recovery,
+            });
             let report_path = fixture_output.join("report.json");
             fs::write(&report_path, serde_json::to_string_pretty(&summary)?)
                 .with_context(|| format!("failed to write {}", report_path.display()))?;
@@ -580,6 +593,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "max_pixel_error": max_pixel_error,
                 "primitive_recovery": primitive_recovery,
                 "group_recovery": group_recovery,
+                "stroke_recovery": stroke_recovery,
                 "path_count": result.path_count,
                 "node_count": result.node_count,
                 "passed": passed,
@@ -596,6 +610,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
             "max_pixel_error": args.max_pixel_error,
             "min_primitive_recovery": min_primitive_recovery,
             "min_group_recovery": min_group_recovery,
+            "min_stroke_recovery": min_stroke_recovery,
             "fixtures": results,
         }))?
     );
@@ -744,6 +759,30 @@ fn recovered_group_kind(group: &SceneGroup) -> &str {
         .unwrap_or("")
 }
 
+fn stroke_recovery(ground_truth: &GroundTruth, recovered_primitives: &[String]) -> f64 {
+    let expected = expected_centerline_strokes(ground_truth);
+    if expected == 0 {
+        return 1.0;
+    }
+
+    recovered_stroke_count(recovered_primitives).min(expected) as f64 / expected as f64
+}
+
+fn expected_centerline_strokes(ground_truth: &GroundTruth) -> usize {
+    ground_truth
+        .shapes
+        .iter()
+        .filter(|shape| shape.kind == "centerline_stroke")
+        .count()
+}
+
+fn recovered_stroke_count(recovered_primitives: &[String]) -> usize {
+    recovered_primitives
+        .iter()
+        .filter(|kind| canonical_primitive_kind(kind) == "stroke")
+        .count()
+}
+
 fn default_min_primitive_recovery(profile: VectorizeProfile) -> f64 {
     match profile {
         VectorizeProfile::Faithful => 0.0,
@@ -752,6 +791,13 @@ fn default_min_primitive_recovery(profile: VectorizeProfile) -> f64 {
 }
 
 fn default_min_group_recovery(profile: VectorizeProfile) -> f64 {
+    match profile {
+        VectorizeProfile::Faithful => 0.0,
+        VectorizeProfile::Editable => 1.0,
+    }
+}
+
+fn default_min_stroke_recovery(profile: VectorizeProfile) -> f64 {
     match profile {
         VectorizeProfile::Faithful => 0.0,
         VectorizeProfile::Editable => 1.0,
@@ -847,6 +893,32 @@ mod tests {
     }
 
     #[test]
+    fn stroke_recovery_counts_recovered_centerline_strokes() {
+        let ground_truth = GroundTruth {
+            schema_version: SCHEMA_VERSION.to_owned(),
+            fixture_id: "stroke-test".to_owned(),
+            viewport: Default::default(),
+            palette: vec![],
+            shapes: vec![morphea_core::fixtures::ShapeTruth {
+                shape_id: "shape_000".to_owned(),
+                kind: "centerline_stroke".to_owned(),
+                expected_strategy: "primitive-centerline_stroke".to_owned(),
+                params: Default::default(),
+                fill: None,
+                stroke: Some("#000000".to_owned()),
+                visible_mask: None,
+                amodal_mask: None,
+            }],
+            groups: vec![],
+            topology: Default::default(),
+            metadata: Default::default(),
+        };
+
+        assert_eq!(stroke_recovery(&ground_truth, &["stroke".to_owned()]), 1.0);
+        assert_eq!(stroke_recovery(&ground_truth, &["path".to_owned()]), 0.0);
+    }
+
+    #[test]
     fn faithful_smoke_defaults_to_reporting_primitive_recovery() {
         assert_eq!(
             default_min_primitive_recovery(VectorizeProfile::Faithful),
@@ -870,6 +942,16 @@ mod tests {
     #[test]
     fn editable_smoke_defaults_to_full_group_recovery_gate() {
         assert_eq!(default_min_group_recovery(VectorizeProfile::Editable), 1.0);
+    }
+
+    #[test]
+    fn faithful_smoke_defaults_to_reporting_stroke_recovery() {
+        assert_eq!(default_min_stroke_recovery(VectorizeProfile::Faithful), 0.0);
+    }
+
+    #[test]
+    fn editable_smoke_defaults_to_full_stroke_recovery_gate() {
+        assert_eq!(default_min_stroke_recovery(VectorizeProfile::Editable), 1.0);
     }
 
     #[test]
