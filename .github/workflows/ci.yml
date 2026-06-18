@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+jobs:
+  smoke:
+    name: Smoke
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Run tests
+        run: cargo test
+
+      - name: Evaluate Golden baseline
+        run: cargo run -- eval smoke --baseline-vectorize --output target/eval/ci-baseline-smoke
+
+      - name: Analyze Golden masks
+        run: cargo run -- analyze smoke --output target/analyze/ci-analyze-smoke
+
+      - name: Vectorize Golden editable profile
+        run: cargo run -- vectorize smoke --profile editable --output target/vectorize/ci-editable-smoke
