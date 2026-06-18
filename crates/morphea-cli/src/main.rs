@@ -287,6 +287,9 @@ struct VectorizeSmokeArgs {
     /// Minimum expected layer-order recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
     #[arg(long)]
     min_layer_order_recovery: Option<f64>,
+    /// Minimum expected export-equivalence recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
+    #[arg(long)]
+    min_export_equivalence_recovery: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -799,6 +802,9 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let min_layer_order_recovery = args
         .min_layer_order_recovery
         .unwrap_or_else(|| default_min_layer_order_recovery(args.profile));
+    let min_export_equivalence_recovery = args
+        .min_export_equivalence_recovery
+        .unwrap_or_else(|| default_min_export_equivalence_recovery(args.profile));
     let min_same_color_ambiguity_recovery = default_min_same_color_ambiguity_recovery(args.profile);
     let max_path_count = args
         .max_path_count
@@ -877,6 +883,8 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 &result.scene_metadata,
                 &result.scene_nodes,
             );
+            let export_equivalence_recovery =
+                export_equivalence_recovery(&bundle.ground_truth, &result.scene_nodes);
             let topology_passed = topology_matches(&bundle.ground_truth, &result.topology_metrics);
             let path_count_passed = max_path_count
                 .map(|max_path_count| result.path_count <= max_path_count)
@@ -896,6 +904,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 && cutout_recovery >= min_cutout_recovery
                 && amodal_recovery >= min_amodal_recovery
                 && layer_order_recovery >= min_layer_order_recovery
+                && export_equivalence_recovery >= min_export_equivalence_recovery
                 && same_color_ambiguity_recovery >= min_same_color_ambiguity_recovery
                 && topology_passed
                 && compatibility_passed;
@@ -946,6 +955,13 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "same_color_ambiguity_recovery": same_color_ambiguity_recovery,
                 "min_same_color_ambiguity_recovery": min_same_color_ambiguity_recovery,
             });
+            summary["export_equivalence_metrics"] = serde_json::json!({
+                "expected_export_equivalence": expected_export_equivalence(&bundle.ground_truth),
+                "expected_export_equivalence_unions": expected_export_equivalence_unions(&bundle.ground_truth),
+                "recovered_export_equivalence_unions": recovered_export_equivalence_unions(&bundle.ground_truth, &result.scene_nodes),
+                "export_equivalence_recovery": export_equivalence_recovery,
+                "min_export_equivalence_recovery": min_export_equivalence_recovery,
+            });
             summary["editability_gates"] = serde_json::json!({
                 "max_path_count": max_path_count,
                 "path_count_passed": path_count_passed,
@@ -975,6 +991,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "cutout_recovery": cutout_recovery,
                 "amodal_recovery": amodal_recovery,
                 "layer_order_recovery": layer_order_recovery,
+                "export_equivalence_recovery": export_equivalence_recovery,
                 "same_color_ambiguity_recovery": same_color_ambiguity_recovery,
                 "topology_passed": topology_passed,
                 "compatibility_passed": compatibility_passed,
@@ -1015,6 +1032,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         "min_cutout_recovery": min_cutout_recovery,
         "min_amodal_recovery": min_amodal_recovery,
         "min_layer_order_recovery": min_layer_order_recovery,
+        "min_export_equivalence_recovery": min_export_equivalence_recovery,
         "min_same_color_ambiguity_recovery": min_same_color_ambiguity_recovery,
         "failed": failed,
         "fixtures": results,
@@ -1681,6 +1699,69 @@ fn expected_same_color_ambiguity(ground_truth: &GroundTruth) -> bool {
         })
 }
 
+fn export_equivalence_recovery(ground_truth: &GroundTruth, scene_nodes: &[SceneNode]) -> f64 {
+    let expected = expected_export_equivalence_unions(ground_truth);
+    if expected == 0 {
+        return 1.0;
+    }
+
+    recovered_export_equivalence_unions(ground_truth, scene_nodes).min(expected) as f64
+        / expected as f64
+}
+
+fn expected_export_equivalence(ground_truth: &GroundTruth) -> bool {
+    expected_export_equivalence_unions(ground_truth) > 0
+}
+
+fn expected_export_equivalence_unions(ground_truth: &GroundTruth) -> usize {
+    if ground_truth
+        .metadata
+        .get("expected_export_equivalence")
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false)
+    {
+        return ground_truth
+            .shapes
+            .iter()
+            .filter(|shape| shape.expected_strategy == "visible-union-export-equivalent")
+            .count()
+            .max(1);
+    }
+
+    ground_truth
+        .shapes
+        .iter()
+        .filter(|shape| shape.params.contains_key("export_equivalence_kind"))
+        .count()
+}
+
+fn recovered_export_equivalence_unions(
+    ground_truth: &GroundTruth,
+    scene_nodes: &[SceneNode],
+) -> usize {
+    let expected_shapes = ground_truth
+        .shapes
+        .iter()
+        .filter(|shape| shape.expected_strategy == "visible-union-export-equivalent")
+        .collect::<Vec<_>>();
+    if expected_shapes.is_empty() || scene_nodes.len() != expected_shapes.len() {
+        return 0;
+    }
+
+    let mut used_nodes = vec![false; scene_nodes.len()];
+    let mut matched = 0_usize;
+    for shape in expected_shapes {
+        if let Some((index, _node)) = scene_nodes.iter().enumerate().find(|(index, node)| {
+            !used_nodes[*index]
+                && canonical_primitive_kind(&node.kind) == canonical_primitive_kind(&shape.kind)
+        }) {
+            used_nodes[index] = true;
+            matched += 1;
+        }
+    }
+    matched
+}
+
 fn expected_ordered_layers(ground_truth: &GroundTruth) -> usize {
     ground_truth
         .shapes
@@ -1744,6 +1825,13 @@ fn default_min_layer_order_recovery(profile: VectorizeProfile) -> f64 {
 }
 
 fn default_min_same_color_ambiguity_recovery(profile: VectorizeProfile) -> f64 {
+    match profile {
+        VectorizeProfile::Faithful => 0.0,
+        VectorizeProfile::Editable => 1.0,
+    }
+}
+
+fn default_min_export_equivalence_recovery(profile: VectorizeProfile) -> f64 {
     match profile {
         VectorizeProfile::Faithful => 0.0,
         VectorizeProfile::Editable => 1.0,
@@ -2238,6 +2326,18 @@ mod tests {
     }
 
     #[test]
+    fn export_equivalence_smoke_defaults_match_profile_strictness() {
+        assert_eq!(
+            default_min_export_equivalence_recovery(VectorizeProfile::Faithful),
+            0.0
+        );
+        assert_eq!(
+            default_min_export_equivalence_recovery(VectorizeProfile::Editable),
+            1.0
+        );
+    }
+
+    #[test]
     fn layer_order_recovery_matches_ground_truth_z_order() {
         let mut ground_truth = GroundTruth {
             schema_version: SCHEMA_VERSION.to_owned(),
@@ -2366,6 +2466,73 @@ mod tests {
             same_color_ambiguity_recovery(&ground_truth, &Default::default(), &[]),
             0.0
         );
+    }
+
+    #[test]
+    fn export_equivalence_recovery_requires_single_visible_union() {
+        let ground_truth = GroundTruth {
+            schema_version: SCHEMA_VERSION.to_owned(),
+            fixture_id: "export-equivalence-test".to_owned(),
+            viewport: Default::default(),
+            palette: vec![],
+            shapes: vec![morphea_core::fixtures::ShapeTruth {
+                shape_id: "shape_000".to_owned(),
+                kind: "rectangle".to_owned(),
+                expected_strategy: "visible-union-export-equivalent".to_owned(),
+                params: [(
+                    "export_equivalence_kind".to_owned(),
+                    serde_json::json!("abutting_same_color_union"),
+                )]
+                .into_iter()
+                .collect(),
+                fill: None,
+                stroke: None,
+                visible_mask: None,
+                amodal_mask: None,
+            }],
+            groups: vec![],
+            topology: Default::default(),
+            metadata: [(
+                "expected_export_equivalence".to_owned(),
+                serde_json::json!(true),
+            )]
+            .into_iter()
+            .collect(),
+        };
+        let visible_union = vec![SceneNode {
+            node_id: "node_000".to_owned(),
+            kind: "rectangle".to_owned(),
+            parent_group: None,
+            metadata: Default::default(),
+        }];
+        let split_source = vec![
+            SceneNode {
+                node_id: "node_000".to_owned(),
+                kind: "rectangle".to_owned(),
+                parent_group: None,
+                metadata: Default::default(),
+            },
+            SceneNode {
+                node_id: "node_001".to_owned(),
+                kind: "rectangle".to_owned(),
+                parent_group: None,
+                metadata: Default::default(),
+            },
+        ];
+
+        assert_eq!(
+            export_equivalence_recovery(&ground_truth, &visible_union),
+            1.0
+        );
+        assert_eq!(
+            recovered_export_equivalence_unions(&ground_truth, &visible_union),
+            1
+        );
+        assert_eq!(
+            export_equivalence_recovery(&ground_truth, &split_source),
+            0.0
+        );
+        assert_eq!(expected_export_equivalence_unions(&ground_truth), 1);
     }
 
     #[test]
