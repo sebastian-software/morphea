@@ -36,6 +36,12 @@
       "blocking": true
     },
     {
+      "metric": "group_recovery",
+      "direction": "min",
+      "family": "structure",
+      "blocking": true
+    },
+    {
       "metric": "connected_components_actual",
       "direction": "equal",
       "value": 1.0,

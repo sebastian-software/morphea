@@ -4,14 +4,14 @@ use morphea_core::{
     SCHEMA_VERSION,
     eval::{EvaluationOptions, EvaluationReport, compare_svg_to_raster},
     fixtures::{
-        FixtureBundle, GroundTruth, discover_fixture_directories, generate_minimal_golden_set,
-        read_json,
+        FixtureBundle, GroundTruth, GroupTruth, discover_fixture_directories,
+        generate_minimal_golden_set, read_json,
     },
     raster::{
         LayerMaskBundle, LayerMaskOptions, analyze_raster_to_layer_mask_bundle,
         attach_visible_iou_from_ground_truth, write_layer_mask_bundle,
     },
-    schema::{ArtifactKind, ArtifactRef},
+    schema::{ArtifactKind, ArtifactRef, SceneGroup},
     vectorize::{vectorize_visible_alpha_baseline, vectorize_visible_alpha_editable},
 };
 use std::{
@@ -205,6 +205,9 @@ struct VectorizeSmokeArgs {
     /// Minimum expected primitive recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
     #[arg(long)]
     min_primitive_recovery: Option<f64>,
+    /// Minimum expected group recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
+    #[arg(long)]
+    min_group_recovery: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -506,6 +509,9 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let min_primitive_recovery = args
         .min_primitive_recovery
         .unwrap_or_else(|| default_min_primitive_recovery(args.profile));
+    let min_group_recovery = args
+        .min_group_recovery
+        .unwrap_or_else(|| default_min_group_recovery(args.profile));
 
     let mut failed = Vec::new();
     let mut results = Vec::new();
@@ -535,10 +541,12 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 &bundle.expected_metrics.expected_primitives,
                 &result.primitive_kinds,
             );
+            let group_recovery = group_recovery(&bundle.ground_truth.groups, &result.scene_groups);
             let passed = pixel_error
                 .map(|value| value <= max_pixel_error)
                 .unwrap_or(false)
-                && primitive_recovery >= min_primitive_recovery;
+                && primitive_recovery >= min_primitive_recovery
+                && group_recovery >= min_group_recovery;
             if !passed {
                 failed.push(format!("{}:{}", fixture.fixture_id, input.path));
             }
@@ -553,6 +561,11 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "recovered_primitives": result.primitive_kinds,
                 "primitive_recovery": primitive_recovery,
             });
+            summary["group_metrics"] = serde_json::json!({
+                "expected_groups": bundle.ground_truth.groups.clone(),
+                "recovered_groups": result.scene_groups,
+                "group_recovery": group_recovery,
+            });
             let report_path = fixture_output.join("report.json");
             fs::write(&report_path, serde_json::to_string_pretty(&summary)?)
                 .with_context(|| format!("failed to write {}", report_path.display()))?;
@@ -564,6 +577,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "pixel_error": pixel_error,
                 "max_pixel_error": max_pixel_error,
                 "primitive_recovery": primitive_recovery,
+                "group_recovery": group_recovery,
                 "path_count": result.path_count,
                 "node_count": result.node_count,
                 "passed": passed,
@@ -579,6 +593,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
             "profile": vectorize_profile_name(args.profile),
             "max_pixel_error": args.max_pixel_error,
             "min_primitive_recovery": min_primitive_recovery,
+            "min_group_recovery": min_group_recovery,
             "fixtures": results,
         }))?
     );
@@ -596,6 +611,7 @@ struct VectorizeOutput {
     path_count: u32,
     node_count: u32,
     primitive_kinds: Vec<String>,
+    scene_groups: Vec<SceneGroup>,
 }
 
 fn vectorize_to_output(
@@ -655,6 +671,7 @@ fn vectorize_to_output(
             .iter()
             .map(|node| node.kind.clone())
             .collect(),
+        scene_groups: vectorization.scene_graph.groups,
     })
 }
 
@@ -690,7 +707,49 @@ fn canonical_primitive_kind(kind: &str) -> &str {
     }
 }
 
+fn group_recovery(expected: &[GroupTruth], recovered: &[SceneGroup]) -> f64 {
+    if expected.is_empty() {
+        return 1.0;
+    }
+
+    let mut recovered_counts = std::collections::BTreeMap::<(String, usize), usize>::new();
+    for group in recovered {
+        let kind = recovered_group_kind(group).to_owned();
+        *recovered_counts
+            .entry((kind, group.children.len()))
+            .or_default() += 1;
+    }
+
+    let mut matched = 0_usize;
+    for group in expected {
+        let key = (group.kind.clone(), group.children.len());
+        if let Some(count) = recovered_counts.get_mut(&key) {
+            if *count > 0 {
+                *count -= 1;
+                matched += 1;
+            }
+        }
+    }
+
+    matched as f64 / expected.len() as f64
+}
+
+fn recovered_group_kind(group: &SceneGroup) -> &str {
+    group
+        .metadata
+        .get("relationship")
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+}
+
 fn default_min_primitive_recovery(profile: VectorizeProfile) -> f64 {
+    match profile {
+        VectorizeProfile::Faithful => 0.0,
+        VectorizeProfile::Editable => 1.0,
+    }
+}
+
+fn default_min_group_recovery(profile: VectorizeProfile) -> f64 {
     match profile {
         VectorizeProfile::Faithful => 0.0,
         VectorizeProfile::Editable => 1.0,
@@ -736,6 +795,56 @@ mod tests {
     }
 
     #[test]
+    fn group_recovery_matches_kind_and_child_count() {
+        let expected = vec![GroupTruth {
+            group_id: "expected".to_owned(),
+            children: vec![
+                "shape_000".to_owned(),
+                "shape_001".to_owned(),
+                "shape_002".to_owned(),
+            ],
+            kind: "same_color_repetition".to_owned(),
+        }];
+        let recovered = vec![SceneGroup {
+            group_id: "recovered".to_owned(),
+            children: vec![
+                "node_000".to_owned(),
+                "node_001".to_owned(),
+                "node_002".to_owned(),
+            ],
+            metadata: [(
+                "relationship".to_owned(),
+                serde_json::json!("same_color_repetition"),
+            )]
+            .into_iter()
+            .collect(),
+        }];
+
+        assert_eq!(group_recovery(&expected, &recovered), 1.0);
+    }
+
+    #[test]
+    fn group_recovery_rejects_wrong_child_count() {
+        let expected = vec![GroupTruth {
+            group_id: "expected".to_owned(),
+            children: vec!["shape_000".to_owned(), "shape_001".to_owned()],
+            kind: "same_color_repetition".to_owned(),
+        }];
+        let recovered = vec![SceneGroup {
+            group_id: "recovered".to_owned(),
+            children: vec!["node_000".to_owned()],
+            metadata: [(
+                "relationship".to_owned(),
+                serde_json::json!("same_color_repetition"),
+            )]
+            .into_iter()
+            .collect(),
+        }];
+
+        assert_eq!(group_recovery(&expected, &recovered), 0.0);
+    }
+
+    #[test]
     fn faithful_smoke_defaults_to_reporting_primitive_recovery() {
         assert_eq!(
             default_min_primitive_recovery(VectorizeProfile::Faithful),
@@ -749,6 +858,16 @@ mod tests {
             default_min_primitive_recovery(VectorizeProfile::Editable),
             1.0
         );
+    }
+
+    #[test]
+    fn faithful_smoke_defaults_to_reporting_group_recovery() {
+        assert_eq!(default_min_group_recovery(VectorizeProfile::Faithful), 0.0);
+    }
+
+    #[test]
+    fn editable_smoke_defaults_to_full_group_recovery_gate() {
+        assert_eq!(default_min_group_recovery(VectorizeProfile::Editable), 1.0);
     }
 
     #[test]

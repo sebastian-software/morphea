@@ -544,7 +544,7 @@ impl PrimitiveFixtureSpec {
                 .map(|color| (*color).to_owned())
                 .collect(),
             shapes: self.shape_truths(),
-            groups: vec![],
+            groups: self.group_truths(),
             topology: TopologyTruth {
                 connected_components: self.connected_components,
                 holes: self.holes,
@@ -588,6 +588,13 @@ impl PrimitiveFixtureSpec {
                 },
                 MetricGate {
                     metric: "primitive_recovery".to_owned(),
+                    direction: MetricDirection::Min,
+                    value: None,
+                    family: "structure".to_owned(),
+                    blocking: true,
+                },
+                MetricGate {
+                    metric: "group_recovery".to_owned(),
                     direction: MetricDirection::Min,
                     value: None,
                     family: "structure".to_owned(),
@@ -708,6 +715,22 @@ impl PrimitiveFixtureSpec {
         } else {
             vec![self.primitive_kind.to_owned()]
         }
+    }
+
+    fn group_truths(&self) -> Vec<GroupTruth> {
+        if self.primitive_kind == "multi_shape_mark"
+            && self.shape_count() > 1
+            && self.unique_palette_count() == 1
+        {
+            return vec![GroupTruth {
+                group_id: "group_000".to_owned(),
+                children: (0..self.shape_count())
+                    .map(|index| format!("shape_{index:03}"))
+                    .collect(),
+                kind: "same_color_repetition".to_owned(),
+            }];
+        }
+        vec![]
     }
 
     fn shape_count(&self) -> usize {

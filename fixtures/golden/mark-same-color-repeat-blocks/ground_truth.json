@@ -36,7 +36,17 @@
       "visible_mask": "masks/visible_shape_002.png"
     }
   ],
-  "groups": [],
+  "groups": [
+    {
+      "group_id": "group_000",
+      "children": [
+        "shape_000",
+        "shape_001",
+        "shape_002"
+      ],
+      "kind": "same_color_repetition"
+    }
+  ],
   "topology": {
     "connected_components": 3,
     "holes": 0
