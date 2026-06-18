@@ -2505,11 +2505,27 @@ impl PrimitiveFixtureSpec {
             } else {
                 ("line", 2_u32, 40.0, None)
             };
+        let centerline_points = match self.fixture_id {
+            "stroke-line-vertical-butt-cap" | "stroke-line-vertical-round-cap" => {
+                vec![[256.0, 112.0], [256.0, 400.0]]
+            }
+            "stroke-line-diagonal-butt-cap" | "stroke-line-diagonal-round-cap" => {
+                vec![[144.0, 368.0], [368.0, 144.0]]
+            }
+            "stroke-polyline-round-join" => {
+                vec![[128.0, 352.0], [256.0, 128.0], [384.0, 352.0]]
+            }
+            _ => vec![[112.0, 256.0], [400.0, 256.0]],
+        };
 
         let mut params = [
             (
                 "centerline_kind".to_owned(),
                 serde_json::json!(centerline_kind),
+            ),
+            (
+                "centerline_points".to_owned(),
+                serde_json::json!(centerline_points),
             ),
             ("linecap".to_owned(), serde_json::json!(linecap)),
             ("point_count".to_owned(), serde_json::json!(point_count)),

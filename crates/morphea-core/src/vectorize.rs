@@ -1605,6 +1605,10 @@ fn line_stroke_vectorization(
                     ("point_count", serde_json::json!(2)),
                     ("stroke_width", serde_json::json!(stroke.width)),
                     ("linecap", serde_json::json!(stroke.linecap.as_str())),
+                    (
+                        "centerline_points",
+                        serde_json::json!([[stroke.x1, stroke.y1], [stroke.x2, stroke.y2]]),
+                    ),
                 ],
             )],
         ),
@@ -1647,6 +1651,16 @@ fn polyline_stroke_vectorization(
                     ("stroke_width", serde_json::json!(stroke.width)),
                     ("linecap", serde_json::json!("round")),
                     ("linejoin", serde_json::json!("round")),
+                    (
+                        "centerline_points",
+                        serde_json::json!(
+                            stroke
+                                .points
+                                .iter()
+                                .map(|(x, y)| serde_json::json!([x, y]))
+                                .collect::<Vec<_>>()
+                        ),
+                    ),
                 ],
             )],
         ),

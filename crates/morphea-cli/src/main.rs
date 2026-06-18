@@ -1155,6 +1155,11 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 &expected_stroke_detail_records,
                 &recovered_stroke_detail_records,
             );
+            let stroke_centerline_distances = matched_stroke_centerline_distances(
+                &expected_stroke_detail_records,
+                &recovered_stroke_detail_records,
+            );
+            let max_stroke_centerline_distance = max_f64(&stroke_centerline_distances);
             let stroke_detail_recovery =
                 stroke_detail_recovery(expected_stroke_details, matched_stroke_details);
             stroke_detail_records.push(SmokeStrokeDetailRecord {
@@ -1164,6 +1169,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 recovery: stroke_detail_recovery,
                 expected_details: expected_stroke_detail_records.clone(),
                 recovered_details: recovered_stroke_detail_records.clone(),
+                centerline_distances: stroke_centerline_distances.clone(),
             });
             let cutout_recovery = cutout_recovery(&bundle.ground_truth, &result.scene_nodes);
             let amodal_recovery = amodal_recovery(
@@ -1316,6 +1322,8 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "matched_stroke_details": matched_stroke_details,
                 "expected_detail_records": expected_stroke_detail_records,
                 "recovered_detail_records": recovered_stroke_detail_records,
+                "centerline_distances": stroke_centerline_distances,
+                "max_centerline_distance": max_stroke_centerline_distance,
                 "stroke_detail_recovery": stroke_detail_recovery,
                 "min_stroke_detail_recovery": min_stroke_detail_recovery,
             });
@@ -1664,6 +1672,7 @@ struct SmokeStrokeDetailRecord {
     recovery: f64,
     expected_details: Vec<serde_json::Value>,
     recovered_details: Vec<serde_json::Value>,
+    centerline_distances: Vec<f64>,
 }
 
 impl SmokeStrokeDetailRecord {
@@ -1675,6 +1684,7 @@ impl SmokeStrokeDetailRecord {
             recovery: 1.0,
             expected_details: Vec::new(),
             recovered_details: Vec::new(),
+            centerline_distances: Vec::new(),
         }
     }
 }
@@ -2097,6 +2107,7 @@ fn smoke_stroke_detail_summary(records: &[SmokeStrokeDetailRecord]) -> serde_jso
     let mut recovered_linecaps = BTreeMap::<String, usize>::new();
     let mut expected_linejoins = BTreeMap::<String, usize>::new();
     let mut recovered_linejoins = BTreeMap::<String, usize>::new();
+    let mut centerline_distances = Vec::new();
 
     for record in records {
         if record.skipped {
@@ -2124,6 +2135,7 @@ fn smoke_stroke_detail_summary(records: &[SmokeStrokeDetailRecord]) -> serde_jso
         if record.recovery >= 1.0 {
             recovered_case_count += 1;
         }
+        centerline_distances.extend(record.centerline_distances.iter().copied());
 
         for detail in &record.expected_details {
             if let Some(linecap) = detail.get("linecap").and_then(|value| value.as_str()) {
@@ -2159,6 +2171,8 @@ fn smoke_stroke_detail_summary(records: &[SmokeStrokeDetailRecord]) -> serde_jso
     } else {
         Some(total_recovery / expected_case_count as f64)
     };
+    let max_centerline_distance = max_f64(&centerline_distances);
+    let average_centerline_distance = average_f64(&centerline_distances);
 
     serde_json::json!({
         "case_count": records.len(),
@@ -2175,6 +2189,8 @@ fn smoke_stroke_detail_summary(records: &[SmokeStrokeDetailRecord]) -> serde_jso
         "recovered_linecaps": summarize_counts(recovered_linecaps),
         "expected_linejoins": summarize_counts(expected_linejoins),
         "recovered_linejoins": summarize_counts(recovered_linejoins),
+        "max_centerline_distance": max_centerline_distance,
+        "average_centerline_distance": average_centerline_distance,
     })
 }
 
@@ -2987,9 +3003,15 @@ fn expected_stroke_detail_records(
                 .params
                 .get("stroke_width")
                 .and_then(|value| value.as_f64());
+            let centerline_points = shape
+                .params
+                .get("centerline_points")
+                .and_then(|value| scaled_centerline_points(value, scale));
             serde_json::json!({
                 "shape_id": shape.shape_id.as_str(),
                 "centerline_kind": shape.params.get("centerline_kind").cloned(),
+                "centerline_points": centerline_points,
+                "centerline_tolerance": centerline_tolerance(scale),
                 "linecap": shape.params.get("linecap").cloned(),
                 "linejoin": shape.params.get("linejoin").cloned(),
                 "point_count": shape.params.get("point_count").cloned(),
@@ -3011,6 +3033,7 @@ fn recovered_stroke_detail_records(scene_nodes: &[SceneNode]) -> Vec<serde_json:
                 "linejoin": node.metadata.get("linejoin").cloned(),
                 "point_count": node.metadata.get("point_count").cloned(),
                 "stroke_width": node.metadata.get("stroke_width").cloned(),
+                "centerline_points": node.metadata.get("centerline_points").cloned(),
             })
         })
         .collect()
@@ -3060,7 +3083,105 @@ fn stroke_detail_matches(expected: &serde_json::Value, recovered: &serde_json::V
         .get("stroke_width_tolerance")
         .and_then(|value| value.as_f64())
         .unwrap_or_else(|| stroke_width_tolerance(expected_width));
-    (recovered_width - expected_width).abs() <= tolerance
+    if (recovered_width - expected_width).abs() > tolerance {
+        return false;
+    }
+    stroke_centerline_distance(expected, recovered)
+        .map(|distance| {
+            let tolerance = expected
+                .get("centerline_tolerance")
+                .and_then(|value| value.as_f64())
+                .unwrap_or(1.5);
+            distance <= tolerance
+        })
+        .unwrap_or(true)
+}
+
+fn matched_stroke_centerline_distances(
+    expected: &[serde_json::Value],
+    recovered: &[serde_json::Value],
+) -> Vec<f64> {
+    let mut used = vec![false; recovered.len()];
+    let mut distances = Vec::new();
+    for expected_detail in expected {
+        let Some((index, distance)) = recovered
+            .iter()
+            .enumerate()
+            .filter_map(|(index, detail)| {
+                if used[index] || !stroke_detail_matches(expected_detail, detail) {
+                    return None;
+                }
+                let distance = stroke_centerline_distance(expected_detail, detail)?;
+                Some((index, distance))
+            })
+            .min_by(|left, right| left.1.total_cmp(&right.1))
+        else {
+            continue;
+        };
+        used[index] = true;
+        distances.push(distance);
+    }
+    distances
+}
+
+fn stroke_centerline_distance(
+    expected: &serde_json::Value,
+    recovered: &serde_json::Value,
+) -> Option<f64> {
+    let expected_points = centerline_points(expected.get("centerline_points")?)?;
+    let recovered_points = centerline_points(recovered.get("centerline_points")?)?;
+    if expected_points.len() != recovered_points.len() || expected_points.is_empty() {
+        return None;
+    }
+
+    let forward_distance = max_point_distance(
+        expected_points.iter().copied(),
+        recovered_points.iter().copied(),
+    );
+    let reverse_distance = max_point_distance(
+        expected_points.iter().copied(),
+        recovered_points.iter().rev().copied(),
+    );
+    Some(forward_distance.min(reverse_distance))
+}
+
+fn max_point_distance(
+    expected_points: impl Iterator<Item = (f64, f64)>,
+    recovered_points: impl Iterator<Item = (f64, f64)>,
+) -> f64 {
+    expected_points
+        .zip(recovered_points)
+        .map(|(expected, recovered)| {
+            let dx = recovered.0 - expected.0;
+            let dy = recovered.1 - expected.1;
+            (dx.mul_add(dx, dy * dy)).sqrt()
+        })
+        .max_by(|left, right| left.total_cmp(right))
+        .unwrap_or(0.0)
+}
+
+fn scaled_centerline_points(value: &serde_json::Value, scale: f64) -> Option<serde_json::Value> {
+    let points = centerline_points(value)?;
+    Some(serde_json::json!(
+        points
+            .into_iter()
+            .map(|(x, y)| serde_json::json!([x * scale, y * scale]))
+            .collect::<Vec<_>>()
+    ))
+}
+
+fn centerline_points(value: &serde_json::Value) -> Option<Vec<(f64, f64)>> {
+    value
+        .as_array()?
+        .iter()
+        .map(|point| {
+            let values = point.as_array()?;
+            if values.len() != 2 {
+                return None;
+            }
+            Some((values[0].as_f64()?, values[1].as_f64()?))
+        })
+        .collect()
 }
 
 fn optional_string_matches(
@@ -3095,6 +3216,25 @@ fn stroke_detail_scale(ground_truth: &GroundTruth, input_width: u32, input_heigh
 
 fn stroke_width_tolerance(expected_width: f64) -> f64 {
     expected_width.abs().mul_add(0.08, 0.0).max(1.0)
+}
+
+fn centerline_tolerance(scale: f64) -> f64 {
+    (scale * 2.0).max(1.0)
+}
+
+fn max_f64(values: &[f64]) -> Option<f64> {
+    values
+        .iter()
+        .copied()
+        .max_by(|left, right| left.total_cmp(right))
+}
+
+fn average_f64(values: &[f64]) -> Option<f64> {
+    if values.is_empty() {
+        None
+    } else {
+        Some(values.iter().sum::<f64>() / values.len() as f64)
+    }
 }
 
 fn expected_centerline_strokes(ground_truth: &GroundTruth) -> usize {
@@ -4254,6 +4394,10 @@ mod tests {
                     ("linejoin".to_owned(), serde_json::json!("round")),
                     ("point_count".to_owned(), serde_json::json!(3)),
                     ("stroke_width".to_owned(), serde_json::json!(36.0)),
+                    (
+                        "centerline_points".to_owned(),
+                        serde_json::json!([[128.0, 352.0], [256.0, 128.0], [384.0, 352.0]]),
+                    ),
                 ]
                 .into_iter()
                 .collect(),
@@ -4275,6 +4419,10 @@ mod tests {
                 ("linejoin".to_owned(), serde_json::json!("round")),
                 ("point_count".to_owned(), serde_json::json!(3)),
                 ("stroke_width".to_owned(), serde_json::json!(17.8)),
+                (
+                    "centerline_points".to_owned(),
+                    serde_json::json!([[64.0, 176.0], [128.0, 64.0], [192.0, 176.0]]),
+                ),
             ]
             .into_iter()
             .collect(),
@@ -4287,31 +4435,46 @@ mod tests {
         assert_eq!(expected.len(), 1);
         assert_eq!(expected[0]["stroke_width"], 18.0);
         assert_eq!(expected[0]["stroke_width_tolerance"], 1.44);
+        assert_eq!(
+            stroke_centerline_distance(&expected[0], &recovered[0]),
+            Some(0.0)
+        );
         assert_eq!(matched, 1);
         assert_eq!(stroke_detail_recovery(expected.len(), matched), 1.0);
     }
 
     #[test]
-    fn stroke_detail_recovery_rejects_wrong_cap_or_width() {
+    fn stroke_detail_recovery_rejects_wrong_cap_width_or_centerline() {
         let expected = vec![serde_json::json!({
             "linecap": "butt",
             "point_count": 2,
             "stroke_width": 40.0,
             "stroke_width_tolerance": 1.0,
+            "centerline_points": [[112.0, 256.0], [400.0, 256.0]],
+            "centerline_tolerance": 1.0,
         })];
         let wrong_cap = vec![serde_json::json!({
             "linecap": "round",
             "point_count": 2,
             "stroke_width": 40.0,
+            "centerline_points": [[112.0, 256.0], [400.0, 256.0]],
         })];
         let wrong_width = vec![serde_json::json!({
             "linecap": "butt",
             "point_count": 2,
             "stroke_width": 45.0,
+            "centerline_points": [[112.0, 256.0], [400.0, 256.0]],
+        })];
+        let wrong_centerline = vec![serde_json::json!({
+            "linecap": "butt",
+            "point_count": 2,
+            "stroke_width": 40.0,
+            "centerline_points": [[112.0, 259.0], [400.0, 259.0]],
         })];
 
         assert_eq!(matched_stroke_details(&expected, &wrong_cap), 0);
         assert_eq!(matched_stroke_details(&expected, &wrong_width), 0);
+        assert_eq!(matched_stroke_details(&expected, &wrong_centerline), 0);
     }
 
     #[test]
@@ -4807,6 +4970,7 @@ mod tests {
                     "linecap": "round",
                     "linejoin": "round",
                 })],
+                centerline_distances: vec![0.25],
             },
             SmokeStrokeDetailRecord {
                 skipped: false,
@@ -4817,6 +4981,7 @@ mod tests {
                     "linecap": "butt",
                 })],
                 recovered_details: Vec::new(),
+                centerline_distances: Vec::new(),
             },
             SmokeStrokeDetailRecord {
                 skipped: false,
@@ -4825,6 +4990,7 @@ mod tests {
                 recovery: 1.0,
                 expected_details: Vec::new(),
                 recovered_details: Vec::new(),
+                centerline_distances: Vec::new(),
             },
             SmokeStrokeDetailRecord::skipped(),
         ]);
@@ -4839,6 +5005,8 @@ mod tests {
         assert_eq!(summary["min_recovery"], 0.0);
         assert_eq!(summary["max_recovery"], 1.0);
         assert_eq!(summary["average_recovery"], 0.5);
+        assert_eq!(summary["max_centerline_distance"], 0.25);
+        assert_eq!(summary["average_centerline_distance"], 0.25);
         assert_eq!(summary["expected_linecaps"][0]["name"], "butt");
         assert_eq!(summary["expected_linecaps"][0]["count"], 1);
         assert_eq!(summary["expected_linecaps"][1]["name"], "round");

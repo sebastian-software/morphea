@@ -15,6 +15,16 @@
       "expected_strategy": "primitive-centerline_stroke",
       "params": {
         "centerline_kind": "line",
+        "centerline_points": [
+          [
+            144.0,
+            368.0
+          ],
+          [
+            368.0,
+            144.0
+          ]
+        ],
         "linecap": "round",
         "point_count": 2,
         "stroke_width": 40.0

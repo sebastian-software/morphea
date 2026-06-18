@@ -263,11 +263,11 @@ evidence and editable vectorization.
 | primitive recovery | min | editable smoke defaults to `1.0`; faithful smoke reports without blocking |
 | group recovery | min | editable smoke defaults to `1.0`; faithful smoke reports without blocking |
 | stroke recovery | min | editable smoke defaults to `1.0`; faithful smoke reports without blocking |
-| stroke detail recovery | min | editable smoke defaults to `1.0` for source-size stroke width, caps, joins, and point count scaled to each input; faithful smoke reports without blocking |
+| stroke detail recovery | min | editable smoke defaults to `1.0` for source-size stroke width, caps, joins, point count, and centerline points scaled to each input; faithful smoke reports without blocking |
 | cutout recovery | min | editable smoke defaults to `1.0`; faithful smoke reports without blocking |
 | node count | max | editable smoke defaults to `64`; baseline-vectorize gates carry per-fixture values |
 | path count | max | editable smoke defaults to `16`; baseline-vectorize gates carry per-fixture values |
-| centerline distance | max | still TBD for richer M5 geometry metrics; current stroke-detail smoke gates width/caps/joins but not endpoint/centerline distance |
+| centerline distance | max | editable stroke-detail smoke reports max/average pointwise centerline distance and gates it through `stroke_detail_recovery`; richer curve and graph stroke metrics remain later |
 | render call count | max | TBD after M1/M3 perf data |
 | additional perceptual metric | TBD | research later from concrete Golden or real-world failure cases; do not choose SSIM, LPIPS, or another metric before the current reports show a gap |
 
