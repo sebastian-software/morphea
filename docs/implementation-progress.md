@@ -127,6 +127,10 @@ Use area for the first clean-fixture implementation. Edge-run inference underest
 
 Yes. Ring-like cutouts are an early negative-space case, so a single compound path with `fill-rule="evenodd"` is a better editable representation than two unrelated contours or a path explosion. The first implementation is intentionally narrow: two contour loops, near-circular loop bounds, near-identical centers, and a mask-verification gate before emitting a concentric ring primitive.
 
+### Should five- and ten-point polygons be emitted from RDP alone?
+
+No. A quick implementation pass showed that RDP can reduce the pentagon and star fixtures to plausible editable polygons, but those candidates failed the renderer smoke gate (`pixel_error > 0.001`). The current polygon recovery therefore remains limited to the already passing triangle and transformed quadrilateral cases, with a stricter mask-verification guard. Higher-order polygons need line/corner fitting or renderer-verified candidate selection before they become editable outputs.
+
 ## Next Implementation Steps
 
 1. Replace the initial simple edge metric with a more robust edge metric if it fails real fixture review.

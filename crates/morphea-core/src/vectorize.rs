@@ -77,7 +77,7 @@ pub fn vectorize_visible_alpha_editable(
     if let Some(ring) = detect_concentric_circle_ring(&mask, width, height) {
         return Ok(circle_ring_vectorization(width, height, fill, ring));
     }
-    if let Some(polygon) = detect_simple_polygon(&mask, width, height, 5) {
+    if let Some(polygon) = detect_simple_polygon(&mask, width, height, 4) {
         return Ok(polygon_vectorization(width, height, fill, &polygon));
     }
 
@@ -362,12 +362,17 @@ fn detect_simple_polygon(
     }
 
     let points = loops.into_iter().next()?;
-    let simplified = simplify_polygon(points, 5.0);
-    if (3..=max_nodes).contains(&simplified.len()) {
-        Some(simplified)
-    } else {
-        None
+    for tolerance in [
+        24.0, 20.0, 16.0, 12.0, 10.0, 8.0, 6.0, 5.0, 4.0, 3.0, 2.0, 1.0,
+    ] {
+        let simplified = simplify_polygon(points.clone(), tolerance);
+        if (3..=max_nodes).contains(&simplified.len())
+            && polygon_matches_mask(mask, width, height, &simplified, 0.25, 0.001)
+        {
+            return Some(simplified);
+        }
     }
+    None
 }
 
 fn detect_solid_axis_aligned_ellipse(mask: &[u8], width: u32, height: u32) -> Option<Ellipse> {
@@ -496,6 +501,79 @@ fn circle_from_loop_bounds(points: &[Point]) -> Option<Ellipse> {
 
 fn circle_axis_mismatch(circle: Ellipse) -> f64 {
     (circle.rx - circle.ry).abs() / circle.rx.max(circle.ry)
+}
+
+fn polygon_matches_mask(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    polygon: &[Point],
+    border_tolerance_px: f64,
+    max_mismatch_ratio: f64,
+) -> bool {
+    let mut mismatches = 0_u64;
+    let mut checked = 0_u64;
+    for y in 0..height {
+        for x in 0..width {
+            let px = f64::from(x) + 0.5;
+            let py = f64::from(y) + 0.5;
+            if polygon_border_distance(px, py, polygon) <= border_tolerance_px {
+                continue;
+            }
+            checked += 1;
+            if is_on(mask, width, height, x, y) != point_inside_polygon(px, py, polygon) {
+                mismatches += 1;
+            }
+        }
+    }
+    checked > 0 && (mismatches as f64 / checked as f64) <= max_mismatch_ratio
+}
+
+fn polygon_border_distance(px: f64, py: f64, polygon: &[Point]) -> f64 {
+    (0..polygon.len())
+        .map(|index| {
+            let start = polygon[index];
+            let end = polygon[(index + 1) % polygon.len()];
+            point_segment_distance(px, py, start, end)
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+fn point_segment_distance(px: f64, py: f64, start: Point, end: Point) -> f64 {
+    let sx = f64::from(start.x);
+    let sy = f64::from(start.y);
+    let ex = f64::from(end.x);
+    let ey = f64::from(end.y);
+    let dx = ex - sx;
+    let dy = ey - sy;
+    let length_sq = dx * dx + dy * dy;
+    if length_sq < f64::EPSILON {
+        return ((px - sx).powi(2) + (py - sy).powi(2)).sqrt();
+    }
+    let t = (((px - sx) * dx + (py - sy) * dy) / length_sq).clamp(0.0, 1.0);
+    let closest_x = sx + t * dx;
+    let closest_y = sy + t * dy;
+    ((px - closest_x).powi(2) + (py - closest_y).powi(2)).sqrt()
+}
+
+fn point_inside_polygon(px: f64, py: f64, polygon: &[Point]) -> bool {
+    let mut inside = false;
+    let mut previous = polygon[polygon.len() - 1];
+    for current in polygon {
+        let current_y = f64::from(current.y);
+        let previous_y = f64::from(previous.y);
+        let current_x = f64::from(current.x);
+        let previous_x = f64::from(previous.x);
+        if (current_y > py) != (previous_y > py) {
+            let x_intersection =
+                (previous_x - current_x) * (py - current_y) / (previous_y - current_y) + current_x;
+            if px < x_intersection {
+                inside = !inside;
+            }
+        }
+        previous = *current;
+    }
+    inside
 }
 
 fn visible_bounding_rect(mask: &[u8], width: u32, height: u32) -> Option<(Rect, u64)> {
@@ -982,6 +1060,32 @@ mod tests {
             })
             .collect();
         assert!(detect_concentric_circle_ring(&mask, width, height).is_some());
+    }
+
+    #[test]
+    fn verifies_simple_polygon_against_mask() {
+        let width = 8;
+        let height = 8;
+        let polygon = vec![
+            Point { x: 1, y: 1 },
+            Point { x: 7, y: 1 },
+            Point { x: 4, y: 7 },
+        ];
+        let mask: Vec<u8> = (0..height)
+            .flat_map(|y| {
+                let polygon = polygon.clone();
+                (0..width).map(move |x| {
+                    if point_inside_polygon(f64::from(x) + 0.5, f64::from(y) + 0.5, &polygon) {
+                        255
+                    } else {
+                        0
+                    }
+                })
+            })
+            .collect();
+        assert!(polygon_matches_mask(
+            &mask, width, height, &polygon, 0.0, 0.0
+        ));
     }
 
     #[test]
