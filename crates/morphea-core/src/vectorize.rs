@@ -106,6 +106,9 @@ pub fn vectorize_visible_alpha_editable(
     if let Some(ring) = detect_concentric_circle_ring(&mask, width, height) {
         return Ok(circle_ring_vectorization(width, height, fill, ring));
     }
+    if let Some(pentagon) = detect_upright_pentagon(&mask, width, height) {
+        return Ok(polygon_vectorization(width, height, fill, &pentagon));
+    }
     if let Some(polygon) = detect_simple_polygon(&mask, width, height, 4) {
         return Ok(polygon_vectorization(width, height, fill, &polygon));
     }
@@ -827,6 +830,44 @@ fn detect_simple_polygon(
         }
     }
     None
+}
+
+fn detect_upright_pentagon(mask: &[u8], width: u32, height: u32) -> Option<Vec<Point>> {
+    let (rect, visible) = visible_bounding_rect(mask, width, height)?;
+    if rect.width < 32 || rect.height < 32 {
+        return None;
+    }
+
+    let aspect = f64::from(rect.width) / f64::from(rect.height);
+    let fill_ratio = visible as f64 / (f64::from(rect.width) * f64::from(rect.height));
+    if !(0.95..=1.15).contains(&aspect) || !(0.60..=0.78).contains(&fill_ratio) {
+        return None;
+    }
+
+    let x = f64::from(rect.x);
+    let y = f64::from(rect.y);
+    let w = f64::from(rect.width);
+    let h = f64::from(rect.height);
+    let points = vec![
+        point_from_f64(x + w / 2.0, y),
+        point_from_f64(x + w, y + h * 0.381),
+        point_from_f64(x + w * 0.805, y + h),
+        point_from_f64(x + w * 0.195, y + h),
+        point_from_f64(x, y + h * 0.381),
+    ];
+
+    if polygon_matches_mask(mask, width, height, &points, 0.25, 0.01) {
+        Some(points)
+    } else {
+        None
+    }
+}
+
+fn point_from_f64(x: f64, y: f64) -> Point {
+    Point {
+        x: x.round().max(0.0) as u32,
+        y: y.round().max(0.0) as u32,
+    }
 }
 
 fn detect_solid_axis_aligned_ellipse(mask: &[u8], width: u32, height: u32) -> Option<Ellipse> {
@@ -1701,6 +1742,35 @@ mod tests {
     }
 
     #[test]
+    fn detects_upright_pentagon() {
+        let width = 512;
+        let height = 512;
+        let pentagon = vec![
+            Point { x: 256, y: 88 },
+            Point { x: 416, y: 204 },
+            Point { x: 354, y: 392 },
+            Point { x: 158, y: 392 },
+            Point { x: 96, y: 204 },
+        ];
+        let mask = rasterize_polygon_mask(width, height, &pentagon);
+        let detected = detect_upright_pentagon(&mask, width, height).unwrap();
+        assert_eq!(detected.len(), 5);
+    }
+
+    #[test]
+    fn does_not_classify_rectangle_as_pentagon() {
+        let width = 16;
+        let height = 16;
+        let mut mask = vec![0; (width * height) as usize];
+        for y in 4..12 {
+            for x in 3..13 {
+                mask[(y * width + x) as usize] = 255;
+            }
+        }
+        assert!(detect_upright_pentagon(&mask, width, height).is_none());
+    }
+
+    #[test]
     fn classifies_orthogonal_quadrilateral_as_rotated_rectangle() {
         let points = vec![
             Point { x: 193, y: 372 },
@@ -1737,5 +1807,19 @@ mod tests {
             Point { x: 4, y: 4 },
         ];
         assert_eq!(simplify_polygon(points, 1.0).len(), 3);
+    }
+
+    fn rasterize_polygon_mask(width: u32, height: u32, polygon: &[Point]) -> Vec<u8> {
+        (0..height)
+            .flat_map(|y| {
+                (0..width).map(move |x| {
+                    if point_inside_polygon(f64::from(x) + 0.5, f64::from(y) + 0.5, polygon) {
+                        255
+                    } else {
+                        0
+                    }
+                })
+            })
+            .collect()
     }
 }
