@@ -13,6 +13,12 @@ pub enum SchemaError {
     UnsupportedSchemaVersion(String),
     #[error("invalid schema_version `{0}`")]
     InvalidSchemaVersion(String),
+    #[error("scene graph node `{node_id}` metadata `{field}` must be {expected}")]
+    InvalidSceneNodeMetric {
+        node_id: String,
+        field: &'static str,
+        expected: &'static str,
+    },
     #[error("json error: {0}")]
     Json(#[from] serde_json::Error),
 }
@@ -201,6 +207,72 @@ impl AiProposalBundle {
     }
 }
 
+impl SceneGraph {
+    pub fn validate(&self) -> Result<(), SchemaError> {
+        validate_schema_version(&self.schema_version)?;
+        for node in &self.nodes {
+            validate_optional_ratio_metric(&node.node_id, "candidate_score", &node.metadata)?;
+            validate_optional_ratio_metric(&node.node_id, "candidate_confidence", &node.metadata)?;
+            validate_optional_non_negative_metric(
+                &node.node_id,
+                "editability_cost",
+                &node.metadata,
+            )?;
+        }
+        Ok(())
+    }
+}
+
+fn validate_optional_ratio_metric(
+    node_id: &str,
+    field: &'static str,
+    metadata: &Metadata,
+) -> Result<(), SchemaError> {
+    let Some(value) = metadata.get(field) else {
+        return Ok(());
+    };
+    let Some(value) = value.as_f64() else {
+        return Err(SchemaError::InvalidSceneNodeMetric {
+            node_id: node_id.to_owned(),
+            field,
+            expected: "a finite ratio in [0, 1]",
+        });
+    };
+    if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+        return Err(SchemaError::InvalidSceneNodeMetric {
+            node_id: node_id.to_owned(),
+            field,
+            expected: "a finite ratio in [0, 1]",
+        });
+    }
+    Ok(())
+}
+
+fn validate_optional_non_negative_metric(
+    node_id: &str,
+    field: &'static str,
+    metadata: &Metadata,
+) -> Result<(), SchemaError> {
+    let Some(value) = metadata.get(field) else {
+        return Ok(());
+    };
+    let Some(value) = value.as_f64() else {
+        return Err(SchemaError::InvalidSceneNodeMetric {
+            node_id: node_id.to_owned(),
+            field,
+            expected: "a finite non-negative number",
+        });
+    };
+    if !value.is_finite() || value < 0.0 {
+        return Err(SchemaError::InvalidSceneNodeMetric {
+            node_id: node_id.to_owned(),
+            field,
+            expected: "a finite non-negative number",
+        });
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AiProposalProvider {
     pub name: String,
@@ -272,6 +344,103 @@ mod tests {
         };
         let value = serde_json::to_value(graph).unwrap();
         assert_eq!(value["schema_version"], SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn scene_graph_validates_optional_candidate_metrics() {
+        let mut metadata = Metadata::new();
+        metadata.insert("candidate_score".to_owned(), serde_json::json!(0.98));
+        metadata.insert("candidate_confidence".to_owned(), serde_json::json!(0.95));
+        metadata.insert("editability_cost".to_owned(), serde_json::json!(3.0));
+        let graph = SceneGraph {
+            schema_version: default_schema_version(),
+            scene_id: "scene".to_owned(),
+            nodes: vec![SceneNode {
+                node_id: "node_000".to_owned(),
+                kind: "circle".to_owned(),
+                parent_group: None,
+                metadata,
+            }],
+            groups: vec![],
+            metadata: Metadata::new(),
+        };
+
+        graph.validate().unwrap();
+    }
+
+    #[test]
+    fn scene_graph_rejects_invalid_candidate_metrics() {
+        let mut metadata = Metadata::new();
+        metadata.insert("candidate_score".to_owned(), serde_json::json!(1.1));
+        let graph = SceneGraph {
+            schema_version: default_schema_version(),
+            scene_id: "scene".to_owned(),
+            nodes: vec![SceneNode {
+                node_id: "node_000".to_owned(),
+                kind: "circle".to_owned(),
+                parent_group: None,
+                metadata,
+            }],
+            groups: vec![],
+            metadata: Metadata::new(),
+        };
+
+        let err = graph.validate().unwrap_err();
+        assert!(matches!(
+            err,
+            SchemaError::InvalidSceneNodeMetric {
+                field: "candidate_score",
+                ..
+            }
+        ));
+
+        let mut metadata = Metadata::new();
+        metadata.insert("candidate_confidence".to_owned(), serde_json::json!("high"));
+        let graph = SceneGraph {
+            schema_version: default_schema_version(),
+            scene_id: "scene".to_owned(),
+            nodes: vec![SceneNode {
+                node_id: "node_000".to_owned(),
+                kind: "circle".to_owned(),
+                parent_group: None,
+                metadata,
+            }],
+            groups: vec![],
+            metadata: Metadata::new(),
+        };
+
+        let err = graph.validate().unwrap_err();
+        assert!(matches!(
+            err,
+            SchemaError::InvalidSceneNodeMetric {
+                field: "candidate_confidence",
+                ..
+            }
+        ));
+
+        let mut metadata = Metadata::new();
+        metadata.insert("editability_cost".to_owned(), serde_json::json!(-1.0));
+        let graph = SceneGraph {
+            schema_version: default_schema_version(),
+            scene_id: "scene".to_owned(),
+            nodes: vec![SceneNode {
+                node_id: "node_000".to_owned(),
+                kind: "circle".to_owned(),
+                parent_group: None,
+                metadata,
+            }],
+            groups: vec![],
+            metadata: Metadata::new(),
+        };
+
+        let err = graph.validate().unwrap_err();
+        assert!(matches!(
+            err,
+            SchemaError::InvalidSceneNodeMetric {
+                field: "editability_cost",
+                ..
+            }
+        ));
     }
 
     #[test]
