@@ -37,6 +37,16 @@ pub enum SchemaError {
     DuplicateGroundTruthGroupId { group_id: String },
     #[error("ground truth group `{group_id}` references unknown shape `{shape_id}`")]
     UnknownGroundTruthGroupChild { group_id: String, shape_id: String },
+    #[error("fixture field `{field}` path `{path}` must end with `{extension}`")]
+    InvalidFixtureFileExtension {
+        field: &'static str,
+        path: String,
+        extension: &'static str,
+    },
+    #[error("fixture raster input `{path}` dimensions must be positive")]
+    InvalidFixtureRasterDimensions { path: String },
+    #[error("duplicate fixture raster size {width}x{height}")]
+    DuplicateFixtureRasterSize { width: u32, height: u32 },
     #[error("json error: {0}")]
     Json(#[from] serde_json::Error),
 }

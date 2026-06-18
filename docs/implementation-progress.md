@@ -61,6 +61,10 @@ For this first pass, Rust is used. The reason is practical: `resvg` is already p
 
 Yes. The first committed fixtures are small and directly support regression testing. The current Golden set contains ten primitive fixtures, two centerline-stroke fixtures, one two-color mark fixture, and one same-color repeated-block fixture. Larger generated matrices should remain reproducible but uncommitted until promoted to Golden fixtures.
 
+Current status update: fixture manifests now validate artifact file extensions,
+positive raster dimensions, and unique raster sizes before artifact existence
+checks.
+
 ### Should expected metric values be numeric now?
 
 Only for self-render gates. The generated `expected_metrics.json` files use strict `0.0` thresholds for `pixel_error`, `edge_error`, and `local_max_error` because the fixture raster is rendered from `source.svg`. Structural and editability thresholds remain `null` until M1/M3 produce real baseline measurements.

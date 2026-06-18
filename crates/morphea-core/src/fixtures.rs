@@ -170,6 +170,49 @@ pub struct MetricGate {
     pub blocking: bool,
 }
 
+impl FixtureManifest {
+    pub fn validate(&self) -> Result<(), SchemaError> {
+        validate_schema_version(&self.schema_version)?;
+        require_extension("source_svg", &self.source_svg, ".svg")?;
+        require_extension("ground_truth", &self.ground_truth, ".json")?;
+        require_extension("expected_metrics", &self.expected_metrics, ".json")?;
+
+        let mut raster_sizes = BTreeSet::new();
+        for input in &self.inputs {
+            require_extension("inputs.path", &input.path, ".png")?;
+            if input.width == 0 || input.height == 0 {
+                return Err(SchemaError::InvalidFixtureRasterDimensions {
+                    path: input.path.clone(),
+                });
+            }
+            if !raster_sizes.insert((input.width, input.height)) {
+                return Err(SchemaError::DuplicateFixtureRasterSize {
+                    width: input.width,
+                    height: input.height,
+                });
+            }
+        }
+
+        Ok(())
+    }
+}
+
+fn require_extension(
+    field: &'static str,
+    path: &str,
+    extension: &'static str,
+) -> Result<(), SchemaError> {
+    if path.ends_with(extension) {
+        Ok(())
+    } else {
+        Err(SchemaError::InvalidFixtureFileExtension {
+            field,
+            path: path.to_owned(),
+            extension,
+        })
+    }
+}
+
 impl ExpectedMetrics {
     pub fn validate(&self) -> Result<(), SchemaError> {
         validate_schema_version(&self.schema_version)?;
@@ -259,7 +302,7 @@ impl FixtureBundle {
         }
 
         let manifest: FixtureManifest = read_json(&manifest_path)?;
-        validate_schema_version(&manifest.schema_version)?;
+        manifest.validate()?;
         assert_artifact_exists(path, &manifest.source_svg)?;
         assert_artifact_exists(path, &manifest.ground_truth)?;
         assert_artifact_exists(path, &manifest.expected_metrics)?;
@@ -1064,6 +1107,51 @@ mod tests {
     }
 
     #[test]
+    fn fixture_manifest_rejects_invalid_artifact_extensions() {
+        let mut manifest = primitive_manifest();
+        manifest.source_svg = "source.png".to_owned();
+
+        let err = manifest.validate().unwrap_err();
+        assert!(matches!(
+            err,
+            SchemaError::InvalidFixtureFileExtension {
+                field: "source_svg",
+                extension: ".svg",
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn fixture_manifest_rejects_invalid_raster_inputs() {
+        let mut manifest = primitive_manifest();
+        manifest.inputs[0].width = 0;
+
+        let err = manifest.validate().unwrap_err();
+        assert!(matches!(
+            err,
+            SchemaError::InvalidFixtureRasterDimensions { path } if path == "input-512.png"
+        ));
+
+        let mut manifest = primitive_manifest();
+        manifest.inputs.push(RasterInput {
+            path: "duplicate-512.png".to_owned(),
+            width: 512,
+            height: 512,
+            background: None,
+        });
+
+        let err = manifest.validate().unwrap_err();
+        assert!(matches!(
+            err,
+            SchemaError::DuplicateFixtureRasterSize {
+                width: 512,
+                height: 512
+            }
+        ));
+    }
+
+    #[test]
     fn ground_truth_rejects_duplicate_shape_ids() {
         let truth = GroundTruth {
             schema_version: default_schema_version(),
@@ -1205,5 +1293,33 @@ mod tests {
         assert_eq!(discovered[13].fixture_id, "stroke-polyline-round-join");
 
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn primitive_manifest() -> FixtureManifest {
+        FixtureManifest {
+            schema_version: default_schema_version(),
+            fixture_id: "fixture".to_owned(),
+            title: "Fixture".to_owned(),
+            family: "primitive".to_owned(),
+            source_svg: "source.svg".to_owned(),
+            inputs: vec![
+                RasterInput {
+                    path: "input-512.png".to_owned(),
+                    width: 512,
+                    height: 512,
+                    background: None,
+                },
+                RasterInput {
+                    path: "input-256.png".to_owned(),
+                    width: 256,
+                    height: 256,
+                    background: None,
+                },
+            ],
+            ground_truth: "ground_truth.json".to_owned(),
+            expected_metrics: "expected_metrics.json".to_owned(),
+            artifacts: vec![],
+            metadata: Metadata::new(),
+        }
     }
 }
