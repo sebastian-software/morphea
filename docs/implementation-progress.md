@@ -624,6 +624,12 @@ confidence where available, and rejected alternatives. `morphea vectorize` and
 foreground-layer-vs-cutout, same-color split-vs-visible-union, and amodal-layer
 choices are reviewable without opening `scene_graph.json` manually.
 
+Current status update: `vectorize smoke` layer-order reports now include
+`expected_layer_order` and `recovered_layer_order` records with shape/node IDs,
+kinds, z-order, layer index, strategy, and recovered construction where
+available. This keeps M4b layer-order reporting inspectable beyond a scalar
+recovery score.
+
 ### Should the current CI path include clippy and generated fixtures?
 
 Yes. The GitHub Actions smoke workflow is now the authoritative cheap gate for

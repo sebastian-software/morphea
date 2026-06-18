@@ -950,6 +950,8 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
             });
             summary["layer_order_metrics"] = serde_json::json!({
                 "expected_ordered_layers": expected_ordered_layers(&bundle.ground_truth),
+                "expected_layer_order": expected_layer_order_records(&bundle.ground_truth),
+                "recovered_layer_order": recovered_layer_order_records(&result.scene_nodes),
                 "layer_order_recovery": layer_order_recovery,
             });
             summary["same_color_ambiguity_metrics"] = serde_json::json!({
@@ -1664,6 +1666,57 @@ fn layer_order_recovery(ground_truth: &GroundTruth, scene_nodes: &[SceneNode]) -
     }
 
     matched as f64 / expected.len() as f64
+}
+
+fn expected_layer_order_records(ground_truth: &GroundTruth) -> Vec<serde_json::Value> {
+    ground_truth
+        .shapes
+        .iter()
+        .filter_map(|shape| {
+            let z_order = shape
+                .params
+                .get("z_order")
+                .and_then(|value| value.as_u64())?;
+            let layer_index = shape
+                .params
+                .get("layer_index")
+                .and_then(|value| value.as_u64());
+            Some(serde_json::json!({
+                "shape_id": shape.shape_id.as_str(),
+                "kind": shape.kind.as_str(),
+                "expected_strategy": shape.expected_strategy.as_str(),
+                "layer_index": layer_index,
+                "z_order": z_order,
+            }))
+        })
+        .collect()
+}
+
+fn recovered_layer_order_records(scene_nodes: &[SceneNode]) -> Vec<serde_json::Value> {
+    scene_nodes
+        .iter()
+        .filter_map(|node| {
+            let z_order = node
+                .metadata
+                .get("z_order")
+                .and_then(|value| value.as_u64())?;
+            let layer_index = node
+                .metadata
+                .get("layer_index")
+                .and_then(|value| value.as_u64());
+            let construction = node
+                .metadata
+                .get("construction")
+                .and_then(|value| value.as_str());
+            Some(serde_json::json!({
+                "node_id": node.node_id.as_str(),
+                "kind": node.kind.as_str(),
+                "layer_index": layer_index,
+                "z_order": z_order,
+                "construction": construction,
+            }))
+        })
+        .collect()
 }
 
 fn same_color_ambiguity_recovery(
@@ -2439,21 +2492,43 @@ mod tests {
                 node_id: "node_000".to_owned(),
                 kind: "circle".to_owned(),
                 parent_group: None,
-                metadata: [("z_order".to_owned(), serde_json::json!(0))]
-                    .into_iter()
-                    .collect(),
+                metadata: [
+                    ("z_order".to_owned(), serde_json::json!(0)),
+                    ("layer_index".to_owned(), serde_json::json!(0)),
+                    (
+                        "construction".to_owned(),
+                        serde_json::json!("amodal_full_circle"),
+                    ),
+                ]
+                .into_iter()
+                .collect(),
             },
             SceneNode {
                 node_id: "node_001".to_owned(),
                 kind: "rectangle".to_owned(),
                 parent_group: None,
-                metadata: [("z_order".to_owned(), serde_json::json!(1))]
-                    .into_iter()
-                    .collect(),
+                metadata: [
+                    ("z_order".to_owned(), serde_json::json!(1)),
+                    ("layer_index".to_owned(), serde_json::json!(1)),
+                    (
+                        "construction".to_owned(),
+                        serde_json::json!("foreground_rectangle"),
+                    ),
+                ]
+                .into_iter()
+                .collect(),
             },
         ];
 
         assert_eq!(layer_order_recovery(&ground_truth, &recovered), 1.0);
+        let expected_records = expected_layer_order_records(&ground_truth);
+        assert_eq!(expected_records.len(), 2);
+        assert_eq!(expected_records[0]["shape_id"], "shape_000");
+        assert_eq!(expected_records[0]["z_order"], 0);
+        let recovered_records = recovered_layer_order_records(&recovered);
+        assert_eq!(recovered_records.len(), 2);
+        assert_eq!(recovered_records[0]["node_id"], "node_000");
+        assert_eq!(recovered_records[0]["construction"], "amodal_full_circle");
         ground_truth.shapes[1]
             .params
             .insert("z_order".to_owned(), serde_json::json!(0));
