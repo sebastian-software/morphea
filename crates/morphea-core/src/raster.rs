@@ -724,9 +724,14 @@ fn detect_deferred_material_regions(
         return vec![];
     }
 
-    let (axis_hint, axis_delta) = gradient_axis_hint(raw, width, bbox);
+    let (mut axis_hint, mut axis_delta) = gradient_axis_hint(raw, width, bbox);
+    let radial_delta = radial_gradient_center_edge_delta(raw, width, bbox).unwrap_or(0.0);
     if axis_delta < 48.0 {
-        return vec![];
+        if radial_delta < 48.0 {
+            return vec![];
+        }
+        axis_hint = "radial";
+        axis_delta = radial_delta;
     }
 
     let confidence = ((distinct_rgb_count as f64 / 128.0).min(1.0) * 0.65
@@ -743,6 +748,12 @@ fn detect_deferred_material_regions(
     );
     metadata.insert("axis_hint".to_owned(), serde_json::json!(axis_hint));
     metadata.insert("axis_color_delta".to_owned(), serde_json::json!(axis_delta));
+    if radial_delta > 0.0 {
+        metadata.insert(
+            "radial_center_edge_delta".to_owned(),
+            serde_json::json!(radial_delta),
+        );
+    }
 
     vec![MaterialRegion {
         region_id: "material_000".to_owned(),
@@ -1140,6 +1151,77 @@ fn gradient_axis_hint(raw: &[u8], width: u32, bbox: BoundingBox) -> (&'static st
     } else {
         ("linear_y", y_delta)
     }
+}
+
+fn radial_gradient_center_edge_delta(raw: &[u8], width: u32, bbox: BoundingBox) -> Option<f64> {
+    let center_width = (bbox.width / 4).max(1);
+    let center_height = (bbox.height / 4).max(1);
+    let center_x = bbox.x + (bbox.width - center_width) / 2;
+    let center_y = bbox.y + (bbox.height - center_height) / 2;
+    let center =
+        mean_visible_rgb_for_area(raw, width, center_x, center_y, center_width, center_height)?;
+    let edge =
+        mean_visible_rgb_for_edge_band(raw, width, bbox, (bbox.width.min(bbox.height) / 8).max(1))?;
+    Some(rgb_distance(center, edge))
+}
+
+fn mean_visible_rgb_for_area(
+    raw: &[u8],
+    width: u32,
+    x: u32,
+    y: u32,
+    area_width: u32,
+    area_height: u32,
+) -> Option<[f64; 3]> {
+    let mut sum = [0.0; 3];
+    let mut count = 0.0;
+    for yy in y..y + area_height {
+        for xx in x..x + area_width {
+            let index = ((yy * width + xx) * 4) as usize;
+            let pixel = &raw[index..index + 4];
+            if pixel[3] == 0 {
+                continue;
+            }
+            sum[0] += f64::from(pixel[0]);
+            sum[1] += f64::from(pixel[1]);
+            sum[2] += f64::from(pixel[2]);
+            count += 1.0;
+        }
+    }
+    (count > 0.0).then(|| [sum[0] / count, sum[1] / count, sum[2] / count])
+}
+
+fn mean_visible_rgb_for_edge_band(
+    raw: &[u8],
+    width: u32,
+    bbox: BoundingBox,
+    edge_width: u32,
+) -> Option<[f64; 3]> {
+    let mut sum = [0.0; 3];
+    let mut count = 0.0;
+    let right_edge_start = bbox.x + bbox.width.saturating_sub(edge_width);
+    let bottom_edge_start = bbox.y + bbox.height.saturating_sub(edge_width);
+    for y in bbox.y..bbox.y + bbox.height {
+        for x in bbox.x..bbox.x + bbox.width {
+            let in_edge_band = x < bbox.x + edge_width
+                || x >= right_edge_start
+                || y < bbox.y + edge_width
+                || y >= bottom_edge_start;
+            if !in_edge_band {
+                continue;
+            }
+            let index = ((y * width + x) * 4) as usize;
+            let pixel = &raw[index..index + 4];
+            if pixel[3] == 0 {
+                continue;
+            }
+            sum[0] += f64::from(pixel[0]);
+            sum[1] += f64::from(pixel[1]);
+            sum[2] += f64::from(pixel[2]);
+            count += 1.0;
+        }
+    }
+    (count > 0.0).then(|| [sum[0] / count, sum[1] / count, sum[2] / count])
 }
 
 fn mean_visible_rgb_for_column(
@@ -1751,6 +1833,70 @@ mod tests {
             operation.operation_id == "op_defer_material_000"
                 && operation.metadata["material_kind"] == serde_json::json!("gradient")
         }));
+
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn detects_radial_gradient_as_deferred_material() {
+        let path = std::env::temp_dir().join(format!(
+            "morphea-radial-gradient-material-{}.png",
+            std::process::id()
+        ));
+        let width = 64;
+        let height = 64;
+        let center_x = (width - 1) as f64 / 2.0;
+        let center_y = (height - 1) as f64 / 2.0;
+        let max_radius = (center_x.powi(2) + center_y.powi(2)).sqrt();
+        let mut raw = Vec::with_capacity(width * height * 4);
+        for y in 0..height {
+            for x in 0..width {
+                let distance =
+                    ((x as f64 - center_x).powi(2) + (y as f64 - center_y).powi(2)).sqrt();
+                let t = (distance / max_radius).clamp(0.0, 1.0);
+                let red = (31.0 + (191.0 - 31.0) * t).round() as u8;
+                let green = (111.0 + (57.0 - 111.0) * t).round() as u8;
+                let blue = (235.0 + (137.0 - 235.0) * t).round() as u8;
+                raw.extend_from_slice(&[red, green, blue, 255]);
+            }
+        }
+        image::save_buffer_with_format(
+            &path,
+            &raw,
+            width as u32,
+            height as u32,
+            image::ColorType::Rgba8,
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+
+        let bundle = analyze_raster_to_layer_mask_bundle(
+            "radial-gradient-material-test",
+            &path,
+            None,
+            LayerMaskOptions {
+                max_palette_entries: 16,
+                color_tolerance: 8,
+                background: None,
+                emit_masks: false,
+                emit_overlay: false,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(bundle.material_regions.len(), 1);
+        assert_eq!(bundle.material_regions[0].kind, "gradient");
+        assert_eq!(bundle.material_regions[0].strategy, "defer_material");
+        assert_eq!(
+            bundle.material_regions[0].metadata["axis_hint"],
+            serde_json::json!("radial")
+        );
+        assert!(
+            bundle.material_regions[0].metadata["radial_center_edge_delta"]
+                .as_f64()
+                .unwrap()
+                > 48.0
+        );
 
         std::fs::remove_file(path).unwrap();
     }
