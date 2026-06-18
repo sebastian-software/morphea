@@ -61,6 +61,7 @@ pub enum ArtifactKind {
     VectorizedSvg,
     LayerMaskBundle,
     SceneGraph,
+    AiProposalBundle,
     Heatmap,
     EdgeDiff,
 }
@@ -179,6 +180,72 @@ pub struct SceneGroup {
     pub metadata: Metadata,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AiProposalBundle {
+    #[serde(default = "default_schema_version")]
+    pub schema_version: String,
+    pub input_id: String,
+    pub provider: AiProposalProvider,
+    #[serde(default)]
+    pub proposals: Vec<AiProposal>,
+    #[serde(default)]
+    pub artifacts: Vec<ArtifactRef>,
+    #[serde(default)]
+    pub metadata: Metadata,
+}
+
+impl AiProposalBundle {
+    pub fn validate(&self) -> Result<(), SchemaError> {
+        validate_schema_version(&self.schema_version)?;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AiProposalProvider {
+    pub name: String,
+    pub version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_revision: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AiProposal {
+    pub proposal_id: String,
+    pub proposal_type: AiProposalType,
+    pub source: AiProposalSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<f64>,
+    #[serde(default)]
+    pub targets: Vec<CorrectionTarget>,
+    #[serde(default)]
+    pub artifacts: Vec<ArtifactRef>,
+    #[serde(default)]
+    pub metadata: Metadata,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AiProposalType {
+    Mask,
+    Grouping,
+    Primitive,
+    Layer,
+    Repair,
+    Material,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AiProposalSource {
+    Deterministic,
+    PythonProvider,
+    Model,
+    Human,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,5 +294,41 @@ mod tests {
         let value = serde_json::to_value(operation).unwrap();
         assert_eq!(value["operation_type"], "merge_segments");
         assert_eq!(value["inputs"][0]["kind"], "segment");
+    }
+
+    #[test]
+    fn ai_proposal_bundle_serializes_versioned_provider_and_proposals() {
+        let bundle = AiProposalBundle {
+            schema_version: default_schema_version(),
+            input_id: "input-512.png".to_owned(),
+            provider: AiProposalProvider {
+                name: "deterministic-smoke-provider".to_owned(),
+                version: "0.1.0".to_owned(),
+                model: None,
+                model_revision: None,
+            },
+            proposals: vec![AiProposal {
+                proposal_id: "proposal_000".to_owned(),
+                proposal_type: AiProposalType::Grouping,
+                source: AiProposalSource::Deterministic,
+                confidence: Some(0.75),
+                targets: vec![CorrectionTarget {
+                    target_id: "group_000".to_owned(),
+                    kind: CorrectionTargetKind::Group,
+                }],
+                artifacts: vec![],
+                metadata: Metadata::new(),
+            }],
+            artifacts: vec![],
+            metadata: Metadata::new(),
+        };
+
+        bundle.validate().unwrap();
+        let value = serde_json::to_value(bundle).unwrap();
+        assert_eq!(value["schema_version"], SCHEMA_VERSION);
+        assert_eq!(value["provider"]["name"], "deterministic-smoke-provider");
+        assert_eq!(value["proposals"][0]["proposal_type"], "grouping");
+        assert_eq!(value["proposals"][0]["source"], "deterministic");
+        assert_eq!(value["proposals"][0]["targets"][0]["kind"], "group");
     }
 }

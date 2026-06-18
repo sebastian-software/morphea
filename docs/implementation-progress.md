@@ -16,6 +16,7 @@ This document records implementation progress against [Implementation Milestones
 | M3 Baseline Shape Vectorizer | Started | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks or per-color masks and reports path/node counts plus render, topology, primitive-recovery, group-recovery, stroke-recovery, and cutout-recovery metrics against the input raster. `--profile editable` currently recovers exact solid axis-aligned rectangles, disconnected same-color rectangle components, per-color rectangles, rounded rectangles, pills, circles, ellipses, concentric ring cutouts, axis-aligned round-cap strokes, simple symmetric polyline strokes, triangles, upright pentagons, upright stars, and transformed quadrilaterals, and otherwise falls back to faithful contours or color segments. Each vectorize run writes an initial `scene_graph.json` artifact that mirrors the chosen construction, including the first simple repetition group for disconnected same-color rectangles. Editable smoke now gates path/node counts to catch path explosion regressions. |
 | M4 Topology, Negative Space, and Layer Reasoning | Started | Evaluation reports now include actual visible connected-component and hole counts computed from the rendered candidate alpha mask, so ring/cutout fixtures can be checked beyond pixel parity. SceneGraph ring nodes also record basic cutout metadata, and vectorized SceneGraphs now expose simple SVG paint-order layer metadata. |
 | M5 Strokes, Repetition, and Lettering Groups | Started | Centerline stroke fixtures and editable stroke recovery exist for narrow clean cases. Same-color repeated rectangle groups now carry an initial instance-candidate hypothesis with prototype, count, uniform-size, and uniform-spacing metadata. |
+| M6 AI Proposal Layer | Prepared | The shared schema now includes a versioned `AiProposalBundle` with provider metadata, proposal types, provenance source, confidence, targets, artifacts, and metadata. No AI execution is enabled yet. |
 
 ## Implemented Artifacts
 
@@ -44,6 +45,7 @@ This document records implementation progress against [Implementation Milestones
   - `SceneGraph`
   - `CorrectionOperation`
   - `ExportProfile`
+  - `AiProposalBundle`
 
 ## Self-Answered Implementation Questions
 
@@ -262,6 +264,10 @@ Yes. M2 needs a correction-operation log before UI or repair tools exist, but ea
 Yes. `segments-overlay.png` is a reviewer-friendly index view, while `palette-assignment.png` shows which visible pixels were normalized onto accepted palette seeds and which visible pixels remain unassigned artifact-risk evidence. The same assignment is also recorded in `ImageEvidence.palette_assignment` as assigned/unassigned visible pixel counts plus an assigned-visible ratio, so later gates, palette constraints, and AI proposal scoring do not need to parse review PNGs. Keeping both views prevents palette debugging from depending on arbitrary overlay colors and prepares the M2 path for user-supplied palette constraints.
 
 Current status update: `analyze smoke` now reports `palette_assigned_visible_ratio`, `palette_unassigned_visible_pixels`, and `palette_assignment_passed` per fixture input. The default gate requires at least `0.98` assigned visible pixels, which is strict for high-quality Golden fixtures while allowing small antialias/tolerance misses on slanted and curved edges.
+
+### Should the AI proposal boundary exist before any model provider?
+
+Yes. M6 should not start by adding a model runtime. The first implementation step is a versioned, optional interchange object that Python providers can eventually write and the Rust core can validate. `AiProposalBundle` now records provider identity, proposal type, provenance source, confidence, targets, artifacts, and metadata. This keeps the deterministic core runnable without AI while preventing the Python/Rust boundary from becoming ad hoc later.
 
 ## Next Implementation Steps
 
