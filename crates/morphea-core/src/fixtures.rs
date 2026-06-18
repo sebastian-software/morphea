@@ -1338,6 +1338,15 @@ impl PrimitiveFixtureSpec {
                 },
             ]);
         }
+        if self.primitive_kind == "centerline_stroke" {
+            gates.push(MetricGate {
+                metric: "stroke_detail_recovery".to_owned(),
+                direction: MetricDirection::Min,
+                value: None,
+                family: "structure".to_owned(),
+                blocking: true,
+            });
+        }
         ExpectedMetrics {
             schema_version: default_schema_version(),
             fixture_id: self.fixture_id.to_owned(),
@@ -2432,7 +2441,9 @@ impl PrimitiveFixtureSpec {
                 .collect();
         }
 
-        let params = if self.fixture_id == "layer-cutout-circle-in-square" {
+        let params = if self.primitive_kind == "centerline_stroke" {
+            self.stroke_truth_params()
+        } else if self.fixture_id == "layer-cutout-circle-in-square" {
             [
                 ("outer_kind".to_owned(), serde_json::json!("rectangle")),
                 ("x".to_owned(), serde_json::json!(112.0)),
@@ -2480,6 +2491,36 @@ impl PrimitiveFixtureSpec {
             visible_mask: Some("masks/visible_shape_000.png".to_owned()),
             amodal_mask: None,
         }]
+    }
+
+    fn stroke_truth_params(&self) -> Metadata {
+        let linecap = if self.fixture_id.contains("butt-cap") {
+            "butt"
+        } else {
+            "round"
+        };
+        let (centerline_kind, point_count, stroke_width, linejoin) =
+            if self.fixture_id == "stroke-polyline-round-join" {
+                ("polyline", 3_u32, 36.0, Some("round"))
+            } else {
+                ("line", 2_u32, 40.0, None)
+            };
+
+        let mut params = [
+            (
+                "centerline_kind".to_owned(),
+                serde_json::json!(centerline_kind),
+            ),
+            ("linecap".to_owned(), serde_json::json!(linecap)),
+            ("point_count".to_owned(), serde_json::json!(point_count)),
+            ("stroke_width".to_owned(), serde_json::json!(stroke_width)),
+        ]
+        .into_iter()
+        .collect::<Metadata>();
+        if let Some(linejoin) = linejoin {
+            params.insert("linejoin".to_owned(), serde_json::json!(linejoin));
+        }
+        params
     }
 
     fn expected_primitives(&self) -> Vec<String> {

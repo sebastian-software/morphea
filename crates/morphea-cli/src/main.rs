@@ -298,6 +298,9 @@ struct VectorizeSmokeArgs {
     /// Minimum expected centerline stroke recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
     #[arg(long)]
     min_stroke_recovery: Option<f64>,
+    /// Minimum expected stroke metadata recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
+    #[arg(long)]
+    min_stroke_detail_recovery: Option<f64>,
     /// Minimum expected cutout/hole recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
     #[arg(long)]
     min_cutout_recovery: Option<f64>,
@@ -1013,6 +1016,9 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let min_stroke_recovery = args
         .min_stroke_recovery
         .unwrap_or_else(|| default_min_stroke_recovery(args.profile));
+    let min_stroke_detail_recovery = args
+        .min_stroke_detail_recovery
+        .unwrap_or_else(|| default_min_stroke_detail_recovery(args.profile));
     let min_cutout_recovery = args
         .min_cutout_recovery
         .unwrap_or_else(|| default_min_cutout_recovery(args.profile));
@@ -1040,6 +1046,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let mut amodal_records = Vec::new();
     let mut layer_order_records = Vec::new();
     let mut lettering_records = Vec::new();
+    let mut stroke_detail_records = Vec::new();
     let mut same_color_ambiguity_records = Vec::new();
     let mut export_equivalence_records = Vec::new();
     let mut batch_construction_decisions = Vec::new();
@@ -1067,6 +1074,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 amodal_records.push(SmokeAmodalRecord::skipped());
                 layer_order_records.push(SmokeLayerOrderRecord::skipped());
                 lettering_records.push(SmokeLetteringRecord::skipped());
+                stroke_detail_records.push(SmokeStrokeDetailRecord::skipped());
                 same_color_ambiguity_records.push(SmokeSameColorAmbiguityRecord::skipped());
                 export_equivalence_records.push(SmokeExportEquivalenceRecord::skipped());
                 timing_records.push(SmokeTimingRecord::skipped());
@@ -1138,6 +1146,25 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
             let instance_recovery =
                 instance_recovery(&bundle.ground_truth.groups, &result.scene_groups);
             let stroke_recovery = stroke_recovery(&bundle.ground_truth, &result.primitive_kinds);
+            let expected_stroke_detail_records =
+                expected_stroke_detail_records(&bundle.ground_truth, input.width, input.height);
+            let recovered_stroke_detail_records =
+                recovered_stroke_detail_records(&result.scene_nodes);
+            let expected_stroke_details = expected_stroke_detail_records.len();
+            let matched_stroke_details = matched_stroke_details(
+                &expected_stroke_detail_records,
+                &recovered_stroke_detail_records,
+            );
+            let stroke_detail_recovery =
+                stroke_detail_recovery(expected_stroke_details, matched_stroke_details);
+            stroke_detail_records.push(SmokeStrokeDetailRecord {
+                skipped: false,
+                expected_detail_count: expected_stroke_details,
+                matched_detail_count: matched_stroke_details,
+                recovery: stroke_detail_recovery,
+                expected_details: expected_stroke_detail_records.clone(),
+                recovered_details: recovered_stroke_detail_records.clone(),
+            });
             let cutout_recovery = cutout_recovery(&bundle.ground_truth, &result.scene_nodes);
             let amodal_recovery = amodal_recovery(
                 &bundle.ground_truth,
@@ -1241,6 +1268,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 && lettering_group_recovery >= min_lettering_group_recovery
                 && instance_recovery >= min_instance_recovery
                 && stroke_recovery >= min_stroke_recovery
+                && stroke_detail_recovery >= min_stroke_detail_recovery
                 && cutout_recovery >= min_cutout_recovery
                 && amodal_recovery >= min_amodal_recovery
                 && layer_order_recovery >= min_layer_order_recovery
@@ -1284,6 +1312,12 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "expected_centerline_strokes": expected_centerline_strokes(&bundle.ground_truth),
                 "recovered_strokes": recovered_stroke_count(&result.primitive_kinds),
                 "stroke_recovery": stroke_recovery,
+                "expected_stroke_details": expected_stroke_details,
+                "matched_stroke_details": matched_stroke_details,
+                "expected_detail_records": expected_stroke_detail_records,
+                "recovered_detail_records": recovered_stroke_detail_records,
+                "stroke_detail_recovery": stroke_detail_recovery,
+                "min_stroke_detail_recovery": min_stroke_detail_recovery,
             });
             summary["cutout_metrics"] = serde_json::json!({
                 "expected_cutouts": expected_cutouts(&bundle.ground_truth),
@@ -1353,6 +1387,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "lettering_group_recovery": lettering_group_recovery,
                 "instance_recovery": instance_recovery,
                 "stroke_recovery": stroke_recovery,
+                "stroke_detail_recovery": stroke_detail_recovery,
                 "cutout_recovery": cutout_recovery,
                 "amodal_recovery": amodal_recovery,
                 "layer_order_recovery": layer_order_recovery,
@@ -1396,6 +1431,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         "min_lettering_group_recovery": min_lettering_group_recovery,
         "min_instance_recovery": min_instance_recovery,
         "min_stroke_recovery": min_stroke_recovery,
+        "min_stroke_detail_recovery": min_stroke_detail_recovery,
         "min_cutout_recovery": min_cutout_recovery,
         "min_amodal_recovery": min_amodal_recovery,
         "min_layer_order_recovery": min_layer_order_recovery,
@@ -1407,6 +1443,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         "amodal_summary": smoke_amodal_summary(&amodal_records),
         "layer_order_summary": smoke_layer_order_summary(&layer_order_records),
         "lettering_summary": smoke_lettering_summary(&lettering_records),
+        "stroke_detail_summary": smoke_stroke_detail_summary(&stroke_detail_records),
         "same_color_ambiguity_summary": smoke_same_color_ambiguity_summary(&same_color_ambiguity_records),
         "export_equivalence_summary": smoke_export_equivalence_summary(&export_equivalence_records),
         "timing_summary": smoke_timing_summary(&timing_records),
@@ -1616,6 +1653,28 @@ impl SmokeLetteringRecord {
             recovery: 1.0,
             expected_groups: Vec::new(),
             recovered_groups: Vec::new(),
+        }
+    }
+}
+
+struct SmokeStrokeDetailRecord {
+    skipped: bool,
+    expected_detail_count: usize,
+    matched_detail_count: usize,
+    recovery: f64,
+    expected_details: Vec<serde_json::Value>,
+    recovered_details: Vec<serde_json::Value>,
+}
+
+impl SmokeStrokeDetailRecord {
+    fn skipped() -> Self {
+        Self {
+            skipped: true,
+            expected_detail_count: 0,
+            matched_detail_count: 0,
+            recovery: 1.0,
+            expected_details: Vec::new(),
+            recovered_details: Vec::new(),
         }
     }
 }
@@ -2022,6 +2081,100 @@ fn smoke_lettering_summary(records: &[SmokeLetteringRecord]) -> serde_json::Valu
         "average_recovery": average_recovery,
         "expected_kinds": summarize_counts(expected_kinds),
         "recovered_kinds": summarize_counts(recovered_kinds),
+    })
+}
+
+fn smoke_stroke_detail_summary(records: &[SmokeStrokeDetailRecord]) -> serde_json::Value {
+    let mut expected_case_count = 0;
+    let mut recovered_case_count = 0;
+    let mut expected_detail_count = 0;
+    let mut matched_detail_count = 0;
+    let mut skipped_count = 0;
+    let mut min_recovery: Option<f64> = None;
+    let mut max_recovery: Option<f64> = None;
+    let mut total_recovery = 0.0;
+    let mut expected_linecaps = BTreeMap::<String, usize>::new();
+    let mut recovered_linecaps = BTreeMap::<String, usize>::new();
+    let mut expected_linejoins = BTreeMap::<String, usize>::new();
+    let mut recovered_linejoins = BTreeMap::<String, usize>::new();
+
+    for record in records {
+        if record.skipped {
+            skipped_count += 1;
+            continue;
+        }
+        if record.expected_detail_count == 0 {
+            continue;
+        }
+
+        expected_case_count += 1;
+        expected_detail_count += record.expected_detail_count;
+        matched_detail_count += record.matched_detail_count;
+        total_recovery += record.recovery;
+        min_recovery = Some(
+            min_recovery
+                .map(|current| current.min(record.recovery))
+                .unwrap_or(record.recovery),
+        );
+        max_recovery = Some(
+            max_recovery
+                .map(|current| current.max(record.recovery))
+                .unwrap_or(record.recovery),
+        );
+        if record.recovery >= 1.0 {
+            recovered_case_count += 1;
+        }
+
+        for detail in &record.expected_details {
+            if let Some(linecap) = detail.get("linecap").and_then(|value| value.as_str()) {
+                *expected_linecaps.entry(linecap.to_owned()).or_default() += 1;
+            }
+            if let Some(linejoin) = detail.get("linejoin").and_then(|value| value.as_str()) {
+                *expected_linejoins.entry(linejoin.to_owned()).or_default() += 1;
+            }
+        }
+        for detail in &record.recovered_details {
+            if let Some(linecap) = detail.get("linecap").and_then(|value| value.as_str()) {
+                *recovered_linecaps.entry(linecap.to_owned()).or_default() += 1;
+            }
+            if let Some(linejoin) = detail.get("linejoin").and_then(|value| value.as_str()) {
+                *recovered_linejoins.entry(linejoin.to_owned()).or_default() += 1;
+            }
+        }
+    }
+
+    let summarize_counts = |items: BTreeMap<String, usize>| {
+        items
+            .into_iter()
+            .map(|(name, count)| {
+                serde_json::json!({
+                    "name": name,
+                    "count": count,
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    let average_recovery = if expected_case_count == 0 {
+        None
+    } else {
+        Some(total_recovery / expected_case_count as f64)
+    };
+
+    serde_json::json!({
+        "case_count": records.len(),
+        "skipped_count": skipped_count,
+        "expected_case_count": expected_case_count,
+        "recovered_case_count": recovered_case_count,
+        "missed_case_count": expected_case_count - recovered_case_count,
+        "expected_detail_count": expected_detail_count,
+        "matched_detail_count": matched_detail_count,
+        "min_recovery": min_recovery,
+        "max_recovery": max_recovery,
+        "average_recovery": average_recovery,
+        "expected_linecaps": summarize_counts(expected_linecaps),
+        "recovered_linecaps": summarize_counts(recovered_linecaps),
+        "expected_linejoins": summarize_counts(expected_linejoins),
+        "recovered_linejoins": summarize_counts(recovered_linejoins),
     })
 }
 
@@ -2811,6 +2964,139 @@ fn stroke_recovery(ground_truth: &GroundTruth, recovered_primitives: &[String]) 
     recovered_stroke_count(recovered_primitives).min(expected) as f64 / expected as f64
 }
 
+fn stroke_detail_recovery(expected: usize, matched: usize) -> f64 {
+    if expected == 0 {
+        1.0
+    } else {
+        matched.min(expected) as f64 / expected as f64
+    }
+}
+
+fn expected_stroke_detail_records(
+    ground_truth: &GroundTruth,
+    input_width: u32,
+    input_height: u32,
+) -> Vec<serde_json::Value> {
+    let scale = stroke_detail_scale(ground_truth, input_width, input_height);
+    ground_truth
+        .shapes
+        .iter()
+        .filter(|shape| shape.kind == "centerline_stroke")
+        .map(|shape| {
+            let source_width = shape
+                .params
+                .get("stroke_width")
+                .and_then(|value| value.as_f64());
+            serde_json::json!({
+                "shape_id": shape.shape_id.as_str(),
+                "centerline_kind": shape.params.get("centerline_kind").cloned(),
+                "linecap": shape.params.get("linecap").cloned(),
+                "linejoin": shape.params.get("linejoin").cloned(),
+                "point_count": shape.params.get("point_count").cloned(),
+                "stroke_width": source_width.map(|width| width * scale),
+                "stroke_width_tolerance": source_width.map(|width| stroke_width_tolerance(width * scale)),
+            })
+        })
+        .collect()
+}
+
+fn recovered_stroke_detail_records(scene_nodes: &[SceneNode]) -> Vec<serde_json::Value> {
+    scene_nodes
+        .iter()
+        .filter(|node| node.kind == "stroke")
+        .map(|node| {
+            serde_json::json!({
+                "node_id": node.node_id.as_str(),
+                "linecap": node.metadata.get("linecap").cloned(),
+                "linejoin": node.metadata.get("linejoin").cloned(),
+                "point_count": node.metadata.get("point_count").cloned(),
+                "stroke_width": node.metadata.get("stroke_width").cloned(),
+            })
+        })
+        .collect()
+}
+
+fn matched_stroke_details(
+    expected: &[serde_json::Value],
+    recovered: &[serde_json::Value],
+) -> usize {
+    let mut used = vec![false; recovered.len()];
+    let mut matched = 0_usize;
+    for expected_detail in expected {
+        let Some((index, _detail)) = recovered.iter().enumerate().find(|(index, detail)| {
+            !used[*index] && stroke_detail_matches(expected_detail, detail)
+        }) else {
+            continue;
+        };
+        used[index] = true;
+        matched += 1;
+    }
+    matched
+}
+
+fn stroke_detail_matches(expected: &serde_json::Value, recovered: &serde_json::Value) -> bool {
+    if !optional_string_matches(expected, recovered, "linecap") {
+        return false;
+    }
+    if !optional_string_matches(expected, recovered, "linejoin") {
+        return false;
+    }
+    if !optional_u64_matches(expected, recovered, "point_count") {
+        return false;
+    }
+    let Some(expected_width) = expected
+        .get("stroke_width")
+        .and_then(|value| value.as_f64())
+    else {
+        return true;
+    };
+    let Some(recovered_width) = recovered
+        .get("stroke_width")
+        .and_then(|value| value.as_f64())
+    else {
+        return false;
+    };
+    let tolerance = expected
+        .get("stroke_width_tolerance")
+        .and_then(|value| value.as_f64())
+        .unwrap_or_else(|| stroke_width_tolerance(expected_width));
+    (recovered_width - expected_width).abs() <= tolerance
+}
+
+fn optional_string_matches(
+    expected: &serde_json::Value,
+    recovered: &serde_json::Value,
+    field: &str,
+) -> bool {
+    let Some(expected_value) = expected.get(field).and_then(|value| value.as_str()) else {
+        return true;
+    };
+    recovered.get(field).and_then(|value| value.as_str()) == Some(expected_value)
+}
+
+fn optional_u64_matches(
+    expected: &serde_json::Value,
+    recovered: &serde_json::Value,
+    field: &str,
+) -> bool {
+    let Some(expected_value) = expected.get(field).and_then(|value| value.as_u64()) else {
+        return true;
+    };
+    recovered.get(field).and_then(|value| value.as_u64()) == Some(expected_value)
+}
+
+fn stroke_detail_scale(ground_truth: &GroundTruth, input_width: u32, input_height: u32) -> f64 {
+    let viewport_width = ground_truth.viewport.width.max(1);
+    let viewport_height = ground_truth.viewport.height.max(1);
+    let scale_x = f64::from(input_width) / f64::from(viewport_width);
+    let scale_y = f64::from(input_height) / f64::from(viewport_height);
+    (scale_x + scale_y) / 2.0
+}
+
+fn stroke_width_tolerance(expected_width: f64) -> f64 {
+    expected_width.abs().mul_add(0.08, 0.0).max(1.0)
+}
+
 fn expected_centerline_strokes(ground_truth: &GroundTruth) -> usize {
     ground_truth
         .shapes
@@ -3370,6 +3656,13 @@ fn default_min_instance_recovery(profile: VectorizeProfile) -> f64 {
 }
 
 fn default_min_stroke_recovery(profile: VectorizeProfile) -> f64 {
+    match profile {
+        VectorizeProfile::Faithful => 0.0,
+        VectorizeProfile::Editable => 1.0,
+    }
+}
+
+fn default_min_stroke_detail_recovery(profile: VectorizeProfile) -> f64 {
     match profile {
         VectorizeProfile::Faithful => 0.0,
         VectorizeProfile::Editable => 1.0,
@@ -3942,6 +4235,86 @@ mod tests {
     }
 
     #[test]
+    fn stroke_detail_recovery_matches_scaled_width_cap_join_and_point_count() {
+        let ground_truth = GroundTruth {
+            schema_version: SCHEMA_VERSION.to_owned(),
+            fixture_id: "stroke-detail-test".to_owned(),
+            viewport: morphea_core::fixtures::Viewport {
+                width: 512,
+                height: 512,
+            },
+            palette: vec![],
+            shapes: vec![morphea_core::fixtures::ShapeTruth {
+                shape_id: "shape_000".to_owned(),
+                kind: "centerline_stroke".to_owned(),
+                expected_strategy: "primitive-centerline_stroke".to_owned(),
+                params: [
+                    ("centerline_kind".to_owned(), serde_json::json!("polyline")),
+                    ("linecap".to_owned(), serde_json::json!("round")),
+                    ("linejoin".to_owned(), serde_json::json!("round")),
+                    ("point_count".to_owned(), serde_json::json!(3)),
+                    ("stroke_width".to_owned(), serde_json::json!(36.0)),
+                ]
+                .into_iter()
+                .collect(),
+                fill: None,
+                stroke: Some("#000000".to_owned()),
+                visible_mask: None,
+                amodal_mask: None,
+            }],
+            groups: vec![],
+            topology: Default::default(),
+            metadata: Default::default(),
+        };
+        let recovered = vec![SceneNode {
+            node_id: "node_000".to_owned(),
+            kind: "stroke".to_owned(),
+            parent_group: None,
+            metadata: [
+                ("linecap".to_owned(), serde_json::json!("round")),
+                ("linejoin".to_owned(), serde_json::json!("round")),
+                ("point_count".to_owned(), serde_json::json!(3)),
+                ("stroke_width".to_owned(), serde_json::json!(17.8)),
+            ]
+            .into_iter()
+            .collect(),
+        }];
+
+        let expected = expected_stroke_detail_records(&ground_truth, 256, 256);
+        let recovered = recovered_stroke_detail_records(&recovered);
+        let matched = matched_stroke_details(&expected, &recovered);
+
+        assert_eq!(expected.len(), 1);
+        assert_eq!(expected[0]["stroke_width"], 18.0);
+        assert_eq!(expected[0]["stroke_width_tolerance"], 1.44);
+        assert_eq!(matched, 1);
+        assert_eq!(stroke_detail_recovery(expected.len(), matched), 1.0);
+    }
+
+    #[test]
+    fn stroke_detail_recovery_rejects_wrong_cap_or_width() {
+        let expected = vec![serde_json::json!({
+            "linecap": "butt",
+            "point_count": 2,
+            "stroke_width": 40.0,
+            "stroke_width_tolerance": 1.0,
+        })];
+        let wrong_cap = vec![serde_json::json!({
+            "linecap": "round",
+            "point_count": 2,
+            "stroke_width": 40.0,
+        })];
+        let wrong_width = vec![serde_json::json!({
+            "linecap": "butt",
+            "point_count": 2,
+            "stroke_width": 45.0,
+        })];
+
+        assert_eq!(matched_stroke_details(&expected, &wrong_cap), 0);
+        assert_eq!(matched_stroke_details(&expected, &wrong_width), 0);
+    }
+
+    #[test]
     fn cutout_recovery_counts_node_cutout_metadata() {
         let mut ground_truth = GroundTruth {
             schema_version: SCHEMA_VERSION.to_owned(),
@@ -4069,6 +4442,22 @@ mod tests {
     #[test]
     fn editable_smoke_defaults_to_full_stroke_recovery_gate() {
         assert_eq!(default_min_stroke_recovery(VectorizeProfile::Editable), 1.0);
+    }
+
+    #[test]
+    fn faithful_smoke_defaults_to_reporting_stroke_detail_recovery() {
+        assert_eq!(
+            default_min_stroke_detail_recovery(VectorizeProfile::Faithful),
+            0.0
+        );
+    }
+
+    #[test]
+    fn editable_smoke_defaults_to_full_stroke_detail_recovery_gate() {
+        assert_eq!(
+            default_min_stroke_detail_recovery(VectorizeProfile::Editable),
+            1.0
+        );
     }
 
     #[test]
@@ -4400,6 +4789,66 @@ mod tests {
             "lettering_like_group"
         );
         assert_eq!(summary["recovered_kinds"][1]["count"], 1);
+    }
+
+    #[test]
+    fn smoke_stroke_detail_summary_counts_expected_and_recovered_details() {
+        let summary = smoke_stroke_detail_summary(&[
+            SmokeStrokeDetailRecord {
+                skipped: false,
+                expected_detail_count: 1,
+                matched_detail_count: 1,
+                recovery: 1.0,
+                expected_details: vec![serde_json::json!({
+                    "linecap": "round",
+                    "linejoin": "round",
+                })],
+                recovered_details: vec![serde_json::json!({
+                    "linecap": "round",
+                    "linejoin": "round",
+                })],
+            },
+            SmokeStrokeDetailRecord {
+                skipped: false,
+                expected_detail_count: 1,
+                matched_detail_count: 0,
+                recovery: 0.0,
+                expected_details: vec![serde_json::json!({
+                    "linecap": "butt",
+                })],
+                recovered_details: Vec::new(),
+            },
+            SmokeStrokeDetailRecord {
+                skipped: false,
+                expected_detail_count: 0,
+                matched_detail_count: 0,
+                recovery: 1.0,
+                expected_details: Vec::new(),
+                recovered_details: Vec::new(),
+            },
+            SmokeStrokeDetailRecord::skipped(),
+        ]);
+
+        assert_eq!(summary["case_count"], 4);
+        assert_eq!(summary["skipped_count"], 1);
+        assert_eq!(summary["expected_case_count"], 2);
+        assert_eq!(summary["recovered_case_count"], 1);
+        assert_eq!(summary["missed_case_count"], 1);
+        assert_eq!(summary["expected_detail_count"], 2);
+        assert_eq!(summary["matched_detail_count"], 1);
+        assert_eq!(summary["min_recovery"], 0.0);
+        assert_eq!(summary["max_recovery"], 1.0);
+        assert_eq!(summary["average_recovery"], 0.5);
+        assert_eq!(summary["expected_linecaps"][0]["name"], "butt");
+        assert_eq!(summary["expected_linecaps"][0]["count"], 1);
+        assert_eq!(summary["expected_linecaps"][1]["name"], "round");
+        assert_eq!(summary["expected_linecaps"][1]["count"], 1);
+        assert_eq!(summary["recovered_linecaps"][0]["name"], "round");
+        assert_eq!(summary["recovered_linecaps"][0]["count"], 1);
+        assert_eq!(summary["expected_linejoins"][0]["name"], "round");
+        assert_eq!(summary["expected_linejoins"][0]["count"], 1);
+        assert_eq!(summary["recovered_linejoins"][0]["name"], "round");
+        assert_eq!(summary["recovered_linejoins"][0]["count"], 1);
     }
 
     #[test]

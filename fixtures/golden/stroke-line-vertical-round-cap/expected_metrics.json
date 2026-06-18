@@ -115,6 +115,12 @@
       "value": 0.0,
       "family": "baseline_vectorize",
       "blocking": true
+    },
+    {
+      "metric": "stroke_detail_recovery",
+      "direction": "min",
+      "family": "structure",
+      "blocking": true
     }
   ],
   "expected_primitives": [

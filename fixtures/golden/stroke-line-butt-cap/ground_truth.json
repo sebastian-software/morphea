@@ -13,7 +13,12 @@
       "shape_id": "shape_000",
       "kind": "centerline_stroke",
       "expected_strategy": "primitive-centerline_stroke",
-      "params": {},
+      "params": {
+        "centerline_kind": "line",
+        "linecap": "butt",
+        "point_count": 2,
+        "stroke_width": 40.0
+      },
       "stroke": "#0969da",
       "visible_mask": "masks/visible_shape_000.png"
     }

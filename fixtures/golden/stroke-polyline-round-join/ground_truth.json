@@ -13,7 +13,13 @@
       "shape_id": "shape_000",
       "kind": "centerline_stroke",
       "expected_strategy": "primitive-centerline_stroke",
-      "params": {},
+      "params": {
+        "centerline_kind": "polyline",
+        "linecap": "round",
+        "linejoin": "round",
+        "point_count": 3,
+        "stroke_width": 36.0
+      },
       "stroke": "#2da44e",
       "visible_mask": "masks/visible_shape_000.png"
     }
