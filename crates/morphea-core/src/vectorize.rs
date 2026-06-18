@@ -316,6 +316,12 @@ pub fn vectorize_visible_alpha_editable_with_options(
                 .with_editability_metadata(),
         );
     }
+    if let Some(triangles) = detect_triangle_components(&mask, width, height) {
+        return Ok(
+            triangle_components_vectorization(width, height, fill, &triangles)
+                .with_editability_metadata(),
+        );
+    }
     if let Some(components) = detect_lettering_counter_components(&mask, width, height) {
         return Ok(
             lettering_component_primitives_vectorization(width, height, fill, &components)
@@ -694,6 +700,24 @@ fn color_segment_editable_visible_regions_from_rgba(
                 node_count += 4;
             }
             groups.push(ellipse_component_group(&group_id, child_ids, &ellipses));
+            continue;
+        }
+        if let Some(triangles) = detect_triangle_components(&mask, width, height) {
+            let group_id = format!("group_{:03}", groups.len());
+            let mut child_ids = vec![];
+            for triangle in &triangles {
+                elements.push(polygon_element(seed, triangle));
+                let node_id = format!("node_{node_index:03}");
+                child_ids.push(node_id.clone());
+                let mut node = scene_node_in_group(&node_id, "polygon", &group_id);
+                node.metadata
+                    .insert("point_count".to_owned(), serde_json::json!(triangle.len()));
+                nodes.push(node);
+                node_index += 1;
+                path_count += 1;
+                node_count += triangle.len() as u32;
+            }
+            groups.push(polygon_component_group(&group_id, child_ids, &triangles));
             continue;
         }
         if let Some(rect) = detect_solid_axis_aligned_rectangle(&mask, width, height) {
@@ -1194,6 +1218,150 @@ fn ellipse_instance_elements(fill: [u8; 4], ellipses: &[Ellipse], symbol_id: &st
     elements
 }
 
+fn triangle_components_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    fill: [u8; 4],
+    triangles: &[Vec<Point>],
+) -> BaselineVectorization {
+    let symbol_id = "symbol_polygon_000";
+    let uses_instance_export = polygon_instance_exportable(triangles);
+    let elements = if uses_instance_export {
+        polygon_instance_elements(fill, triangles, symbol_id)
+    } else {
+        triangles
+            .iter()
+            .map(|triangle| polygon_element(fill, triangle))
+            .collect::<Vec<_>>()
+            .join("")
+    };
+    let group_id = "group_000";
+    let nodes = triangles
+        .iter()
+        .enumerate()
+        .map(|(index, triangle)| {
+            let mut node = scene_node_in_group(&format!("node_{index:03}"), "polygon", group_id);
+            node.metadata
+                .insert("point_count".to_owned(), serde_json::json!(triangle.len()));
+            node
+        })
+        .collect::<Vec<_>>();
+    let mut group = polygon_component_group(
+        group_id,
+        nodes.iter().map(|node| node.node_id.clone()).collect(),
+        triangles,
+    );
+    if uses_instance_export {
+        annotate_instance_export(&mut group, symbol_id);
+    }
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{elements}</svg>
+"#,
+    );
+    BaselineVectorization {
+        svg,
+        path_count: triangles.len() as u32,
+        node_count: triangles.iter().map(|triangle| triangle.len() as u32).sum(),
+        scene_graph: scene_graph_with_groups("editable_polygon_components", nodes, vec![group]),
+    }
+}
+
+fn polygon_instance_exportable(polygons: &[Vec<Point>]) -> bool {
+    polygons.len() > 1
+        && polygons_share_relative_shape(polygons)
+        && uniform_polygon_spacing(polygons).is_some()
+}
+
+fn polygon_instance_elements(fill: [u8; 4], polygons: &[Vec<Point>], symbol_id: &str) -> String {
+    let Some(first) = polygons.first() else {
+        return String::new();
+    };
+    let Some(first_bounds) = polygon_bounds(first) else {
+        return String::new();
+    };
+    let prototype_points = first
+        .iter()
+        .map(|point| Point {
+            x: point.x - first_bounds.x,
+            y: point.y - first_bounds.y,
+        })
+        .collect::<Vec<_>>();
+    let mut elements = format!(
+        r##"<defs><g id="{symbol_id}">{}</g></defs>"##,
+        polygon_element(fill, &prototype_points),
+    );
+    for polygon in polygons {
+        if let Some(bounds) = polygon_bounds(polygon) {
+            elements.push_str(&format!(
+                r##"<use href="#{symbol_id}" transform="translate({} {})"/>"##,
+                bounds.x, bounds.y
+            ));
+        }
+    }
+    elements
+}
+
+fn polygon_component_group(
+    group_id: &str,
+    children: Vec<String>,
+    polygons: &[Vec<Point>],
+) -> SceneGroup {
+    let mut group = scene_group_with_metadata(
+        group_id,
+        children,
+        [
+            ("relationship", serde_json::json!("same_color_repetition")),
+            ("repeat_count", serde_json::json!(polygons.len())),
+        ],
+    );
+    annotate_polygon_repetition_group(&mut group, polygons);
+    group.metadata.insert(
+        "source_components".to_owned(),
+        serde_json::json!("polygons"),
+    );
+    group
+}
+
+fn annotate_polygon_repetition_group(group: &mut SceneGroup, polygons: &[Vec<Point>]) {
+    let Some(first_child) = group.children.first() else {
+        return;
+    };
+    let uniform_shape = polygons_share_relative_shape(polygons);
+    let spacing = uniform_polygon_spacing(polygons);
+    let instance_candidate = uniform_shape && spacing.is_some() && polygons.len() > 1;
+
+    group.metadata.insert(
+        "instance_candidate".to_owned(),
+        serde_json::json!(instance_candidate),
+    );
+    group
+        .metadata
+        .insert("prototype_node".to_owned(), serde_json::json!(first_child));
+    group.metadata.insert(
+        "instance_count".to_owned(),
+        serde_json::json!(polygons.len()),
+    );
+    group
+        .metadata
+        .insert("uniform_size".to_owned(), serde_json::json!(uniform_shape));
+
+    if let Some((dx, dy)) = spacing {
+        group
+            .metadata
+            .insert("uniform_spacing".to_owned(), serde_json::json!(true));
+        group
+            .metadata
+            .insert("spacing_dx".to_owned(), serde_json::json!(dx));
+        group
+            .metadata
+            .insert("spacing_dy".to_owned(), serde_json::json!(dy));
+    } else {
+        group
+            .metadata
+            .insert("uniform_spacing".to_owned(), serde_json::json!(false));
+    }
+}
+
 fn annotate_instance_export(group: &mut SceneGroup, symbol_id: &str) {
     group.metadata.insert(
         "export_strategy".to_owned(),
@@ -1255,6 +1423,22 @@ fn rect_element(fill: [u8; 4], rect: Rect) -> String {
         rect.height,
         rgba_to_css(fill),
     )
+}
+
+fn polygon_element(fill: [u8; 4], points: &[Point]) -> String {
+    format!(
+        r#"<polygon points="{}" fill="{}"/>"#,
+        polygon_points_data(points),
+        rgba_to_css(fill),
+    )
+}
+
+fn polygon_points_data(points: &[Point]) -> String {
+    points
+        .iter()
+        .map(|point| format!("{},{}", point.x, point.y))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn component_primitive_element(fill: [u8; 4], component: ComponentPrimitive) -> String {
@@ -2421,6 +2605,95 @@ fn detect_axis_aligned_ellipse_components(
     Some(ellipses)
 }
 
+fn detect_triangle_components(mask: &[u8], width: u32, height: u32) -> Option<Vec<Vec<Point>>> {
+    let components = mask_components(mask, width, height);
+    if components.len() <= 1 {
+        return None;
+    }
+
+    let mut triangles = Vec::with_capacity(components.len());
+    for (rect, _visible) in components {
+        let component_mask = mask_for_rect(mask, width, height, rect);
+        let triangle = detect_upright_triangle(&component_mask, width, height)?;
+        triangles.push(triangle);
+    }
+
+    triangles.sort_by_key(|triangle| {
+        polygon_bounds(triangle)
+            .map(|bounds| (bounds.y, bounds.x))
+            .unwrap_or((u32::MAX, u32::MAX))
+    });
+    Some(triangles)
+}
+
+fn polygon_bounds(points: &[Point]) -> Option<Rect> {
+    let first = points.first()?;
+    let mut min_x = first.x;
+    let mut max_x = first.x;
+    let mut min_y = first.y;
+    let mut max_y = first.y;
+    for point in points.iter().skip(1) {
+        min_x = min_x.min(point.x);
+        max_x = max_x.max(point.x);
+        min_y = min_y.min(point.y);
+        max_y = max_y.max(point.y);
+    }
+    Some(Rect {
+        x: min_x,
+        y: min_y,
+        width: max_x - min_x + 1,
+        height: max_y - min_y + 1,
+    })
+}
+
+fn polygons_share_relative_shape(polygons: &[Vec<Point>]) -> bool {
+    let Some(first) = polygons.first() else {
+        return false;
+    };
+    let Some(first_relative) = relative_polygon_points(first) else {
+        return false;
+    };
+    polygons
+        .iter()
+        .all(|polygon| relative_polygon_points(polygon).as_ref() == Some(&first_relative))
+}
+
+fn relative_polygon_points(points: &[Point]) -> Option<Vec<Point>> {
+    let bounds = polygon_bounds(points)?;
+    Some(
+        points
+            .iter()
+            .map(|point| Point {
+                x: point.x - bounds.x,
+                y: point.y - bounds.y,
+            })
+            .collect(),
+    )
+}
+
+fn uniform_polygon_spacing(polygons: &[Vec<Point>]) -> Option<(i64, i64)> {
+    if polygons.len() < 2 {
+        return None;
+    }
+
+    let origins = polygons
+        .iter()
+        .map(|polygon| polygon_bounds(polygon).map(|bounds| (bounds.x, bounds.y)))
+        .collect::<Option<Vec<_>>>()?;
+    let first = origins[0];
+    let second = origins[1];
+    let dx = i64::from(second.0) - i64::from(first.0);
+    let dy = i64::from(second.1) - i64::from(first.1);
+
+    origins
+        .windows(2)
+        .all(|pair| {
+            i64::from(pair[1].0) - i64::from(pair[0].0) == dx
+                && i64::from(pair[1].1) - i64::from(pair[0].1) == dy
+        })
+        .then_some((dx, dy))
+}
+
 fn detect_lettering_counter_components(
     mask: &[u8],
     width: u32,
@@ -2898,6 +3171,42 @@ fn detect_upright_pentagon(mask: &[u8], width: u32, height: u32) -> Option<Vec<P
     ];
 
     if polygon_matches_mask(mask, width, height, &points, 0.25, 0.01) {
+        Some(points)
+    } else {
+        None
+    }
+}
+
+fn detect_upright_triangle(mask: &[u8], width: u32, height: u32) -> Option<Vec<Point>> {
+    let (rect, visible) = visible_bounding_rect(mask, width, height)?;
+    if rect.width < 24 || rect.height < 24 {
+        return None;
+    }
+
+    let aspect = f64::from(rect.width) / f64::from(rect.height);
+    let fill_ratio = visible as f64 / (f64::from(rect.width) * f64::from(rect.height));
+    if !(0.42..=0.62).contains(&aspect) || !(0.44..=0.58).contains(&fill_ratio) {
+        return None;
+    }
+
+    let right = rect.x + rect.width;
+    let bottom = rect.y + rect.height;
+    let points = vec![
+        Point {
+            x: rect.x,
+            y: bottom,
+        },
+        Point {
+            x: rect.x + rect.width / 2,
+            y: rect.y,
+        },
+        Point {
+            x: right,
+            y: bottom,
+        },
+    ];
+
+    if polygon_matches_mask(mask, width, height, &points, 0.75, 0.01) {
         Some(points)
     } else {
         None
@@ -4424,6 +4733,73 @@ mod tests {
             1
         );
         assert!(vectorization.svg.contains("fill-rule=\"evenodd\""));
+    }
+
+    #[test]
+    fn repeated_triangles_become_polygon_instances() {
+        let width = 512;
+        let height = 512;
+        let triangles = [
+            vec![
+                Point { x: 80, y: 352 },
+                Point { x: 128, y: 160 },
+                Point { x: 176, y: 352 },
+            ],
+            vec![
+                Point { x: 208, y: 352 },
+                Point { x: 256, y: 160 },
+                Point { x: 304, y: 352 },
+            ],
+            vec![
+                Point { x: 336, y: 352 },
+                Point { x: 384, y: 160 },
+                Point { x: 432, y: 352 },
+            ],
+        ];
+        let mask =
+            triangles
+                .iter()
+                .fold(vec![0; (width * height) as usize], |mut mask, triangle| {
+                    let component = rasterize_polygon_mask(width, height, triangle);
+                    for (target, value) in mask.iter_mut().zip(component) {
+                        if value != 0 {
+                            *target = value;
+                        }
+                    }
+                    mask
+                });
+
+        let detected = detect_triangle_components(&mask, width, height).unwrap();
+        let vectorization =
+            triangle_components_vectorization(width, height, [9, 105, 218, 255], &detected);
+
+        assert_eq!(detected.len(), 3);
+        assert_eq!(vectorization.scene_graph.nodes.len(), 3);
+        assert!(
+            vectorization
+                .scene_graph
+                .nodes
+                .iter()
+                .all(|node| node.kind == "polygon")
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["relationship"],
+            "same_color_repetition"
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["instance_candidate"],
+            true
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["export_strategy"],
+            "svg_use_instances"
+        );
+        assert!(vectorization.svg.contains("<defs>"));
+        assert!(
+            vectorization
+                .svg
+                .contains("<use href=\"#symbol_polygon_000\"")
+        );
     }
 
     #[test]

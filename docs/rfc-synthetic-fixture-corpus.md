@@ -16,9 +16,9 @@ stabilize. The seed now includes simple linear-gradient, radial-gradient,
 soft-shadow, transparency, and raster-unsuitable island material fixtures, a
 foreground-circle-over-rectangle layer fixture plus an offset variant, a
 same-color overlap ambiguity fixture, an abutting same-color export-equivalence
-fixture, a real-white-shape background distinction fixture, and narrow
-low-resolution, palette-reduced, JPEG-compressed, noisy, and blurred circle
-degradation fixtures.
+fixture, a same-color repeated-triangle instance fixture, a real-white-shape
+background distinction fixture, and narrow low-resolution, palette-reduced,
+JPEG-compressed, noisy, and blurred circle degradation fixtures.
 
 ## Goals
 
