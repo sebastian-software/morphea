@@ -839,6 +839,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let mut results = Vec::new();
     let mut family_records = Vec::new();
     let mut compatibility_records = Vec::new();
+    let mut batch_construction_decisions = Vec::new();
     let mut compatibility_samples = Vec::new();
     for fixture in fixtures {
         let bundle = FixtureBundle::load(&fixture.path)
@@ -923,6 +924,8 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 export_equivalence_recovery(&bundle.ground_truth, &result.scene_nodes);
             let construction_decision_count =
                 construction_decision_count(&result.construction_decisions);
+            batch_construction_decisions
+                .extend(smoke_construction_decisions(&result.construction_decisions));
             let topology_passed = topology_matches(&bundle.ground_truth, &result.topology_metrics);
             let path_count_passed = max_path_count
                 .map(|max_path_count| result.path_count <= max_path_count)
@@ -1086,6 +1089,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         "min_same_color_ambiguity_recovery": min_same_color_ambiguity_recovery,
         "family_summary": smoke_family_summary(&family_records),
         "compatibility_summary": smoke_compatibility_summary(args.profile, &compatibility_records),
+        "construction_summary": smoke_construction_summary(&batch_construction_decisions),
         "failed": failed,
         "fixtures": results,
     });
@@ -1251,6 +1255,66 @@ fn smoke_compatibility_summary(
         "failed_count": failed_count,
         "skipped_count": skipped_count,
         "checks": checks,
+    })
+}
+
+fn smoke_construction_decisions(decisions: &serde_json::Value) -> Vec<serde_json::Value> {
+    decisions.as_array().cloned().unwrap_or_default()
+}
+
+fn smoke_construction_summary(decisions: &[serde_json::Value]) -> serde_json::Value {
+    let mut selected_constructions = BTreeMap::<String, usize>::new();
+    let mut rejected_alternatives = BTreeMap::<String, usize>::new();
+    let mut rejected_alternative_count = 0;
+
+    for decision in decisions {
+        if let Some(selected) = decision
+            .get("selected_construction")
+            .and_then(|value| value.as_str())
+        {
+            *selected_constructions
+                .entry(selected.to_owned())
+                .or_default() += 1;
+        }
+        if let Some(rejected) = decision
+            .get("rejected_alternatives")
+            .and_then(|value| value.as_array())
+        {
+            for alternative in rejected {
+                if let Some(alternative) = alternative.as_str() {
+                    rejected_alternative_count += 1;
+                    *rejected_alternatives
+                        .entry(alternative.to_owned())
+                        .or_default() += 1;
+                }
+            }
+        }
+    }
+
+    let selected_constructions = selected_constructions
+        .into_iter()
+        .map(|(name, count)| {
+            serde_json::json!({
+                "name": name,
+                "count": count,
+            })
+        })
+        .collect::<Vec<_>>();
+    let rejected_alternatives = rejected_alternatives
+        .into_iter()
+        .map(|(name, count)| {
+            serde_json::json!({
+                "name": name,
+                "count": count,
+            })
+        })
+        .collect::<Vec<_>>();
+
+    serde_json::json!({
+        "decision_count": decisions.len(),
+        "rejected_alternative_count": rejected_alternative_count,
+        "selected_constructions": selected_constructions,
+        "rejected_alternatives": rejected_alternatives,
     })
 }
 
@@ -3062,5 +3126,51 @@ mod tests {
         assert_eq!(summary["checks"][1]["name"], "svg_root");
         assert_eq!(summary["checks"][1]["passed_count"], 2);
         assert_eq!(summary["checks"][1]["failed_count"], 0);
+    }
+
+    #[test]
+    fn smoke_construction_summary_counts_selected_and_rejected_alternatives() {
+        let decisions = serde_json::json!([
+            {
+                "node_id": "node_000",
+                "selected_construction": "amodal_full_rectangle",
+                "rejected_alternatives": ["compound_cutout_base_region"]
+            },
+            {
+                "node_id": "node_001",
+                "selected_construction": "foreground_circle"
+            },
+            {
+                "node_id": "node_002",
+                "selected_construction": "amodal_full_rectangle",
+                "rejected_alternatives": ["visible_remainder"]
+            }
+        ]);
+
+        let records = smoke_construction_decisions(&decisions);
+        let summary = smoke_construction_summary(&records);
+
+        assert_eq!(summary["decision_count"], 3);
+        assert_eq!(summary["rejected_alternative_count"], 2);
+        assert_eq!(
+            summary["selected_constructions"][0]["name"],
+            "amodal_full_rectangle"
+        );
+        assert_eq!(summary["selected_constructions"][0]["count"], 2);
+        assert_eq!(
+            summary["selected_constructions"][1]["name"],
+            "foreground_circle"
+        );
+        assert_eq!(summary["selected_constructions"][1]["count"], 1);
+        assert_eq!(
+            summary["rejected_alternatives"][0]["name"],
+            "compound_cutout_base_region"
+        );
+        assert_eq!(summary["rejected_alternatives"][0]["count"], 1);
+        assert_eq!(
+            summary["rejected_alternatives"][1]["name"],
+            "visible_remainder"
+        );
+        assert_eq!(summary["rejected_alternatives"][1]["count"], 1);
     }
 }
