@@ -308,6 +308,8 @@ fn apply_ai_proposal_bundle(
                 "artifact_count": proposal.artifacts.len(),
                 "decision": "rejected",
                 "rejection_reason": "renderer_verified_scoring_not_implemented",
+                "proposal_effect": "not_applied_report_only",
+                "required_scoring": ai_proposal_required_scoring(),
             })
         })
         .collect::<Vec<_>>();
@@ -341,6 +343,11 @@ fn apply_ai_proposal_bundle(
         "ai_ablation".to_owned(),
         serde_json::json!({
             "mode": "report_only_rejected_proposals",
+            "scoring_status": {
+                "implemented": false,
+                "blocker": "renderer_verified_scoring_not_implemented",
+                "required_before_acceptance": ai_proposal_required_scoring(),
+            },
             "deterministic_only": {
                 "passed": deterministic_passed,
                 "render_metrics": deterministic_render_metrics,
@@ -371,6 +378,15 @@ fn apply_ai_proposal_bundle(
         }),
     );
     Ok(())
+}
+
+fn ai_proposal_required_scoring() -> Vec<&'static str> {
+    vec![
+        "renderer_verified_render_delta",
+        "topology_recovery_delta",
+        "editability_cost_delta",
+        "target_geometry_verification",
+    ]
 }
 
 fn render_metric_delta(before: Option<f64>, after: Option<f64>) -> Option<f64> {
@@ -1134,6 +1150,18 @@ mod tests {
             true
         );
         assert_eq!(
+            report.metadata["ai_ablation"]["scoring_status"]["implemented"],
+            false
+        );
+        assert_eq!(
+            report.metadata["ai_ablation"]["scoring_status"]["blocker"],
+            "renderer_verified_scoring_not_implemented"
+        );
+        assert_eq!(
+            report.metadata["ai_ablation"]["scoring_status"]["required_before_acceptance"][0],
+            "renderer_verified_render_delta"
+        );
+        assert_eq!(
             report.metadata["ai_ablation"]["deterministic_plus_ai"]["rejected"],
             1
         );
@@ -1152,6 +1180,14 @@ mod tests {
         assert_eq!(
             report.metadata["ai_proposal_decisions"][0]["rejection_reason"],
             "renderer_verified_scoring_not_implemented"
+        );
+        assert_eq!(
+            report.metadata["ai_proposal_decisions"][0]["proposal_effect"],
+            "not_applied_report_only"
+        );
+        assert_eq!(
+            report.metadata["ai_proposal_decisions"][0]["required_scoring"][3],
+            "target_geometry_verification"
         );
 
         fs::remove_dir_all(dir).unwrap();
