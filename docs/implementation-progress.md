@@ -541,6 +541,11 @@ type, source, confidence, target/artifact counts, rejected decision, and current
 rejection reason. This keeps rejected proposals reviewable instead of only
 reporting aggregate counts.
 
+Current status update: `AiProposalBundle` validation now rejects duplicate
+`proposal_id` values before provider artifacts enter reports. This keeps
+`ai_proposal_decisions` and ablation accounting keyed by stable, unambiguous
+proposal identities.
+
 Current status update: AI proposal imports now score report-only rejection
 criteria explicitly. Each rejected proposal records `proposal_effect =
 "not_applied_report_only"` plus a `scoring` object with renderer-verified render

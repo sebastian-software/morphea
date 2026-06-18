@@ -33,6 +33,8 @@ pub enum SchemaError {
     UnknownRegionGraphRelationshipRegion { region_id: String },
     #[error("AI proposal `{proposal_id}` confidence must be a finite ratio in [0, 1]")]
     InvalidAiProposalConfidence { proposal_id: String },
+    #[error("duplicate AI proposal id `{proposal_id}`")]
+    DuplicateAiProposalId { proposal_id: String },
     #[error("expected metric gate `{metric}` value must be finite and non-negative")]
     InvalidExpectedMetricGateValue { metric: String },
     #[error("duplicate ground truth shape id `{shape_id}`")]
@@ -359,7 +361,13 @@ pub struct AiProposalBundle {
 impl AiProposalBundle {
     pub fn validate(&self) -> Result<(), SchemaError> {
         validate_schema_version(&self.schema_version)?;
+        let mut proposal_ids = BTreeSet::new();
         for proposal in &self.proposals {
+            if !proposal_ids.insert(proposal.proposal_id.clone()) {
+                return Err(SchemaError::DuplicateAiProposalId {
+                    proposal_id: proposal.proposal_id.clone(),
+                });
+            }
             let Some(confidence) = proposal.confidence else {
                 continue;
             };
@@ -1025,6 +1033,39 @@ mod tests {
         assert!(matches!(
             err,
             SchemaError::InvalidAiProposalConfidence { proposal_id }
+                if proposal_id == "proposal_000"
+        ));
+    }
+
+    #[test]
+    fn ai_proposal_bundle_rejects_duplicate_proposal_ids() {
+        let proposal = AiProposal {
+            proposal_id: "proposal_000".to_owned(),
+            proposal_type: AiProposalType::Grouping,
+            source: AiProposalSource::Deterministic,
+            confidence: Some(0.75),
+            targets: vec![],
+            artifacts: vec![],
+            metadata: Metadata::new(),
+        };
+        let bundle = AiProposalBundle {
+            schema_version: default_schema_version(),
+            input_id: "input-512.png".to_owned(),
+            provider: AiProposalProvider {
+                name: "deterministic-smoke-provider".to_owned(),
+                version: "0.1.0".to_owned(),
+                model: None,
+                model_revision: None,
+            },
+            proposals: vec![proposal.clone(), proposal],
+            artifacts: vec![],
+            metadata: Metadata::new(),
+        };
+
+        let err = bundle.validate().unwrap_err();
+        assert!(matches!(
+            err,
+            SchemaError::DuplicateAiProposalId { proposal_id }
                 if proposal_id == "proposal_000"
         ));
     }
