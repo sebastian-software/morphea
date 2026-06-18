@@ -70,7 +70,7 @@ pub fn vectorize_visible_alpha_editable(
 ) -> Result<BaselineVectorization, VectorizeError> {
     let (width, height, raw) = load_rgba_input(input_path)?;
     if dominant_opaque_color_seeds(&raw).len() > 1 {
-        return Ok(color_segment_baseline_from_rgba(&raw, width, height, 8));
+        return Ok(color_segment_editable_from_rgba(&raw, width, height, 8));
     }
     let (mask, fill) = alpha_mask_and_dominant_fill(&raw);
     if let Some(rect) = detect_solid_axis_aligned_rectangle(&mask, width, height) {
@@ -171,6 +171,58 @@ fn color_segment_baseline_from_rgba(
     }
 }
 
+fn color_segment_editable_from_rgba(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    color_tolerance: u8,
+) -> BaselineVectorization {
+    let seeds = dominant_opaque_color_seeds(raw);
+    if seeds.is_empty() {
+        return color_segment_baseline_from_rgba(raw, width, height, color_tolerance);
+    }
+
+    let mut elements = vec![];
+    let mut path_count = 0_u32;
+    let mut node_count = 0_u32;
+    for seed in seeds {
+        let mask = color_family_mask(raw, seed, color_tolerance);
+        if let Some(rect) = detect_solid_axis_aligned_rectangle(&mask, width, height) {
+            elements.push(rect_element(seed, rect));
+            path_count += 1;
+            node_count += 4;
+            continue;
+        }
+
+        let paths = trace_mask_to_svg_paths(&mask, width, height);
+        if paths.is_empty() {
+            continue;
+        }
+        let path_data = paths
+            .iter()
+            .map(|path| path.data.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        elements.push(format!(
+            r#"<path d="{path_data}" fill="{}" fill-rule="evenodd"/>"#,
+            rgba_to_css(seed)
+        ));
+        path_count += 1;
+        node_count += paths.iter().map(|path| path.node_count).sum::<u32>();
+    }
+
+    let mut svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">"#
+    );
+    svg.push_str(&elements.join(""));
+    svg.push_str("</svg>\n");
+    BaselineVectorization {
+        svg,
+        path_count,
+        node_count,
+    }
+}
+
 fn faithful_baseline_from_rgba(
     raw: &[u8],
     width: u32,
@@ -224,19 +276,26 @@ fn rect_vectorization(
     rect: Rect,
 ) -> BaselineVectorization {
     let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}"><rect x="{}" y="{}" width="{}" height="{}" fill="{}"/></svg>
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{}</svg>
 "#,
-        rect.x,
-        rect.y,
-        rect.width,
-        rect.height,
-        rgba_to_css(fill),
+        rect_element(fill, rect),
     );
     BaselineVectorization {
         svg,
         path_count: 1,
         node_count: 4,
     }
+}
+
+fn rect_element(fill: [u8; 4], rect: Rect) -> String {
+    format!(
+        r#"<rect x="{}" y="{}" width="{}" height="{}" fill="{}"/>"#,
+        rect.x,
+        rect.y,
+        rect.width,
+        rect.height,
+        rgba_to_css(fill),
+    )
 }
 
 fn rounded_rect_vectorization(
@@ -1126,6 +1185,18 @@ mod tests {
         assert_eq!(vectorization.node_count, 8);
         assert!(vectorization.svg.contains(r##"fill="#1f6feb""##));
         assert!(vectorization.svg.contains(r##"fill="#d73a49""##));
+    }
+
+    #[test]
+    fn editable_color_segments_recover_rectangles() {
+        let raw = vec![
+            31, 111, 235, 255, 31, 111, 235, 255, 215, 58, 73, 255, 215, 58, 73, 255,
+        ];
+        let vectorization = color_segment_editable_from_rgba(&raw, 4, 1, 0);
+        assert_eq!(vectorization.path_count, 2);
+        assert_eq!(vectorization.node_count, 8);
+        assert!(vectorization.svg.contains("<rect"));
+        assert!(!vectorization.svg.contains("<path"));
     }
 
     #[test]

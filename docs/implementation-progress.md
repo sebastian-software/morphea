@@ -13,7 +13,7 @@ This document records implementation progress against [Implementation Milestones
 | M1a Fixture generator and schemas | Started | `morphea fixtures generate` creates thirteen Golden fixture bundles with SVG, PNGs, visible masks where applicable, ground truth, and expected metrics, including centerline-stroke fixtures and the first two-color mark fixture. |
 | M1b Evaluation harness | Started | `eval` renders `source.svg` with `resvg`, compares it against the first fixture raster, reports pixel/local max/edge error, emits gate results, and can emit rendered-source, heatmap, and edge-diff artifacts. `eval --baseline-vectorize` records current vectorizer render/editability metrics and enforces baseline-specific gates. |
 | M2 Raster evidence and LayerMaskBundle baseline | Started | `analyze` emits exact palette evidence, dominant color-family segments, segment masks, segment/background/uncertainty/artifact-risk overlays, and visible segment IoU when fixture ground truth is provided. `analyze smoke` runs the pass across Golden fixtures with a best-visible-IoU gate. |
-| M3 Baseline Shape Vectorizer | Started | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks or per-color masks and reports path/node counts plus render metrics against the input raster. `--profile editable` currently recovers exact solid axis-aligned rectangles, rounded rectangles, pills, circles, ellipses, concentric ring cutouts, axis-aligned round-cap strokes, triangles, and transformed quadrilaterals, and otherwise falls back to faithful contours or color segments. |
+| M3 Baseline Shape Vectorizer | Started | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks or per-color masks and reports path/node counts plus render metrics against the input raster. `--profile editable` currently recovers exact solid axis-aligned rectangles, per-color rectangles, rounded rectangles, pills, circles, ellipses, concentric ring cutouts, axis-aligned round-cap strokes, triangles, and transformed quadrilaterals, and otherwise falls back to faithful contours or color segments. |
 
 ## Implemented Artifacts
 
@@ -142,6 +142,10 @@ Only when the shape is highly elongated and rounded enough to be a stroke-like c
 ### Should faithful vectorization remain alpha-only?
 
 No. Alpha-only tracing is acceptable for single-color fixtures, but it cannot represent even simple logos with multiple flat colors. The faithful baseline now preserves the old alpha-mask path for single-color inputs and switches to per-color masks when more than one opaque palette seed exists. The editable profile uses the same color-segment fallback for multi-color inputs until per-segment primitive fitting and layer reasoning are implemented.
+
+### Should multi-color editable output try primitives per segment?
+
+Yes, but only when a segment can be proven locally. The first multi-color editable pass recovers exact axis-aligned rectangles from individual color masks, so the two-color block mark exports as two `<rect>` elements instead of two generic paths. Non-rectangular or ambiguous color segments still fall back to faithful color paths until the segment-level candidate scorer can verify more primitive families.
 
 ## Next Implementation Steps
 
