@@ -77,6 +77,15 @@ struct RectangleBehindEllipseOverlay {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+struct RectangleBehindRectangleOverlay {
+    base_rect: Rect,
+    base_fill: [u8; 4],
+    foreground_rect: Rect,
+    foreground_fill: [u8; 4],
+    confidence: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct AxisAlignedStroke {
     x1: f64,
     y1: f64,
@@ -569,6 +578,11 @@ fn color_segment_editable_from_rgba(
     height: u32,
     color_tolerance: u8,
 ) -> BaselineVectorization {
+    if let Some(overlay) =
+        detect_rectangle_behind_rectangle_overlay(raw, width, height, color_tolerance)
+    {
+        return rectangle_behind_rectangle_overlay_vectorization(width, height, overlay);
+    }
     if let Some(overlay) =
         detect_rectangle_behind_ellipse_overlay(raw, width, height, color_tolerance)
     {
@@ -1833,6 +1847,66 @@ fn rectangle_behind_ellipse_overlay_vectorization(
     }
 }
 
+fn rectangle_behind_rectangle_overlay_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    overlay: RectangleBehindRectangleOverlay,
+) -> BaselineVectorization {
+    let base_rect = overlay.base_rect;
+    let foreground_rect = overlay.foreground_rect;
+    let base_element = rect_element(overlay.base_fill, base_rect);
+    let foreground_element = rect_element(overlay.foreground_fill, foreground_rect);
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{base_element}{foreground_element}</svg>
+"#,
+    );
+    let scene_graph = scene_graph(
+        "editable_rectangle_with_foreground_rectangle_layer",
+        vec![
+            scene_node_with_metadata(
+                "node_000",
+                "rectangle",
+                [
+                    ("x", serde_json::json!(base_rect.x)),
+                    ("y", serde_json::json!(base_rect.y)),
+                    ("width", serde_json::json!(base_rect.width)),
+                    ("height", serde_json::json!(base_rect.height)),
+                    ("amodal", serde_json::json!(true)),
+                    ("amodal_confidence", serde_json::json!(overlay.confidence)),
+                    ("occluded_by", serde_json::json!("node_001")),
+                    ("layer_index", serde_json::json!(0)),
+                    ("z_order", serde_json::json!(0)),
+                    ("construction", serde_json::json!("amodal_full_rectangle")),
+                    (
+                        "rejected_alternative",
+                        serde_json::json!("compound_rect_cutout_base_region"),
+                    ),
+                ],
+            ),
+            scene_node_with_metadata(
+                "node_001",
+                "rectangle",
+                [
+                    ("x", serde_json::json!(foreground_rect.x)),
+                    ("y", serde_json::json!(foreground_rect.y)),
+                    ("width", serde_json::json!(foreground_rect.width)),
+                    ("height", serde_json::json!(foreground_rect.height)),
+                    ("occludes", serde_json::json!(["node_000"])),
+                    ("layer_index", serde_json::json!(1)),
+                    ("z_order", serde_json::json!(1)),
+                    ("construction", serde_json::json!("foreground_rectangle")),
+                ],
+            ),
+        ],
+    );
+    BaselineVectorization {
+        svg,
+        path_count: 2,
+        node_count: 8,
+        scene_graph,
+    }
+}
+
 fn polygon_vectorization(
     canvas_width: u32,
     canvas_height: u32,
@@ -3005,6 +3079,139 @@ fn detect_rectangle_behind_ellipse_overlay(
     }
 
     best
+}
+
+fn detect_rectangle_behind_rectangle_overlay(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    color_tolerance: u8,
+) -> Option<RectangleBehindRectangleOverlay> {
+    let seeds = dominant_opaque_color_seeds(raw)
+        .into_iter()
+        .take(2)
+        .collect::<Vec<_>>();
+    if seeds.len() < 2 {
+        return None;
+    }
+
+    let masks = seeds
+        .iter()
+        .map(|seed| color_family_mask(raw, *seed, color_tolerance))
+        .collect::<Vec<_>>();
+    let mut best: Option<RectangleBehindRectangleOverlay> = None;
+
+    for base_index in 0..seeds.len() {
+        let (base_rect, visible) = visible_bounding_rect(&masks[base_index], width, height)?;
+        let base_area = u64::from(base_rect.width) * u64::from(base_rect.height);
+        if base_area == 0 || visible >= base_area {
+            continue;
+        }
+
+        for foreground_index in 0..seeds.len() {
+            if foreground_index == base_index {
+                continue;
+            }
+            let Some(foreground_rect) =
+                detect_solid_axis_aligned_rectangle(&masks[foreground_index], width, height)
+            else {
+                continue;
+            };
+            if !rect_strictly_contains_rect(base_rect, foreground_rect, 2) {
+                continue;
+            }
+            let Some(confidence) = overlay_rectangle_match_confidence(
+                &masks[base_index],
+                width,
+                height,
+                base_rect,
+                foreground_rect,
+            ) else {
+                continue;
+            };
+            let candidate = RectangleBehindRectangleOverlay {
+                base_rect,
+                base_fill: seeds[base_index],
+                foreground_rect,
+                foreground_fill: seeds[foreground_index],
+                confidence,
+            };
+            if best
+                .as_ref()
+                .map(|current| candidate.confidence > current.confidence)
+                .unwrap_or(true)
+            {
+                best = Some(candidate);
+            }
+        }
+    }
+
+    best
+}
+
+fn rect_strictly_contains_rect(outer: Rect, inner: Rect, margin: u32) -> bool {
+    let Some(min_x) = outer.x.checked_add(margin) else {
+        return false;
+    };
+    let Some(min_y) = outer.y.checked_add(margin) else {
+        return false;
+    };
+    let Some(max_x) = outer
+        .x
+        .checked_add(outer.width)
+        .and_then(|value| value.checked_sub(margin))
+    else {
+        return false;
+    };
+    let Some(max_y) = outer
+        .y
+        .checked_add(outer.height)
+        .and_then(|value| value.checked_sub(margin))
+    else {
+        return false;
+    };
+    let Some(inner_max_x) = inner.x.checked_add(inner.width) else {
+        return false;
+    };
+    let Some(inner_max_y) = inner.y.checked_add(inner.height) else {
+        return false;
+    };
+
+    inner.x >= min_x && inner.y >= min_y && inner_max_x <= max_x && inner_max_y <= max_y
+}
+
+fn overlay_rectangle_match_confidence(
+    base_mask: &[u8],
+    width: u32,
+    height: u32,
+    base_rect: Rect,
+    foreground_rect: Rect,
+) -> Option<f64> {
+    let mut mismatches = 0_u64;
+    let mut union = 0_u64;
+
+    for y in base_rect.y..(base_rect.y + base_rect.height) {
+        for x in base_rect.x..(base_rect.x + base_rect.width) {
+            let actual = is_on(base_mask, width, height, x, y);
+            let expected = !point_in_rect(x, y, foreground_rect);
+            if actual || expected {
+                union += 1;
+            }
+            if actual != expected {
+                mismatches += 1;
+            }
+        }
+    }
+
+    if union == 0 {
+        return None;
+    }
+    let mismatch_ratio = mismatches as f64 / union as f64;
+    (mismatch_ratio <= 0.01).then_some(1.0 - mismatch_ratio)
+}
+
+fn point_in_rect(x: u32, y: u32, rect: Rect) -> bool {
+    x >= rect.x && y >= rect.y && x < rect.x + rect.width && y < rect.y + rect.height
 }
 
 fn overlay_ellipse_match_confidence(
@@ -5240,6 +5447,69 @@ mod tests {
     }
 
     #[test]
+    fn detects_rectangle_behind_foreground_rectangle_as_layers() {
+        let width = 128;
+        let height = 112;
+        let base_rect = Rect {
+            x: 16,
+            y: 20,
+            width: 96,
+            height: 72,
+        };
+        let foreground_rect = Rect {
+            x: 68,
+            y: 38,
+            width: 24,
+            height: 36,
+        };
+        let base_fill = [29, 78, 216, 255];
+        let foreground_fill = [249, 115, 22, 255];
+        let raw = rectangle_rectangle_overlay_rgba(
+            width,
+            height,
+            base_rect,
+            foreground_rect,
+            base_fill,
+            foreground_fill,
+        );
+
+        let overlay = detect_rectangle_behind_rectangle_overlay(&raw, width, height, 0).unwrap();
+        assert_eq!(overlay.base_rect, base_rect);
+        assert_eq!(overlay.foreground_rect, foreground_rect);
+        assert_eq!(overlay.base_fill, base_fill);
+        assert_eq!(overlay.foreground_fill, foreground_fill);
+        assert!(overlay.confidence > 0.99);
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_rectangle_with_foreground_rectangle_layer"
+        );
+        assert_eq!(vectorization.path_count, 2);
+        assert_eq!(vectorization.node_count, 8);
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "rectangle");
+        assert_eq!(vectorization.scene_graph.nodes[1].kind, "rectangle");
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["construction"],
+            "amodal_full_rectangle"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[1].metadata["construction"],
+            "foreground_rectangle"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["z_order"],
+            serde_json::json!(0)
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[1].metadata["z_order"],
+            serde_json::json!(1)
+        );
+        assert!(vectorization.svg.matches("<rect").count() >= 2);
+        assert!(!vectorization.svg.contains("fill-rule=\"evenodd\""));
+    }
+
+    #[test]
     fn verifies_simple_polygon_against_mask() {
         let width = 8;
         let height = 8;
@@ -5444,6 +5714,29 @@ mod tests {
                     && x < rect.x + rect.width
                     && y < rect.y + rect.height
                 {
+                    raw.extend_from_slice(&base_fill);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+        raw
+    }
+
+    fn rectangle_rectangle_overlay_rgba(
+        width: u32,
+        height: u32,
+        base_rect: Rect,
+        foreground_rect: Rect,
+        base_fill: [u8; 4],
+        foreground_fill: [u8; 4],
+    ) -> Vec<u8> {
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                if point_in_rect(x, y, foreground_rect) {
+                    raw.extend_from_slice(&foreground_fill);
+                } else if point_in_rect(x, y, base_rect) {
                     raw.extend_from_slice(&base_fill);
                 } else {
                     raw.extend_from_slice(&[0, 0, 0, 0]);

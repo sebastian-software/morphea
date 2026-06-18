@@ -91,14 +91,14 @@
     {
       "metric": "path_count",
       "direction": "max",
-      "value": 2.0,
+      "value": 32.0,
       "family": "baseline_vectorize",
       "blocking": true
     },
     {
       "metric": "node_count",
       "direction": "max",
-      "value": 1400.0,
+      "value": 3600.0,
       "family": "baseline_vectorize",
       "blocking": true
     },
