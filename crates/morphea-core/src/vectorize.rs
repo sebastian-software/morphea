@@ -83,6 +83,22 @@ struct AxisAlignedStroke {
     x2: f64,
     y2: f64,
     width: f64,
+    linecap: StrokeLineCap,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StrokeLineCap {
+    Butt,
+    Round,
+}
+
+impl StrokeLineCap {
+    fn as_str(self) -> &'static str {
+        match self {
+            StrokeLineCap::Butt => "butt",
+            StrokeLineCap::Round => "round",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -205,6 +221,12 @@ pub fn vectorize_visible_alpha_editable_with_options(
     }
     let (mask, fill) = alpha_mask_and_dominant_fill(&raw);
     if let Some(rect) = detect_solid_axis_aligned_rectangle(&mask, width, height) {
+        if let Some(stroke) = axis_aligned_butt_cap_stroke_from_rect(rect) {
+            return Ok(
+                axis_aligned_stroke_vectorization(width, height, fill, stroke)
+                    .with_editability_metadata(),
+            );
+        }
         return Ok(rect_vectorization(width, height, fill, rect).with_editability_metadata());
     }
     if let Some(rects) = detect_axis_aligned_rectangle_components(&mask, width, height) {
@@ -1185,10 +1207,11 @@ fn axis_aligned_stroke_vectorization(
         format_number(stroke.y2)
     );
     let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}"><path d="{path_data}" fill="none" stroke="{}" stroke-width="{}" stroke-linecap="round"/></svg>
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}"><path d="{path_data}" fill="none" stroke="{}" stroke-width="{}" stroke-linecap="{}"/></svg>
 "#,
         rgba_to_css(stroke_color),
         format_number(stroke.width),
+        stroke.linecap.as_str(),
     );
     BaselineVectorization {
         svg,
@@ -1202,7 +1225,7 @@ fn axis_aligned_stroke_vectorization(
                 [
                     ("point_count", serde_json::json!(2)),
                     ("stroke_width", serde_json::json!(stroke.width)),
-                    ("linecap", serde_json::json!("round")),
+                    ("linecap", serde_json::json!(stroke.linecap.as_str())),
                 ],
             )],
         ),
@@ -2293,6 +2316,7 @@ fn axis_aligned_stroke_from_rounded_rect(rounded_rect: RoundedRect) -> Option<Ax
             x2: f64::from(rect.x) + width - radius,
             y2: center_y,
             width: height,
+            linecap: StrokeLineCap::Round,
         });
     }
 
@@ -2304,6 +2328,38 @@ fn axis_aligned_stroke_from_rounded_rect(rounded_rect: RoundedRect) -> Option<Ax
             x2: center_x,
             y2: f64::from(rect.y) + height - radius,
             width,
+            linecap: StrokeLineCap::Round,
+        });
+    }
+
+    None
+}
+
+fn axis_aligned_butt_cap_stroke_from_rect(rect: Rect) -> Option<AxisAlignedStroke> {
+    let width = f64::from(rect.width);
+    let height = f64::from(rect.height);
+    let center_x = f64::from(rect.x) + width / 2.0;
+    let center_y = f64::from(rect.y) + height / 2.0;
+
+    if width >= height * 6.0 {
+        return Some(AxisAlignedStroke {
+            x1: f64::from(rect.x),
+            y1: center_y,
+            x2: f64::from(rect.x) + width,
+            y2: center_y,
+            width: height,
+            linecap: StrokeLineCap::Butt,
+        });
+    }
+
+    if height >= width * 6.0 {
+        return Some(AxisAlignedStroke {
+            x1: center_x,
+            y1: f64::from(rect.y),
+            x2: center_x,
+            y2: f64::from(rect.y) + height,
+            width,
+            linecap: StrokeLineCap::Butt,
         });
     }
 
@@ -4452,6 +4508,7 @@ mod tests {
                 x2: 400.0,
                 y2: 256.0,
                 width: 40.0,
+                linecap: StrokeLineCap::Round,
             })
         );
 
@@ -4465,6 +4522,7 @@ mod tests {
                 x2: 400.0,
                 y2: 256.0,
                 width: 40.0,
+                linecap: StrokeLineCap::Round,
             },
         );
         assert_eq!(
@@ -4479,6 +4537,55 @@ mod tests {
             vectorization.scene_graph.nodes[0].metadata["linecap"],
             "round"
         );
+    }
+
+    #[test]
+    fn recovers_long_rectangle_as_butt_cap_stroke() {
+        let rect = Rect {
+            x: 112,
+            y: 236,
+            width: 288,
+            height: 40,
+        };
+        assert_eq!(
+            axis_aligned_butt_cap_stroke_from_rect(rect),
+            Some(AxisAlignedStroke {
+                x1: 112.0,
+                y1: 256.0,
+                x2: 400.0,
+                y2: 256.0,
+                width: 40.0,
+                linecap: StrokeLineCap::Butt,
+            })
+        );
+        assert_eq!(
+            axis_aligned_butt_cap_stroke_from_rect(Rect {
+                x: 112,
+                y: 168,
+                width: 288,
+                height: 176,
+            }),
+            None
+        );
+
+        let vectorization = axis_aligned_stroke_vectorization(
+            512,
+            512,
+            [9, 105, 218, 255],
+            AxisAlignedStroke {
+                x1: 112.0,
+                y1: 256.0,
+                x2: 400.0,
+                y2: 256.0,
+                width: 40.0,
+                linecap: StrokeLineCap::Butt,
+            },
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["linecap"],
+            "butt"
+        );
+        assert!(vectorization.svg.contains(r#"stroke-linecap="butt""#));
     }
 
     #[test]
