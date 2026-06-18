@@ -19,9 +19,11 @@ used through `morphea ai run-provider` to exercise the Python-to-Rust execution
 boundary before any model runtime is introduced.
 
 `ablation_proposal_provider.py` emits a valid non-empty bundle with one
-deterministic report-only grouping proposal. It gives `morphea eval
---ai-proposals` a concrete ablation input without enabling model execution or
-letting Python proposals alter deterministic scores.
+deterministic report-only proposal. It defaults to a grouping proposal and can
+emit mask, primitive, layer, repair, or material proposal types via
+`--proposal-type`. It gives `morphea eval --ai-proposals` a concrete ablation
+input without enabling model execution or letting Python proposals alter
+deterministic scores.
 
 Example:
 
@@ -37,6 +39,8 @@ cargo run -p morphea -- ai run-provider \
   --input-id fixtures/golden/mark-same-color-repeat-blocks/input-512.png \
   --input fixtures/golden/mark-same-color-repeat-blocks/input-512.png \
   --output /tmp/morphea-ablation-ai-proposals.json \
+  --provider-arg=--proposal-type \
+  --provider-arg grouping \
   --provider-arg=--mask-artifact \
   --provider-arg fixtures/golden/mark-same-color-repeat-blocks/masks/visible_shape_000.png
 

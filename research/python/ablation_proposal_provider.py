@@ -15,11 +15,52 @@ from pathlib import Path
 SCHEMA_VERSION = "1.0.0"
 PROVIDER_NAME = "morphea-ablation-python-provider"
 PROVIDER_VERSION = "0.1.0"
+PROPOSAL_TYPES = ("mask", "grouping", "primitive", "layer", "repair", "material")
+
+
+def proposal_metadata(proposal_type: str) -> dict:
+    metadata = {
+        "mode": "report_only_ablation_input",
+        "accepted_by_core": False,
+    }
+    metadata.update(
+        {
+            "mask": {
+                "hypothesis": "visible_mask_prior",
+                "proposal_family": "mask_prior",
+            },
+            "grouping": {
+                "hypothesis": "same_color_repetition_group",
+                "proposal_family": "grouping_hint",
+            },
+            "primitive": {
+                "hypothesis": "primitive_prior",
+                "proposal_family": "primitive_prior",
+                "primitive_kind": "rectangle",
+            },
+            "layer": {
+                "hypothesis": "layer_order_prior",
+                "proposal_family": "layer_hint",
+            },
+            "repair": {
+                "hypothesis": "repair_suggestion",
+                "proposal_family": "repair_hint",
+                "operation_type": "annotate_uncertainty",
+            },
+            "material": {
+                "hypothesis": "deferred_material_hint",
+                "proposal_family": "material_hint",
+                "strategy": "defer_material",
+            },
+        }[proposal_type]
+    )
+    return metadata
 
 
 def build_bundle(
     input_id: str,
     proposal_id: str,
+    proposal_type: str,
     confidence: float,
     candidate_svg: Path | None = None,
     input_path: Path | None = None,
@@ -50,6 +91,7 @@ def build_bundle(
         "purpose": "concrete_ablation_smoke",
         "ai_enabled": False,
         "report_only": True,
+        "proposal_type": proposal_type,
     }
     if input_path is not None:
         metadata["input_path"] = str(input_path)
@@ -68,7 +110,7 @@ def build_bundle(
         "proposals": [
             {
                 "proposal_id": proposal_id,
-                "proposal_type": "grouping",
+                "proposal_type": proposal_type,
                 "source": "python_provider",
                 "confidence": confidence,
                 "targets": [
@@ -82,11 +124,7 @@ def build_bundle(
                     },
                 ],
                 "artifacts": proposal_artifacts,
-                "metadata": {
-                    "hypothesis": "same_color_repetition_group",
-                    "mode": "report_only_ablation_input",
-                    "accepted_by_core": False,
-                },
+                "metadata": proposal_metadata(proposal_type),
             }
         ],
         "artifacts": [],
@@ -110,8 +148,14 @@ def main() -> None:
     parser.add_argument("--output", required=True, type=Path, help="Output JSON path.")
     parser.add_argument(
         "--proposal-id",
-        default="proposal_grouping_000",
+        default=None,
         help="Stable proposal identifier.",
+    )
+    parser.add_argument(
+        "--proposal-type",
+        choices=PROPOSAL_TYPES,
+        default="grouping",
+        help="Report-only proposal type to emit.",
     )
     parser.add_argument(
         "--confidence",
@@ -132,13 +176,15 @@ def main() -> None:
         help="Optional PNG mask artifact to attach to the proposal. Repeatable.",
     )
     args = parser.parse_args()
+    proposal_id = args.proposal_id or f"proposal_{args.proposal_type}_000"
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(
         json.dumps(
             build_bundle(
                 args.input_id,
-                args.proposal_id,
+                proposal_id,
+                args.proposal_type,
                 args.confidence,
                 args.candidate_svg,
                 args.input,
