@@ -11,7 +11,7 @@ use morphea_core::{
         LayerMaskBundle, LayerMaskOptions, analyze_raster_to_layer_mask_bundle,
         attach_visible_iou_from_ground_truth, write_layer_mask_bundle,
     },
-    schema::{ArtifactKind, ArtifactRef, SceneGroup},
+    schema::{ArtifactKind, ArtifactRef, SceneGroup, SceneNode},
     vectorize::{vectorize_visible_alpha_baseline, vectorize_visible_alpha_editable},
 };
 use std::{
@@ -211,6 +211,9 @@ struct VectorizeSmokeArgs {
     /// Minimum expected centerline stroke recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
     #[arg(long)]
     min_stroke_recovery: Option<f64>,
+    /// Minimum expected cutout/hole recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
+    #[arg(long)]
+    min_cutout_recovery: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -520,6 +523,9 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let min_stroke_recovery = args
         .min_stroke_recovery
         .unwrap_or_else(|| default_min_stroke_recovery(args.profile));
+    let min_cutout_recovery = args
+        .min_cutout_recovery
+        .unwrap_or_else(|| default_min_cutout_recovery(args.profile));
 
     let mut failed = Vec::new();
     let mut results = Vec::new();
@@ -551,12 +557,14 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
             );
             let group_recovery = group_recovery(&bundle.ground_truth.groups, &result.scene_groups);
             let stroke_recovery = stroke_recovery(&bundle.ground_truth, &result.primitive_kinds);
+            let cutout_recovery = cutout_recovery(&bundle.ground_truth, &result.scene_nodes);
             let passed = pixel_error
                 .map(|value| value <= max_pixel_error)
                 .unwrap_or(false)
                 && primitive_recovery >= min_primitive_recovery
                 && group_recovery >= min_group_recovery
-                && stroke_recovery >= min_stroke_recovery;
+                && stroke_recovery >= min_stroke_recovery
+                && cutout_recovery >= min_cutout_recovery;
             if !passed {
                 failed.push(format!("{}:{}", fixture.fixture_id, input.path));
             }
@@ -581,6 +589,11 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "recovered_strokes": recovered_stroke_count(&result.primitive_kinds),
                 "stroke_recovery": stroke_recovery,
             });
+            summary["cutout_metrics"] = serde_json::json!({
+                "expected_cutouts": expected_cutouts(&bundle.ground_truth),
+                "recovered_cutouts": recovered_cutout_count(&result.scene_nodes),
+                "cutout_recovery": cutout_recovery,
+            });
             let report_path = fixture_output.join("report.json");
             fs::write(&report_path, serde_json::to_string_pretty(&summary)?)
                 .with_context(|| format!("failed to write {}", report_path.display()))?;
@@ -594,6 +607,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "primitive_recovery": primitive_recovery,
                 "group_recovery": group_recovery,
                 "stroke_recovery": stroke_recovery,
+                "cutout_recovery": cutout_recovery,
                 "path_count": result.path_count,
                 "node_count": result.node_count,
                 "passed": passed,
@@ -611,6 +625,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
             "min_primitive_recovery": min_primitive_recovery,
             "min_group_recovery": min_group_recovery,
             "min_stroke_recovery": min_stroke_recovery,
+            "min_cutout_recovery": min_cutout_recovery,
             "fixtures": results,
         }))?
     );
@@ -628,6 +643,7 @@ struct VectorizeOutput {
     path_count: u32,
     node_count: u32,
     primitive_kinds: Vec<String>,
+    scene_nodes: Vec<SceneNode>,
     scene_groups: Vec<SceneGroup>,
 }
 
@@ -677,18 +693,18 @@ fn vectorize_to_output(
             },
             "artifacts": artifacts,
     });
+    let scene_nodes = vectorization.scene_graph.nodes;
+    let scene_groups = vectorization.scene_graph.groups;
+    let primitive_kinds = scene_nodes.iter().map(|node| node.kind.clone()).collect();
+
     Ok(VectorizeOutput {
         summary,
         pixel_error: comparison.metrics.pixel_error,
         path_count: vectorization.path_count,
         node_count: vectorization.node_count,
-        primitive_kinds: vectorization
-            .scene_graph
-            .nodes
-            .iter()
-            .map(|node| node.kind.clone())
-            .collect(),
-        scene_groups: vectorization.scene_graph.groups,
+        primitive_kinds,
+        scene_nodes,
+        scene_groups,
     })
 }
 
@@ -783,6 +799,28 @@ fn recovered_stroke_count(recovered_primitives: &[String]) -> usize {
         .count()
 }
 
+fn cutout_recovery(ground_truth: &GroundTruth, scene_nodes: &[SceneNode]) -> f64 {
+    let expected = expected_cutouts(ground_truth);
+    if expected == 0 {
+        return 1.0;
+    }
+
+    recovered_cutout_count(scene_nodes).min(expected) as f64 / expected as f64
+}
+
+fn expected_cutouts(ground_truth: &GroundTruth) -> usize {
+    ground_truth.topology.holes as usize
+}
+
+fn recovered_cutout_count(scene_nodes: &[SceneNode]) -> usize {
+    scene_nodes
+        .iter()
+        .filter_map(|node| node.metadata.get("cutout_count"))
+        .filter_map(|value| value.as_u64())
+        .map(|value| value as usize)
+        .sum()
+}
+
 fn default_min_primitive_recovery(profile: VectorizeProfile) -> f64 {
     match profile {
         VectorizeProfile::Faithful => 0.0,
@@ -798,6 +836,13 @@ fn default_min_group_recovery(profile: VectorizeProfile) -> f64 {
 }
 
 fn default_min_stroke_recovery(profile: VectorizeProfile) -> f64 {
+    match profile {
+        VectorizeProfile::Faithful => 0.0,
+        VectorizeProfile::Editable => 1.0,
+    }
+}
+
+fn default_min_cutout_recovery(profile: VectorizeProfile) -> f64 {
     match profile {
         VectorizeProfile::Faithful => 0.0,
         VectorizeProfile::Editable => 1.0,
@@ -919,6 +964,33 @@ mod tests {
     }
 
     #[test]
+    fn cutout_recovery_counts_node_cutout_metadata() {
+        let mut ground_truth = GroundTruth {
+            schema_version: SCHEMA_VERSION.to_owned(),
+            fixture_id: "cutout-test".to_owned(),
+            viewport: Default::default(),
+            palette: vec![],
+            shapes: vec![],
+            groups: vec![],
+            topology: Default::default(),
+            metadata: Default::default(),
+        };
+        ground_truth.topology.holes = 1;
+
+        let recovered = vec![SceneNode {
+            node_id: "node_000".to_owned(),
+            kind: "ring".to_owned(),
+            parent_group: None,
+            metadata: [("cutout_count".to_owned(), serde_json::json!(1))]
+                .into_iter()
+                .collect(),
+        }];
+
+        assert_eq!(cutout_recovery(&ground_truth, &recovered), 1.0);
+        assert_eq!(cutout_recovery(&ground_truth, &[]), 0.0);
+    }
+
+    #[test]
     fn faithful_smoke_defaults_to_reporting_primitive_recovery() {
         assert_eq!(
             default_min_primitive_recovery(VectorizeProfile::Faithful),
@@ -952,6 +1024,16 @@ mod tests {
     #[test]
     fn editable_smoke_defaults_to_full_stroke_recovery_gate() {
         assert_eq!(default_min_stroke_recovery(VectorizeProfile::Editable), 1.0);
+    }
+
+    #[test]
+    fn faithful_smoke_defaults_to_reporting_cutout_recovery() {
+        assert_eq!(default_min_cutout_recovery(VectorizeProfile::Faithful), 0.0);
+    }
+
+    #[test]
+    fn editable_smoke_defaults_to_full_cutout_recovery_gate() {
+        assert_eq!(default_min_cutout_recovery(VectorizeProfile::Editable), 1.0);
     }
 
     #[test]

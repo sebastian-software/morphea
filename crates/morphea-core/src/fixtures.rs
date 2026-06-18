@@ -608,6 +608,13 @@ impl PrimitiveFixtureSpec {
                     blocking: true,
                 },
                 MetricGate {
+                    metric: "cutout_recovery".to_owned(),
+                    direction: MetricDirection::Min,
+                    value: None,
+                    family: "structure".to_owned(),
+                    blocking: true,
+                },
+                MetricGate {
                     metric: "connected_components_actual".to_owned(),
                     direction: MetricDirection::Equal,
                     value: Some(self.connected_components as f64),
