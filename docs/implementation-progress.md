@@ -238,6 +238,10 @@ Yes. `eval --baseline-vectorize` already enforces topology gates through `expect
 
 Yes. `path_count` and `node_count` were already reported, but M3 requires clean high-quality inputs to avoid path explosion, not merely describe it. `vectorize smoke --profile editable` now defaults to `max_path_count = 16` and `max_node_count = 64`, while faithful smoke keeps those counts report-only because the faithful contour profile is allowed to preserve pixels with many nodes.
 
+### Should the SceneGraph carry an explicit editability cost now?
+
+Yes, as a simple first scoring hook. Public vectorization outputs now annotate `SceneGraph.metadata` with `path_count`, `node_count`, `editability_cost`, and `editability_cost_model`. The current cost is intentionally simple: `node_count + 4 * path_count`. It is not the final candidate scorer, but it gives later renderer-verified primitive candidates, correction operations, and review tooling a stable machine-readable place to compare faithful but node-heavy constructions against editable ones.
+
 ### Should LayerMaskBundle expose antialias ratios directly?
 
 Yes. Raw `uncertain_pixels` and `artifact_risk_pixels` are useful, but reviewers and later scorers should not have to infer coverage severity by hand. `ImageEvidence.antialias` now reports opaque visible pixels, partial-alpha pixels, partial-alpha ratio, and artifact-risk ratio against visible pixels. `analyze smoke` also surfaces the ratio fields in its fixture summary so coverage regressions are visible without opening every bundle. This keeps M2's "effective raster evidence" explicit before low-resolution or noisy-input heuristics are added.

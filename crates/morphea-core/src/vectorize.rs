@@ -60,6 +60,30 @@ pub struct BaselineVectorization {
     pub scene_graph: SceneGraph,
 }
 
+impl BaselineVectorization {
+    fn with_editability_metadata(mut self) -> Self {
+        self.scene_graph
+            .metadata
+            .insert("path_count".to_owned(), serde_json::json!(self.path_count));
+        self.scene_graph
+            .metadata
+            .insert("node_count".to_owned(), serde_json::json!(self.node_count));
+        self.scene_graph.metadata.insert(
+            "editability_cost".to_owned(),
+            serde_json::json!(editability_cost(self.path_count, self.node_count)),
+        );
+        self.scene_graph.metadata.insert(
+            "editability_cost_model".to_owned(),
+            serde_json::json!("node_count + 4 * path_count"),
+        );
+        self
+    }
+}
+
+fn editability_cost(path_count: u32, node_count: u32) -> u32 {
+    node_count + (path_count * 4)
+}
+
 pub fn vectorize_visible_alpha_to_svg(
     input_path: impl AsRef<Path>,
 ) -> Result<String, VectorizeError> {
@@ -70,7 +94,7 @@ pub fn vectorize_visible_alpha_baseline(
     input_path: impl AsRef<Path>,
 ) -> Result<BaselineVectorization, VectorizeError> {
     let (width, height, raw) = load_rgba_input(input_path)?;
-    Ok(faithful_baseline_from_rgba(&raw, width, height, 8))
+    Ok(faithful_baseline_from_rgba(&raw, width, height, 8).with_editability_metadata())
 }
 
 pub fn vectorize_visible_alpha_editable(
@@ -78,36 +102,41 @@ pub fn vectorize_visible_alpha_editable(
 ) -> Result<BaselineVectorization, VectorizeError> {
     let (width, height, raw) = load_rgba_input(input_path)?;
     if dominant_opaque_color_seeds(&raw).len() > 1 {
-        return Ok(color_segment_editable_from_rgba(&raw, width, height, 8));
+        return Ok(
+            color_segment_editable_from_rgba(&raw, width, height, 8).with_editability_metadata()
+        );
     }
     let (mask, fill) = alpha_mask_and_dominant_fill(&raw);
     if let Some(rect) = detect_solid_axis_aligned_rectangle(&mask, width, height) {
-        return Ok(rect_vectorization(width, height, fill, rect));
+        return Ok(rect_vectorization(width, height, fill, rect).with_editability_metadata());
     }
     if let Some(rects) = detect_axis_aligned_rectangle_components(&mask, width, height) {
-        return Ok(rectangles_vectorization(width, height, fill, &rects));
+        return Ok(
+            rectangles_vectorization(width, height, fill, &rects).with_editability_metadata()
+        );
     }
     if let Some(ellipse) = detect_solid_axis_aligned_ellipse(&mask, width, height) {
-        return Ok(ellipse_vectorization(width, height, fill, ellipse));
+        return Ok(ellipse_vectorization(width, height, fill, ellipse).with_editability_metadata());
     }
     if let Some(rounded_rect) = detect_solid_axis_aligned_rounded_rect(&mask, width, height) {
         if let Some(stroke) = axis_aligned_stroke_from_rounded_rect(rounded_rect) {
-            return Ok(axis_aligned_stroke_vectorization(
-                width, height, fill, stroke,
-            ));
+            return Ok(
+                axis_aligned_stroke_vectorization(width, height, fill, stroke)
+                    .with_editability_metadata(),
+            );
         }
-        return Ok(rounded_rect_vectorization(
-            width,
-            height,
-            fill,
-            rounded_rect,
-        ));
+        return Ok(
+            rounded_rect_vectorization(width, height, fill, rounded_rect)
+                .with_editability_metadata(),
+        );
     }
     if let Some(stroke) = detect_symmetric_v_polyline_stroke(&mask, width, height) {
-        return Ok(polyline_stroke_vectorization(width, height, fill, &stroke));
+        return Ok(
+            polyline_stroke_vectorization(width, height, fill, &stroke).with_editability_metadata()
+        );
     }
     if let Some(ring) = detect_concentric_circle_ring(&mask, width, height) {
-        return Ok(circle_ring_vectorization(width, height, fill, ring));
+        return Ok(circle_ring_vectorization(width, height, fill, ring).with_editability_metadata());
     }
     if let Some(star) = detect_upright_star(&mask, width, height) {
         return Ok(named_polygon_vectorization(
@@ -117,16 +146,19 @@ pub fn vectorize_visible_alpha_editable(
             &star,
             "star",
             "editable_star",
-        ));
+        )
+        .with_editability_metadata());
     }
     if let Some(pentagon) = detect_upright_pentagon(&mask, width, height) {
-        return Ok(polygon_vectorization(width, height, fill, &pentagon));
+        return Ok(
+            polygon_vectorization(width, height, fill, &pentagon).with_editability_metadata()
+        );
     }
     if let Some(polygon) = detect_simple_polygon(&mask, width, height, 4) {
-        return Ok(polygon_vectorization(width, height, fill, &polygon));
+        return Ok(polygon_vectorization(width, height, fill, &polygon).with_editability_metadata());
     }
 
-    Ok(contour_baseline_from_mask(&mask, width, height, fill))
+    Ok(contour_baseline_from_mask(&mask, width, height, fill).with_editability_metadata())
 }
 
 fn alpha_mask_and_dominant_fill(raw: &[u8]) -> (Vec<u8>, [u8; 4]) {
@@ -1706,6 +1738,30 @@ mod tests {
         );
         assert!(vectorization.svg.contains(r##"fill="#1f6feb""##));
         assert!(vectorization.svg.contains(r##"fill="#d73a49""##));
+    }
+
+    #[test]
+    fn editability_metadata_records_path_node_and_cost_counts() {
+        let vectorization = rect_vectorization(
+            8,
+            8,
+            [31, 111, 235, 255],
+            Rect {
+                x: 1,
+                y: 2,
+                width: 3,
+                height: 4,
+            },
+        )
+        .with_editability_metadata();
+
+        assert_eq!(vectorization.scene_graph.metadata["path_count"], 1);
+        assert_eq!(vectorization.scene_graph.metadata["node_count"], 4);
+        assert_eq!(vectorization.scene_graph.metadata["editability_cost"], 8);
+        assert_eq!(
+            vectorization.scene_graph.metadata["editability_cost_model"],
+            "node_count + 4 * path_count"
+        );
     }
 
     #[test]
