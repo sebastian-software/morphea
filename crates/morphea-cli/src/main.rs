@@ -151,6 +151,9 @@ struct AnalyzeSmokeArgs {
     /// Minimum best visible IoU required for each fixture with visible masks.
     #[arg(long, default_value_t = 0.99)]
     min_visible_iou: f64,
+    /// Minimum visible pixels that must be assignable to accepted palette seeds.
+    #[arg(long, default_value_t = default_min_palette_assigned_ratio())]
+    min_palette_assigned_ratio: f64,
     /// Maximum exact RGBA palette entries to keep.
     #[arg(long, default_value_t = 16)]
     max_palette_entries: usize,
@@ -401,9 +404,13 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
             let best_iou = max_visible_iou(&analyzed);
             let min_visible_iou =
                 scaled_min_visible_iou(args.min_visible_iou, input.width.max(input.height));
-            let passed = best_iou
+            let visible_iou_passed = best_iou
                 .map(|value| value >= min_visible_iou)
                 .unwrap_or(true);
+            let palette_assigned_ratio = analyzed.image.palette_assignment.assigned_visible_ratio;
+            let palette_assignment_passed =
+                palette_assigned_ratio >= args.min_palette_assigned_ratio;
+            let passed = visible_iou_passed && palette_assignment_passed;
             if !passed {
                 failed.push(format!("{}:{}", fixture.fixture_id, input.path));
             }
@@ -415,11 +422,14 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
                 "visible_pixels": analyzed.image.visible_pixels,
                 "partial_alpha_ratio": analyzed.image.antialias.partial_alpha_ratio,
                 "artifact_risk_ratio": analyzed.image.antialias.artifact_risk_ratio,
-                "palette_assigned_visible_ratio": analyzed.image.palette_assignment.assigned_visible_ratio,
+                "palette_assigned_visible_ratio": palette_assigned_ratio,
+                "min_palette_assigned_ratio": args.min_palette_assigned_ratio,
+                "palette_assignment_passed": palette_assignment_passed,
                 "palette_unassigned_visible_pixels": analyzed.image.palette_assignment.unassigned_visible_pixels,
                 "correction_operations": analyzed.correction_operations.len(),
                 "max_visible_iou": best_iou,
                 "min_visible_iou": min_visible_iou,
+                "visible_iou_passed": visible_iou_passed,
                 "passed": passed,
             }));
         }
@@ -431,6 +441,7 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
             "passed": failed.is_empty(),
             "output": args.output,
             "min_visible_iou": args.min_visible_iou,
+            "min_palette_assigned_ratio": args.min_palette_assigned_ratio,
             "fixtures": results,
         }))?
     );
@@ -863,6 +874,10 @@ fn default_min_cutout_recovery(profile: VectorizeProfile) -> f64 {
     }
 }
 
+fn default_min_palette_assigned_ratio() -> f64 {
+    0.98
+}
+
 fn scaled_pixel_error_gate(base_max_pixel_error: f64, longest_side: u32) -> f64 {
     if longest_side == 0 {
         return base_max_pixel_error;
@@ -1083,6 +1098,11 @@ mod tests {
     #[test]
     fn editable_smoke_defaults_to_full_cutout_recovery_gate() {
         assert_eq!(default_min_cutout_recovery(VectorizeProfile::Editable), 1.0);
+    }
+
+    #[test]
+    fn analyze_smoke_defaults_to_strict_palette_assignment_gate() {
+        assert_eq!(default_min_palette_assigned_ratio(), 0.98);
     }
 
     #[test]
