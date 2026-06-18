@@ -2199,6 +2199,7 @@ fn construction_decision_count(decisions: &serde_json::Value) -> usize {
 }
 
 fn svg_compatibility_report(svg: &str, profile: VectorizeProfile) -> serde_json::Value {
+    let external_references = svg_external_reference_values(svg);
     let checks = vec![
         compatibility_check(
             "svg_root",
@@ -2220,6 +2221,11 @@ fn svg_compatibility_report(svg: &str, profile: VectorizeProfile) -> serde_json:
             !svg.contains("<foreignObject") && !svg.contains("<foreignobject"),
             "export does not include foreignObject elements",
         ),
+        compatibility_check(
+            "no_external_references",
+            external_references.is_empty(),
+            "export does not reference external files or URLs",
+        ),
     ];
     let passed = checks
         .iter()
@@ -2229,6 +2235,54 @@ fn svg_compatibility_report(svg: &str, profile: VectorizeProfile) -> serde_json:
         "passed": passed,
         "checks": checks,
     })
+}
+
+fn svg_external_reference_values(svg: &str) -> Vec<String> {
+    let lower = svg.to_ascii_lowercase();
+    let mut references = BTreeSet::new();
+    for attribute in ["href", "xlink:href"] {
+        let mut search_start = 0;
+        while let Some(offset) = lower[search_start..].find(attribute) {
+            let attribute_start = search_start + offset;
+            let mut cursor = attribute_start + attribute.len();
+            cursor = skip_ascii_whitespace(&lower, cursor);
+            if lower.as_bytes().get(cursor) != Some(&b'=') {
+                search_start = cursor;
+                continue;
+            }
+            cursor = skip_ascii_whitespace(&lower, cursor + 1);
+            let Some(quote) = lower.as_bytes().get(cursor).copied() else {
+                break;
+            };
+            if quote != b'"' && quote != b'\'' {
+                search_start = cursor + 1;
+                continue;
+            }
+            let value_start = cursor + 1;
+            let Some(value_end_offset) = lower[value_start..].find(quote as char) else {
+                break;
+            };
+            let value_end = value_start + value_end_offset;
+            let value = &svg[value_start..value_end];
+            let trimmed = value.trim();
+            if !trimmed.is_empty() && !trimmed.starts_with('#') {
+                references.insert(trimmed.to_owned());
+            }
+            search_start = value_end + 1;
+        }
+    }
+    references.into_iter().collect()
+}
+
+fn skip_ascii_whitespace(value: &str, mut cursor: usize) -> usize {
+    while value
+        .as_bytes()
+        .get(cursor)
+        .is_some_and(u8::is_ascii_whitespace)
+    {
+        cursor += 1;
+    }
+    cursor
 }
 
 fn compatibility_check(name: &str, passed: bool, message: &str) -> serde_json::Value {
@@ -4098,12 +4152,40 @@ mod tests {
     }
 
     #[test]
+    fn svg_compatibility_accepts_local_use_references() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"><defs><circle id="dot" r="1"/></defs><use href="#dot"/></svg>"##;
+        let report = svg_compatibility_report(svg, VectorizeProfile::Editable);
+        assert_eq!(svg_external_reference_values(svg), Vec::<String>::new());
+        assert_eq!(report["passed"].as_bool(), Some(true));
+    }
+
+    #[test]
     fn svg_compatibility_rejects_embedded_raster_export() {
         let report = svg_compatibility_report(
             r##"<svg xmlns="http://www.w3.org/2000/svg"><image href="fallback.png"/></svg>"##,
             VectorizeProfile::Faithful,
         );
         assert_eq!(report["passed"].as_bool(), Some(false));
+    }
+
+    #[test]
+    fn svg_compatibility_rejects_external_references() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"><use href="sprites.svg#dot"/><use xlink:href='https://example.test/icon.svg#dot'/></svg>"##;
+        let report = svg_compatibility_report(svg, VectorizeProfile::Editable);
+        assert_eq!(
+            svg_external_reference_values(svg),
+            vec![
+                "https://example.test/icon.svg#dot".to_owned(),
+                "sprites.svg#dot".to_owned()
+            ]
+        );
+        assert_eq!(report["passed"].as_bool(), Some(false));
+        let checks = report["checks"].as_array().unwrap();
+        let external_check = checks
+            .iter()
+            .find(|check| check["name"] == "no_external_references")
+            .unwrap();
+        assert_eq!(external_check["passed"].as_bool(), Some(false));
     }
 
     #[test]
