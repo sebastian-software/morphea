@@ -21,6 +21,7 @@ def build_bundle(
     proposal_id: str,
     confidence: float,
     candidate_svg: Path | None = None,
+    input_path: Path | None = None,
 ) -> dict:
     proposal_artifacts = []
     if candidate_svg is not None:
@@ -33,6 +34,13 @@ def build_bundle(
                 "sha256": None,
             }
         )
+    metadata = {
+        "purpose": "concrete_ablation_smoke",
+        "ai_enabled": False,
+        "report_only": True,
+    }
+    if input_path is not None:
+        metadata["input_path"] = str(input_path)
 
     return {
         "schema_version": SCHEMA_VERSION,
@@ -68,11 +76,7 @@ def build_bundle(
             }
         ],
         "artifacts": [],
-        "metadata": {
-            "purpose": "concrete_ablation_smoke",
-            "ai_enabled": False,
-            "report_only": True,
-        },
+        "metadata": metadata,
     }
 
 
@@ -88,6 +92,7 @@ def main() -> None:
         description="Emit a non-empty Morphea AiProposalBundle JSON artifact."
     )
     parser.add_argument("--input-id", required=True, help="Input raster or fixture input ID.")
+    parser.add_argument("--input", type=Path, help="Optional input raster path.")
     parser.add_argument("--output", required=True, type=Path, help="Output JSON path.")
     parser.add_argument(
         "--proposal-id",
@@ -115,6 +120,7 @@ def main() -> None:
                 args.proposal_id,
                 args.confidence,
                 args.candidate_svg,
+                args.input,
             ),
             indent=2,
         )

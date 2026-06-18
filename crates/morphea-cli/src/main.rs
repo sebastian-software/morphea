@@ -117,6 +117,9 @@ struct RunAiProviderArgs {
     /// Input raster or fixture input identifier passed to the provider.
     #[arg(long)]
     input_id: String,
+    /// Optional input raster path forwarded to providers that need file access.
+    #[arg(long)]
+    input: Option<PathBuf>,
     /// Output path where the provider must write an AiProposalBundle JSON artifact.
     #[arg(long)]
     output: PathBuf,
@@ -397,10 +400,15 @@ fn run_ai_provider(args: RunAiProviderArgs) -> anyhow::Result<()> {
     }
 
     let started = Instant::now();
-    let process_output = ProcessCommand::new(&args.python)
+    let mut command = ProcessCommand::new(&args.python);
+    command
         .arg(&args.provider)
         .arg("--input-id")
-        .arg(&args.input_id)
+        .arg(&args.input_id);
+    if let Some(input) = &args.input {
+        command.arg("--input").arg(input);
+    }
+    let process_output = command
         .arg("--output")
         .arg(&args.output)
         .args(&args.provider_args)
@@ -435,6 +443,7 @@ fn run_ai_provider(args: RunAiProviderArgs) -> anyhow::Result<()> {
             "python": args.python,
             "bundle": args.output,
             "input_id": bundle.input_id,
+            "input": args.input,
             "provider": bundle.provider,
             "proposal_count": bundle.proposals.len(),
             "artifact_count": bundle.artifacts.len(),
@@ -4419,10 +4428,12 @@ mod tests {
             fs::remove_dir_all(&dir).unwrap();
         }
         let bundle_path = dir.join("ai_proposals.json");
+        let input_path = dir.join("input.png");
 
         run_ai_provider(RunAiProviderArgs {
             provider,
             input_id: "fixture/input-512.png".to_owned(),
+            input: Some(input_path.clone()),
             output: bundle_path.clone(),
             python: PathBuf::from("python3"),
             provider_args: vec![],
@@ -4433,6 +4444,10 @@ mod tests {
         assert_eq!(bundle.input_id, "fixture/input-512.png");
         assert_eq!(bundle.provider.name, "morphea-empty-python-provider");
         assert_eq!(bundle.proposals.len(), 0);
+        assert_eq!(
+            bundle.metadata.get("input_path"),
+            Some(&serde_json::json!(input_path.to_string_lossy()))
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 

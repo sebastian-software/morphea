@@ -515,6 +515,11 @@ forwards optional provider-specific arguments, and validates the emitted
 boundary into an executable opt-in command while keeping real model runtimes out
 of the deterministic core and smoke gates.
 
+Current status update: `morphea ai run-provider` can also forward an optional
+`--input <path>` argument to provider scripts. The example Python providers
+accept it and reflect the path in bundle metadata, giving future providers a
+stable file-access hook without overloading provider-specific arguments.
+
 Current status update: `research/python/empty_proposal_provider.py` now emits a
 valid empty proposal bundle that the Rust CLI can validate. This proves the
 file-based provider boundary before adding model dependencies.

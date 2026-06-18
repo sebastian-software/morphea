@@ -28,12 +28,14 @@ Example:
 ```bash
 cargo run -p morphea -- ai run-provider \
   --provider research/python/empty_proposal_provider.py \
-  --input-id input-512.png \
+  --input-id fixtures/golden/mark-same-color-repeat-blocks/input-512.png \
+  --input fixtures/golden/mark-same-color-repeat-blocks/input-512.png \
   --output /tmp/morphea-empty-ai-proposals.json
 
 cargo run -p morphea -- ai run-provider \
   --provider research/python/ablation_proposal_provider.py \
   --input-id fixtures/golden/mark-same-color-repeat-blocks/input-512.png \
+  --input fixtures/golden/mark-same-color-repeat-blocks/input-512.png \
   --output /tmp/morphea-ablation-ai-proposals.json
 
 cargo run -p morphea -- eval fixtures/golden/mark-same-color-repeat-blocks \
