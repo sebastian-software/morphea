@@ -51,6 +51,9 @@ pub fn vectorize_visible_alpha_editable(
     if let Some(ellipse) = detect_solid_axis_aligned_ellipse(&mask, width, height) {
         return Ok(ellipse_vectorization(width, height, fill, ellipse));
     }
+    if let Some(polygon) = detect_simple_polygon(&mask, width, height, 5) {
+        return Ok(polygon_vectorization(width, height, fill, &polygon));
+    }
 
     Ok(contour_baseline_from_mask(&mask, width, height, fill))
 }
@@ -168,6 +171,29 @@ fn ellipse_vectorization(
     }
 }
 
+fn polygon_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    fill: [u8; 4],
+    points: &[Point],
+) -> BaselineVectorization {
+    let point_data = points
+        .iter()
+        .map(|point| format!("{},{}", point.x, point.y))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}"><polygon points="{point_data}" fill="{}"/></svg>
+"#,
+        rgba_to_css(fill),
+    );
+    BaselineVectorization {
+        svg,
+        path_count: 1,
+        node_count: points.len() as u32,
+    }
+}
+
 fn detect_solid_axis_aligned_rectangle(mask: &[u8], width: u32, height: u32) -> Option<Rect> {
     let (rect, visible) = visible_bounding_rect(mask, width, height)?;
 
@@ -176,6 +202,41 @@ fn detect_solid_axis_aligned_rectangle(mask: &[u8], width: u32, height: u32) -> 
     }
 
     Some(rect)
+}
+
+fn detect_simple_polygon(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    max_nodes: usize,
+) -> Option<Vec<Point>> {
+    let paths = trace_mask_to_svg_paths(mask, width, height);
+    if paths.len() != 1 {
+        return None;
+    }
+
+    let points = trace_mask_to_points(mask, width, height)?;
+    let simplified = simplify_polygon(points, 5.0);
+    if (3..=max_nodes).contains(&simplified.len()) {
+        Some(simplified)
+    } else {
+        None
+    }
+}
+
+fn trace_mask_to_points(mask: &[u8], width: u32, height: u32) -> Option<Vec<Point>> {
+    let mut edges: BTreeMap<Point, Vec<Point>> = contour_edges(mask, width, height);
+    let start = edges.keys().next().copied()?;
+    let mut points = vec![start];
+    let mut current = start;
+    while let Some(next) = pop_edge(&mut edges, current) {
+        current = next;
+        if current == start {
+            break;
+        }
+        points.push(current);
+    }
+    Some(points)
 }
 
 fn detect_solid_axis_aligned_ellipse(mask: &[u8], width: u32, height: u32) -> Option<Ellipse> {
@@ -267,6 +328,31 @@ pub struct TracedPath {
 
 pub fn trace_mask_to_svg_paths(mask: &[u8], width: u32, height: u32) -> Vec<TracedPath> {
     debug_assert_eq!(mask.len(), (width * height) as usize);
+    let mut edges = contour_edges(mask, width, height);
+
+    let mut paths = vec![];
+    while let Some(start) = edges.keys().next().copied() {
+        let mut points = vec![start];
+        let mut current = start;
+        while let Some(next) = pop_edge(&mut edges, current) {
+            current = next;
+            if current == start {
+                break;
+            }
+            points.push(current);
+        }
+        if points.len() >= 3 {
+            let simplified = simplify_collinear(points);
+            paths.push(TracedPath {
+                data: points_to_svg_path(&simplified),
+                node_count: simplified.len() as u32,
+            });
+        }
+    }
+    paths
+}
+
+fn contour_edges(mask: &[u8], width: u32, height: u32) -> BTreeMap<Point, Vec<Point>> {
     let mut edges: BTreeMap<Point, Vec<Point>> = BTreeMap::new();
 
     for y in 0..height {
@@ -298,26 +384,7 @@ pub fn trace_mask_to_svg_paths(mask: &[u8], width: u32, height: u32) -> Vec<Trac
         }
     }
 
-    let mut paths = vec![];
-    while let Some(start) = edges.keys().next().copied() {
-        let mut points = vec![start];
-        let mut current = start;
-        while let Some(next) = pop_edge(&mut edges, current) {
-            current = next;
-            if current == start {
-                break;
-            }
-            points.push(current);
-        }
-        if points.len() >= 3 {
-            let simplified = simplify_collinear(points);
-            paths.push(TracedPath {
-                data: points_to_svg_path(&simplified),
-                node_count: simplified.len() as u32,
-            });
-        }
-    }
-    paths
+    edges
 }
 
 fn is_on(mask: &[u8], width: u32, height: u32, x: u32, y: u32) -> bool {
@@ -363,6 +430,77 @@ fn simplify_collinear(points: Vec<Point>) -> Vec<Point> {
         }
     }
     simplified
+}
+
+fn simplify_polygon(points: Vec<Point>, tolerance: f64) -> Vec<Point> {
+    let points = simplify_collinear(points);
+    if points.len() <= 3 {
+        return points;
+    }
+
+    let anchor = lowest_then_leftmost_point_index(&points);
+    let mut open = Vec::with_capacity(points.len() + 1);
+    open.extend_from_slice(&points[anchor..]);
+    open.extend_from_slice(&points[..=anchor]);
+    let simplified = rdp_points(&open, tolerance);
+    simplified[..simplified.len().saturating_sub(1)].to_vec()
+}
+
+fn lowest_then_leftmost_point_index(points: &[Point]) -> usize {
+    points
+        .iter()
+        .enumerate()
+        .max_by_key(|(_, point)| (point.y, std::cmp::Reverse(point.x)))
+        .map(|(index, _)| index)
+        .unwrap_or(0)
+}
+
+fn rdp_points(points: &[Point], tolerance: f64) -> Vec<Point> {
+    if points.len() <= 2 {
+        return points.to_vec();
+    }
+
+    let first = points[0];
+    let last = points[points.len() - 1];
+    let mut max_distance = 0.0;
+    let mut split_index = 0;
+    for (index, point) in points
+        .iter()
+        .enumerate()
+        .skip(1)
+        .take(points.len().saturating_sub(2))
+    {
+        let distance = point_line_distance(*point, first, last);
+        if distance > max_distance {
+            max_distance = distance;
+            split_index = index;
+        }
+    }
+
+    if max_distance <= tolerance {
+        vec![first, last]
+    } else {
+        let mut left = rdp_points(&points[..=split_index], tolerance);
+        let right = rdp_points(&points[split_index..], tolerance);
+        left.pop();
+        left.extend(right);
+        left
+    }
+}
+
+fn point_line_distance(point: Point, start: Point, end: Point) -> f64 {
+    let px = f64::from(point.x);
+    let py = f64::from(point.y);
+    let sx = f64::from(start.x);
+    let sy = f64::from(start.y);
+    let ex = f64::from(end.x);
+    let ey = f64::from(end.y);
+    let dx = ex - sx;
+    let dy = ey - sy;
+    if dx.abs() < f64::EPSILON && dy.abs() < f64::EPSILON {
+        return ((px - sx).powi(2) + (py - sy).powi(2)).sqrt();
+    }
+    ((dy * px - dx * py + ex * sy - ey * sx).abs()) / (dx * dx + dy * dy).sqrt()
 }
 
 fn points_to_svg_path(points: &[Point]) -> String {
@@ -509,5 +647,21 @@ mod tests {
     #[test]
     fn formats_integer_like_number_without_decimal() {
         assert_eq!(format_number(144.0), "144");
+    }
+
+    #[test]
+    fn simplifies_stair_stepped_triangle_to_three_points() {
+        let points = vec![
+            Point { x: 0, y: 4 },
+            Point { x: 1, y: 3 },
+            Point { x: 1, y: 2 },
+            Point { x: 2, y: 1 },
+            Point { x: 2, y: 0 },
+            Point { x: 3, y: 1 },
+            Point { x: 3, y: 2 },
+            Point { x: 4, y: 3 },
+            Point { x: 4, y: 4 },
+        ];
+        assert_eq!(simplify_polygon(points, 1.0).len(), 3);
     }
 }

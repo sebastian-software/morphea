@@ -13,7 +13,7 @@ This document records implementation progress against [Implementation Milestones
 | M1a Fixture generator and schemas | Started | `morphea fixtures generate` creates ten primitive Golden fixture bundles with SVG, PNGs, visible masks, ground truth, and expected metrics. |
 | M1b Evaluation harness | Started | `eval` renders `source.svg` with `resvg`, compares it against the first fixture raster, reports pixel/local max/edge error, emits gate results, and can emit rendered-source, heatmap, and edge-diff artifacts. `eval --baseline-vectorize` records current vectorizer render/editability metrics and enforces baseline-specific gates. |
 | M2 Raster evidence and LayerMaskBundle baseline | Started | `analyze` emits exact palette evidence, dominant color-family segments, segment masks, segment/background/uncertainty/artifact-risk overlays, and visible segment IoU when fixture ground truth is provided. `analyze smoke` runs the pass across Golden fixtures with a best-visible-IoU gate. |
-| M3 Baseline Shape Vectorizer | Started | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks and reports path/node counts plus render metrics against the input raster. `--profile editable` currently recovers exact solid axis-aligned rectangles, circles, and ellipses, and otherwise falls back to faithful contours. |
+| M3 Baseline Shape Vectorizer | Started | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks and reports path/node counts plus render metrics against the input raster. `--profile editable` currently recovers exact solid axis-aligned rectangles, circles, ellipses, triangles, and transformed quadrilaterals, and otherwise falls back to faithful contours. |
 
 ## Implemented Artifacts
 
@@ -114,6 +114,10 @@ Yes. Clean circle and ellipse fixtures are high-value editability wins: they rep
 ### Should vectorization have its own smoke command?
 
 Yes. `eval smoke --baseline-vectorize` protects the faithful baseline through `EvaluationReport`, while `vectorize smoke` exercises the public vectorization command surface and supports profile-specific checks such as `--profile editable`. This keeps CLI regressions visible separately from core report generation.
+
+### Should polygon recovery accept every low-node approximation?
+
+No. The current editable polygon recovery accepts only simple single-contour masks that simplify to three to five points within the render gate. This recovers the triangle and transformed quadrilateral fixtures, but leaves the current pentagon fixture on the faithful fallback because the first approximation exceeded the pixel-error gate. That is preferable to shipping a cleaner but visibly worse edit primitive.
 
 ## Next Implementation Steps
 
