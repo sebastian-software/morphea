@@ -4803,6 +4803,69 @@ mod tests {
     }
 
     #[test]
+    fn nonuniform_repeated_triangles_stay_non_instance_group() {
+        let width = 512;
+        let height = 512;
+        let triangles = [
+            vec![
+                Point { x: 64, y: 352 },
+                Point { x: 112, y: 160 },
+                Point { x: 160, y: 352 },
+            ],
+            vec![
+                Point { x: 200, y: 352 },
+                Point { x: 248, y: 160 },
+                Point { x: 296, y: 352 },
+            ],
+            vec![
+                Point { x: 352, y: 352 },
+                Point { x: 400, y: 160 },
+                Point { x: 448, y: 352 },
+            ],
+        ];
+        let mask =
+            triangles
+                .iter()
+                .fold(vec![0; (width * height) as usize], |mut mask, triangle| {
+                    let component = rasterize_polygon_mask(width, height, triangle);
+                    for (target, value) in mask.iter_mut().zip(component) {
+                        if value != 0 {
+                            *target = value;
+                        }
+                    }
+                    mask
+                });
+
+        let detected = detect_triangle_components(&mask, width, height).unwrap();
+        let vectorization =
+            triangle_components_vectorization(width, height, [9, 105, 218, 255], &detected);
+
+        assert_eq!(detected.len(), 3);
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["relationship"],
+            "same_color_repetition"
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["uniform_size"],
+            true
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["uniform_spacing"],
+            false
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["instance_candidate"],
+            false
+        );
+        assert!(!vectorization.svg.contains("<defs>"));
+        assert!(
+            !vectorization
+                .svg
+                .contains("<use href=\"#symbol_polygon_000\"")
+        );
+    }
+
+    #[test]
     fn detects_circle_behind_rectangle_occlusion() {
         let width = 512;
         let height = 512;

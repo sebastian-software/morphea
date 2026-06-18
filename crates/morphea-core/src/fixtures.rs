@@ -2073,6 +2073,7 @@ impl PrimitiveFixtureSpec {
         }
         if self.primitive_kind == "same_color_nonuniform_repetition"
             || self.primitive_kind == "same_color_nonuniform_ellipse_repetition"
+            || self.primitive_kind == "same_color_nonuniform_polygon_repetition"
         {
             return vec![GroupTruth {
                 group_id: "group_000".to_owned(),
@@ -2132,6 +2133,7 @@ impl PrimitiveFixtureSpec {
             "multi_shape_mark"
                 | "same_color_nonuniform_repetition"
                 | "same_color_nonuniform_ellipse_repetition"
+                | "same_color_nonuniform_polygon_repetition"
                 | "multi_shape_circle_mark"
                 | "multi_shape_ellipse_mark"
                 | "multi_shape_polygon_mark"
@@ -2158,7 +2160,9 @@ impl PrimitiveFixtureSpec {
             || self.primitive_kind == "same_color_nonuniform_ellipse_repetition"
         {
             "ellipse"
-        } else if self.primitive_kind == "multi_shape_polygon_mark" {
+        } else if self.primitive_kind == "multi_shape_polygon_mark"
+            || self.primitive_kind == "same_color_nonuniform_polygon_repetition"
+        {
             "polygon"
         } else {
             "rectangle"
@@ -2308,7 +2312,9 @@ impl PrimitiveFixtureSpec {
     }
 
     fn baseline_vectorize_edge_gate(&self) -> f64 {
-        if self.primitive_kind == "multi_shape_polygon_mark" {
+        if self.primitive_kind == "multi_shape_polygon_mark"
+            || self.primitive_kind == "same_color_nonuniform_polygon_repetition"
+        {
             0.045
         } else {
             0.04
@@ -2549,6 +2555,20 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             svg_body: r##"  <ellipse id="shape_000" cx="120" cy="256" rx="48" ry="32" fill="#0969da"/>
   <ellipse id="shape_001" cx="240" cy="256" rx="48" ry="32" fill="#0969da"/>
   <ellipse id="shape_002" cx="384" cy="256" rx="48" ry="32" fill="#0969da"/>"##,
+            palette: &["#0969da", "#0969da", "#0969da"],
+            fill: None,
+            stroke: None,
+            connected_components: 3,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "mark-same-color-nonuniform-repeat-triangles",
+            title: "Same-Color Nonuniform Repeated Triangles",
+            primitive_kind: "same_color_nonuniform_polygon_repetition",
+            family: "mark",
+            svg_body: r##"  <polygon id="shape_000" points="64,352 112,160 160,352" fill="#0969da"/>
+  <polygon id="shape_001" points="200,352 248,160 296,352" fill="#0969da"/>
+  <polygon id="shape_002" points="352,352 400,160 448,352" fill="#0969da"/>"##,
             palette: &["#0969da", "#0969da", "#0969da"],
             fill: None,
             stroke: None,
@@ -3386,7 +3406,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 58);
+        assert_eq!(summary.fixture_count, 59);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
@@ -3427,7 +3447,7 @@ mod tests {
         generate_minimal_golden_set(&dir, false).unwrap();
 
         let discovered = discover_fixture_directories(&dir).unwrap();
-        assert_eq!(discovered.len(), 58);
+        assert_eq!(discovered.len(), 59);
         assert_eq!(discovered[0].fixture_id, "background-ignore-dark-ellipse");
         assert_eq!(discovered[1].fixture_id, "background-ignore-white-circle");
         assert_eq!(
@@ -3505,45 +3525,49 @@ mod tests {
         );
         assert_eq!(
             discovered[27].fixture_id,
-            "mark-same-color-offset-overlap-ambiguity"
+            "mark-same-color-nonuniform-repeat-triangles"
         );
         assert_eq!(
             discovered[28].fixture_id,
+            "mark-same-color-offset-overlap-ambiguity"
+        );
+        assert_eq!(
+            discovered[29].fixture_id,
             "mark-same-color-overlap-ambiguity"
         );
-        assert_eq!(discovered[29].fixture_id, "mark-same-color-repeat-blocks");
+        assert_eq!(discovered[30].fixture_id, "mark-same-color-repeat-blocks");
         assert_eq!(
-            discovered[30].fixture_id,
+            discovered[31].fixture_id,
             "mark-same-color-repeat-blocks-vertical"
         );
-        assert_eq!(discovered[31].fixture_id, "mark-same-color-repeat-dots");
-        assert_eq!(discovered[32].fixture_id, "mark-same-color-repeat-ellipses");
+        assert_eq!(discovered[32].fixture_id, "mark-same-color-repeat-dots");
+        assert_eq!(discovered[33].fixture_id, "mark-same-color-repeat-ellipses");
         assert_eq!(
-            discovered[33].fixture_id,
+            discovered[34].fixture_id,
             "mark-same-color-repeat-triangles"
         );
         assert_eq!(
-            discovered[34].fixture_id,
+            discovered[35].fixture_id,
             "mark-same-color-three-overlap-ambiguity"
         );
-        assert_eq!(discovered[35].fixture_id, "mark-two-color-blocks");
+        assert_eq!(discovered[36].fixture_id, "mark-two-color-blocks");
         assert_eq!(
-            discovered[36].fixture_id,
+            discovered[37].fixture_id,
             "material-linear-gradient-deferred"
         );
         assert_eq!(
-            discovered[37].fixture_id,
+            discovered[38].fixture_id,
             "material-radial-gradient-deferred"
         );
-        assert_eq!(discovered[38].fixture_id, "material-raster-island-deferred");
-        assert_eq!(discovered[39].fixture_id, "material-soft-shadow-deferred");
-        assert_eq!(discovered[40].fixture_id, "material-transparency-deferred");
-        assert_eq!(discovered[52].fixture_id, "stroke-line-butt-cap");
-        assert_eq!(discovered[53].fixture_id, "stroke-line-diagonal-round-cap");
-        assert_eq!(discovered[54].fixture_id, "stroke-line-round-cap");
-        assert_eq!(discovered[55].fixture_id, "stroke-line-vertical-butt-cap");
-        assert_eq!(discovered[56].fixture_id, "stroke-line-vertical-round-cap");
-        assert_eq!(discovered[57].fixture_id, "stroke-polyline-round-join");
+        assert_eq!(discovered[39].fixture_id, "material-raster-island-deferred");
+        assert_eq!(discovered[40].fixture_id, "material-soft-shadow-deferred");
+        assert_eq!(discovered[41].fixture_id, "material-transparency-deferred");
+        assert_eq!(discovered[53].fixture_id, "stroke-line-butt-cap");
+        assert_eq!(discovered[54].fixture_id, "stroke-line-diagonal-round-cap");
+        assert_eq!(discovered[55].fixture_id, "stroke-line-round-cap");
+        assert_eq!(discovered[56].fixture_id, "stroke-line-vertical-butt-cap");
+        assert_eq!(discovered[57].fixture_id, "stroke-line-vertical-round-cap");
+        assert_eq!(discovered[58].fixture_id, "stroke-polyline-round-join");
 
         let blur_bundle = FixtureBundle::load(dir.join("degradation-blur-circle")).unwrap();
         assert!(
