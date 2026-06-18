@@ -240,7 +240,7 @@ Yes. Raw `uncertain_pixels` and `artifact_risk_pixels` are useful, but reviewers
 
 ### Should the first CorrectionOperation entries be automatic annotations?
 
-Yes. M2 needs a correction-operation log before UI or repair tools exist, but early entries should not mutate segmentation. The analyzer now emits an `annotate_uncertainty` operation when partial-alpha or palette-unassigned artifact-risk pixels are present. This gives review tools and later automated repair a stable operation-log entry for boundary uncertainty without pretending that a split, merge, zap, or palette reassignment has already been chosen.
+Yes. M2 needs a correction-operation log before UI or repair tools exist, but early entries should not mutate segmentation. The analyzer now emits an `annotate_uncertainty` operation when partial-alpha or palette-unassigned artifact-risk pixels are present, and `analyze smoke` reports the operation count per fixture input. This gives review tools and later automated repair a stable operation-log entry for boundary uncertainty without pretending that a split, merge, zap, or palette reassignment has already been chosen.
 
 ## Next Implementation Steps
 

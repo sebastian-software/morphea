@@ -415,6 +415,7 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
                 "visible_pixels": analyzed.image.visible_pixels,
                 "partial_alpha_ratio": analyzed.image.antialias.partial_alpha_ratio,
                 "artifact_risk_ratio": analyzed.image.antialias.artifact_risk_ratio,
+                "correction_operations": analyzed.correction_operations.len(),
                 "max_visible_iou": best_iou,
                 "min_visible_iou": min_visible_iou,
                 "passed": passed,
