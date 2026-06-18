@@ -18,6 +18,11 @@ Durable artifacts emitted from this area should use the shared JSON schemas cons
 used to exercise the Python-to-Rust file boundary before any model runtime is
 introduced.
 
+`ablation_proposal_provider.py` emits a valid non-empty bundle with one
+deterministic report-only grouping proposal. It gives `morphea eval
+--ai-proposals` a concrete ablation input without enabling model execution or
+letting Python proposals alter deterministic scores.
+
 Example:
 
 ```bash
@@ -26,4 +31,12 @@ python3 research/python/empty_proposal_provider.py \
   --output /tmp/morphea-empty-ai-proposals.json
 
 cargo run -p morphea -- ai validate-proposals /tmp/morphea-empty-ai-proposals.json
+
+python3 research/python/ablation_proposal_provider.py \
+  --input-id fixtures/golden/mark-same-color-repeat-blocks/input-512.png \
+  --output /tmp/morphea-ablation-ai-proposals.json
+
+cargo run -p morphea -- eval fixtures/golden/mark-same-color-repeat-blocks \
+  --ai-proposals /tmp/morphea-ablation-ai-proposals.json \
+  --output /tmp/morphea-ai-ablation-report.json
 ```

@@ -1,0 +1,100 @@
+"""Emit a concrete report-only AiProposalBundle for ablation wiring.
+
+This is not a model integration. It creates one deterministic proposal so the
+Rust evaluator can exercise non-empty deterministic-plus-AI report paths.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+
+SCHEMA_VERSION = "1.0.0"
+PROVIDER_NAME = "morphea-ablation-python-provider"
+PROVIDER_VERSION = "0.1.0"
+
+
+def build_bundle(input_id: str, proposal_id: str, confidence: float) -> dict:
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "input_id": input_id,
+        "provider": {
+            "name": PROVIDER_NAME,
+            "version": PROVIDER_VERSION,
+            "model": None,
+            "model_revision": None,
+        },
+        "proposals": [
+            {
+                "proposal_id": proposal_id,
+                "proposal_type": "grouping",
+                "source": "python_provider",
+                "confidence": confidence,
+                "targets": [
+                    {
+                        "target_id": "visible_shape_000",
+                        "kind": "mask",
+                    },
+                    {
+                        "target_id": "visible_shape_001",
+                        "kind": "mask",
+                    },
+                ],
+                "artifacts": [],
+                "metadata": {
+                    "hypothesis": "same_color_repetition_group",
+                    "mode": "report_only_ablation_input",
+                    "accepted_by_core": False,
+                },
+            }
+        ],
+        "artifacts": [],
+        "metadata": {
+            "purpose": "concrete_ablation_smoke",
+            "ai_enabled": False,
+            "report_only": True,
+        },
+    }
+
+
+def confidence_ratio(value: str) -> float:
+    confidence = float(value)
+    if confidence < 0.0 or confidence > 1.0:
+        raise argparse.ArgumentTypeError("confidence must be in [0, 1]")
+    return confidence
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Emit a non-empty Morphea AiProposalBundle JSON artifact."
+    )
+    parser.add_argument("--input-id", required=True, help="Input raster or fixture input ID.")
+    parser.add_argument("--output", required=True, type=Path, help="Output JSON path.")
+    parser.add_argument(
+        "--proposal-id",
+        default="proposal_grouping_000",
+        help="Stable proposal identifier.",
+    )
+    parser.add_argument(
+        "--confidence",
+        default=0.62,
+        type=confidence_ratio,
+        help="Proposal confidence ratio in [0, 1].",
+    )
+    args = parser.parse_args()
+
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(
+        json.dumps(
+            build_bundle(args.input_id, args.proposal_id, args.confidence),
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+
+if __name__ == "__main__":
+    main()
