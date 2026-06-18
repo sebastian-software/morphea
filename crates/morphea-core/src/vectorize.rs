@@ -86,7 +86,7 @@ struct RectangleBehindRectangleOverlay {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct AxisAlignedStroke {
+struct LineStroke {
     x1: f64,
     y1: f64,
     x2: f64,
@@ -294,8 +294,7 @@ pub fn vectorize_visible_alpha_editable_with_options(
     if let Some(rect) = detect_solid_axis_aligned_rectangle(&mask, width, height) {
         if let Some(stroke) = axis_aligned_butt_cap_stroke_from_rect(rect) {
             return Ok(
-                axis_aligned_stroke_vectorization(width, height, fill, stroke)
-                    .with_editability_metadata(),
+                line_stroke_vectorization(width, height, fill, stroke).with_editability_metadata()
             );
         }
         return Ok(rect_vectorization(width, height, fill, rect).with_editability_metadata());
@@ -329,13 +328,17 @@ pub fn vectorize_visible_alpha_editable_with_options(
     if let Some(rounded_rect) = detect_solid_axis_aligned_rounded_rect(&mask, width, height) {
         if let Some(stroke) = axis_aligned_stroke_from_rounded_rect(rounded_rect) {
             return Ok(
-                axis_aligned_stroke_vectorization(width, height, fill, stroke)
-                    .with_editability_metadata(),
+                line_stroke_vectorization(width, height, fill, stroke).with_editability_metadata()
             );
         }
         return Ok(
             rounded_rect_vectorization(width, height, fill, rounded_rect)
                 .with_editability_metadata(),
+        );
+    }
+    if let Some(stroke) = detect_diagonal_round_cap_stroke(&mask, width, height) {
+        return Ok(
+            line_stroke_vectorization(width, height, fill, stroke).with_editability_metadata()
         );
     }
     if let Some(stroke) = detect_symmetric_v_polyline_stroke(&mask, width, height) {
@@ -1366,11 +1369,11 @@ fn rounded_rect_vectorization(
     }
 }
 
-fn axis_aligned_stroke_vectorization(
+fn line_stroke_vectorization(
     canvas_width: u32,
     canvas_height: u32,
     stroke_color: [u8; 4],
-    stroke: AxisAlignedStroke,
+    stroke: LineStroke,
 ) -> BaselineVectorization {
     let path_data = format!(
         "M {} {} L {} {}",
@@ -2581,7 +2584,7 @@ fn detect_solid_axis_aligned_rounded_rect(
     }
 }
 
-fn axis_aligned_stroke_from_rounded_rect(rounded_rect: RoundedRect) -> Option<AxisAlignedStroke> {
+fn axis_aligned_stroke_from_rounded_rect(rounded_rect: RoundedRect) -> Option<LineStroke> {
     let rect = rounded_rect.rect;
     let width = f64::from(rect.width);
     let height = f64::from(rect.height);
@@ -2590,7 +2593,7 @@ fn axis_aligned_stroke_from_rounded_rect(rounded_rect: RoundedRect) -> Option<Ax
 
     if width >= height * 4.0 && rounded_rect.rx >= height * 0.4 {
         let radius = height / 2.0;
-        return Some(AxisAlignedStroke {
+        return Some(LineStroke {
             x1: f64::from(rect.x) + radius,
             y1: center_y,
             x2: f64::from(rect.x) + width - radius,
@@ -2602,7 +2605,7 @@ fn axis_aligned_stroke_from_rounded_rect(rounded_rect: RoundedRect) -> Option<Ax
 
     if height >= width * 4.0 && rounded_rect.ry >= width * 0.4 {
         let radius = width / 2.0;
-        return Some(AxisAlignedStroke {
+        return Some(LineStroke {
             x1: center_x,
             y1: f64::from(rect.y) + radius,
             x2: center_x,
@@ -2615,14 +2618,14 @@ fn axis_aligned_stroke_from_rounded_rect(rounded_rect: RoundedRect) -> Option<Ax
     None
 }
 
-fn axis_aligned_butt_cap_stroke_from_rect(rect: Rect) -> Option<AxisAlignedStroke> {
+fn axis_aligned_butt_cap_stroke_from_rect(rect: Rect) -> Option<LineStroke> {
     let width = f64::from(rect.width);
     let height = f64::from(rect.height);
     let center_x = f64::from(rect.x) + width / 2.0;
     let center_y = f64::from(rect.y) + height / 2.0;
 
     if width >= height * 6.0 {
-        return Some(AxisAlignedStroke {
+        return Some(LineStroke {
             x1: f64::from(rect.x),
             y1: center_y,
             x2: f64::from(rect.x) + width,
@@ -2633,7 +2636,7 @@ fn axis_aligned_butt_cap_stroke_from_rect(rect: Rect) -> Option<AxisAlignedStrok
     }
 
     if height >= width * 6.0 {
-        return Some(AxisAlignedStroke {
+        return Some(LineStroke {
             x1: center_x,
             y1: f64::from(rect.y),
             x2: center_x,
@@ -2644,6 +2647,127 @@ fn axis_aligned_butt_cap_stroke_from_rect(rect: Rect) -> Option<AxisAlignedStrok
     }
 
     None
+}
+
+fn detect_diagonal_round_cap_stroke(mask: &[u8], width: u32, height: u32) -> Option<LineStroke> {
+    let (rect, visible) = visible_bounding_rect(mask, width, height)?;
+    if rect.width < 96 || rect.height < 96 {
+        return None;
+    }
+
+    let rect_width = f64::from(rect.width);
+    let rect_height = f64::from(rect.height);
+    let aspect = rect_width / rect_height;
+    if !(0.85..=1.15).contains(&aspect) {
+        return None;
+    }
+
+    let fill_ratio = visible as f64 / (rect_width * rect_height);
+    if !(0.12..=0.26).contains(&fill_ratio) {
+        return None;
+    }
+
+    let stroke_width = estimate_diagonal_round_cap_stroke_width(rect_width, rect_height, visible)?;
+    if stroke_width < 8.0 || stroke_width > rect_width.min(rect_height) * 0.35 {
+        return None;
+    }
+
+    let radius = stroke_width / 2.0;
+    let x_min = f64::from(rect.x) + radius;
+    let x_max = f64::from(rect.x) + rect_width - radius;
+    let y_min = f64::from(rect.y) + radius;
+    let y_max = f64::from(rect.y) + rect_height - radius;
+    if x_max <= x_min || y_max <= y_min {
+        return None;
+    }
+
+    let mut best: Option<(LineStroke, f64)> = None;
+
+    for ((x1, y1), (x2, y2)) in [
+        ((x_min, y_max), (x_max, y_min)),
+        ((x_min, y_min), (x_max, y_max)),
+    ] {
+        let stroke = LineStroke {
+            x1,
+            y1,
+            x2,
+            y2,
+            width: stroke_width,
+            linecap: StrokeLineCap::Round,
+        };
+        let mismatch = line_stroke_mismatch_ratio(mask, width, height, rect, stroke);
+        let is_better = match best {
+            Some((_, best_mismatch)) => mismatch < best_mismatch,
+            None => true,
+        };
+        if is_better {
+            best = Some((stroke, mismatch));
+        }
+    }
+
+    best.and_then(|(stroke, mismatch)| {
+        if mismatch <= 0.085 {
+            Some(stroke)
+        } else {
+            None
+        }
+    })
+}
+
+fn estimate_diagonal_round_cap_stroke_width(
+    rect_width: f64,
+    rect_height: f64,
+    visible_pixels: u64,
+) -> Option<f64> {
+    let bbox_side = (rect_width + rect_height) / 2.0;
+    let area = visible_pixels as f64;
+    let a = std::f64::consts::FRAC_PI_4 - std::f64::consts::SQRT_2;
+    let b = std::f64::consts::SQRT_2 * bbox_side;
+    let discriminant = b.mul_add(b, -4.0 * a * -area);
+    if discriminant < 0.0 {
+        return None;
+    }
+
+    let width = ((-b + discriminant.sqrt()) / (2.0 * a)) * 0.97;
+    if width.is_finite() && width > 0.0 {
+        Some(width)
+    } else {
+        None
+    }
+}
+
+fn line_stroke_mismatch_ratio(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    rect: Rect,
+    stroke: LineStroke,
+) -> f64 {
+    let mut mismatches = 0_u64;
+    let mut union = 0_u64;
+    for y in rect.y..(rect.y + rect.height) {
+        for x in rect.x..(rect.x + rect.width) {
+            let actual = is_on(mask, width, height, x, y);
+            let expected = point_segment_distance_f64(
+                f64::from(x) + 0.5,
+                f64::from(y) + 0.5,
+                (stroke.x1, stroke.y1),
+                (stroke.x2, stroke.y2),
+            ) <= stroke.width / 2.0 + 0.9;
+            if actual || expected {
+                union += 1;
+            }
+            if actual != expected {
+                mismatches += 1;
+            }
+        }
+    }
+
+    if union == 0 {
+        f64::INFINITY
+    } else {
+        mismatches as f64 / union as f64
+    }
 }
 
 fn detect_symmetric_v_polyline_stroke(
@@ -5062,7 +5186,7 @@ mod tests {
         };
         assert_eq!(
             axis_aligned_stroke_from_rounded_rect(rounded_rect),
-            Some(AxisAlignedStroke {
+            Some(LineStroke {
                 x1: 112.0,
                 y1: 256.0,
                 x2: 400.0,
@@ -5072,11 +5196,11 @@ mod tests {
             })
         );
 
-        let vectorization = axis_aligned_stroke_vectorization(
+        let vectorization = line_stroke_vectorization(
             512,
             512,
             [9, 105, 218, 255],
-            AxisAlignedStroke {
+            LineStroke {
                 x1: 112.0,
                 y1: 256.0,
                 x2: 400.0,
@@ -5109,7 +5233,7 @@ mod tests {
         };
         assert_eq!(
             axis_aligned_butt_cap_stroke_from_rect(rect),
-            Some(AxisAlignedStroke {
+            Some(LineStroke {
                 x1: 112.0,
                 y1: 256.0,
                 x2: 400.0,
@@ -5128,11 +5252,11 @@ mod tests {
             None
         );
 
-        let vectorization = axis_aligned_stroke_vectorization(
+        let vectorization = line_stroke_vectorization(
             512,
             512,
             [9, 105, 218, 255],
-            AxisAlignedStroke {
+            LineStroke {
                 x1: 112.0,
                 y1: 256.0,
                 x2: 400.0,
@@ -5146,6 +5270,48 @@ mod tests {
             "butt"
         );
         assert!(vectorization.svg.contains(r#"stroke-linecap="butt""#));
+    }
+
+    #[test]
+    fn detects_diagonal_round_cap_stroke() {
+        let width = 512;
+        let height = 512;
+        let source = LineStroke {
+            x1: 144.0,
+            y1: 368.0,
+            x2: 368.0,
+            y2: 144.0,
+            width: 40.0,
+            linecap: StrokeLineCap::Round,
+        };
+        let mask: Vec<u8> = (0..height)
+            .flat_map(|y| {
+                (0..width).map(move |x| {
+                    if point_segment_distance_f64(
+                        f64::from(x) + 0.5,
+                        f64::from(y) + 0.5,
+                        (source.x1, source.y1),
+                        (source.x2, source.y2),
+                    ) <= source.width / 2.0
+                    {
+                        255
+                    } else {
+                        0
+                    }
+                })
+            })
+            .collect();
+
+        let detected = detect_diagonal_round_cap_stroke(&mask, width, height).unwrap();
+        assert_eq!(detected.linecap, StrokeLineCap::Round);
+        assert!((detected.width - 40.0).abs() < 3.0);
+
+        let vectorization = line_stroke_vectorization(width, height, [9, 105, 218, 255], detected);
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["point_count"],
+            2
+        );
+        assert!(vectorization.svg.contains(r#"stroke-linecap="round""#));
     }
 
     #[test]

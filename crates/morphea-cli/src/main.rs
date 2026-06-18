@@ -895,15 +895,16 @@ fn scaled_min_visible_iou_for_family(
     longest_side: u32,
     family: &str,
 ) -> f64 {
-    if family != "degradation" {
-        return scaled_min_visible_iou(base_min_visible_iou, longest_side);
-    }
     if longest_side == 0 || longest_side >= 512 {
         return base_min_visible_iou;
     }
 
     let scale = 512.0 / f64::from(longest_side);
-    (base_min_visible_iou - (scale - 1.0) * 0.045).clamp(0.85, 1.0)
+    match family {
+        "degradation" => (base_min_visible_iou - (scale - 1.0) * 0.045).clamp(0.85, 1.0),
+        "stroke" => (base_min_visible_iou - (scale - 1.0) * 0.025).clamp(0.90, 1.0),
+        _ => scaled_min_visible_iou(base_min_visible_iou, longest_side),
+    }
 }
 
 fn scaled_min_palette_assigned_ratio(
@@ -3210,6 +3211,14 @@ mod tests {
     fn visible_iou_gate_scales_from_512_reference_size() {
         assert_eq!(scaled_min_visible_iou(0.99, 512), 0.99);
         assert_eq!(scaled_min_visible_iou(0.99, 256), 0.97);
+    }
+
+    #[test]
+    fn stroke_visible_iou_gate_allows_scaled_antialiasing() {
+        assert_eq!(scaled_min_visible_iou_for_family(0.99, 512, "stroke"), 0.99);
+        assert!(
+            (scaled_min_visible_iou_for_family(0.99, 256, "stroke") - 0.965).abs() < f64::EPSILON
+        );
     }
 
     #[test]
