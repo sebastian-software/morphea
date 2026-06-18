@@ -12,7 +12,7 @@ use crate::{
 use resvg::usvg;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::VecDeque,
+    collections::{BTreeMap, VecDeque},
     fs,
     path::{Path, PathBuf},
     time::Duration,
@@ -337,6 +337,7 @@ fn apply_ai_proposal_bundle(
         }
         proposal_decisions.push(outcome.value);
     }
+    let proposal_summary = ai_proposal_summary(&bundle.proposals);
 
     report.timing.render_calls += ai_render_calls;
     report.ai_proposal_metrics = AiProposalMetrics {
@@ -364,6 +365,10 @@ fn apply_ai_proposal_bundle(
     report.metadata.insert(
         "ai_proposal_decisions".to_owned(),
         serde_json::json!(proposal_decisions),
+    );
+    report.metadata.insert(
+        "ai_proposal_summary".to_owned(),
+        serde_json::json!(proposal_summary),
     );
     report.metadata.insert(
         "ai_ablation".to_owned(),
@@ -427,6 +432,61 @@ fn apply_ai_proposal_bundle(
         }),
     );
     Ok(())
+}
+
+fn ai_proposal_summary(proposals: &[AiProposal]) -> serde_json::Value {
+    let mut proposal_types = BTreeMap::<String, usize>::new();
+    let mut proposal_sources = BTreeMap::<String, usize>::new();
+    let mut target_kinds = BTreeMap::<String, usize>::new();
+    let mut artifact_kinds = BTreeMap::<String, usize>::new();
+
+    for proposal in proposals {
+        increment_count(
+            &mut proposal_types,
+            serialized_enum_name(&proposal.proposal_type),
+        );
+        increment_count(
+            &mut proposal_sources,
+            serialized_enum_name(&proposal.source),
+        );
+        for target in &proposal.targets {
+            increment_count(&mut target_kinds, serialized_enum_name(&target.kind));
+        }
+        for artifact in &proposal.artifacts {
+            increment_count(&mut artifact_kinds, serialized_enum_name(&artifact.kind));
+        }
+    }
+
+    serde_json::json!({
+        "proposal_count": proposals.len(),
+        "proposal_types": count_summary(proposal_types),
+        "proposal_sources": count_summary(proposal_sources),
+        "target_kinds": count_summary(target_kinds),
+        "artifact_kinds": count_summary(artifact_kinds),
+    })
+}
+
+fn serialized_enum_name<T: Serialize>(value: &T) -> String {
+    serde_json::to_value(value)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "unknown".to_owned())
+}
+
+fn increment_count(counts: &mut BTreeMap<String, usize>, key: String) {
+    *counts.entry(key).or_default() += 1;
+}
+
+fn count_summary(counts: BTreeMap<String, usize>) -> Vec<serde_json::Value> {
+    counts
+        .into_iter()
+        .map(|(name, count)| {
+            serde_json::json!({
+                "name": name,
+                "count": count,
+            })
+        })
+        .collect()
 }
 
 struct AiProposalScoringContext<'a> {
@@ -1612,6 +1672,19 @@ mod tests {
         assert_eq!(
             report.metadata["ai_proposal_decisions"][0]["proposal_effect"],
             "not_applied_report_only"
+        );
+        assert_eq!(report.metadata["ai_proposal_summary"]["proposal_count"], 1);
+        assert_eq!(
+            report.metadata["ai_proposal_summary"]["proposal_types"][0]["name"],
+            "grouping"
+        );
+        assert_eq!(
+            report.metadata["ai_proposal_summary"]["proposal_sources"][0]["name"],
+            "deterministic"
+        );
+        assert_eq!(
+            report.metadata["ai_proposal_summary"]["target_kinds"][0]["name"],
+            "mask"
         );
         assert_eq!(
             report.metadata["ai_proposal_decisions"][0]["scoring"]["renderer_verified_render_delta"]

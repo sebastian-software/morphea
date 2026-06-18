@@ -541,6 +541,12 @@ type, source, confidence, target/artifact counts, rejected decision, and current
 rejection reason. This keeps rejected proposals reviewable instead of only
 reporting aggregate counts.
 
+Current status update: AI proposal imports now also write
+`metadata.ai_proposal_summary`, aggregating proposal types, proposal sources,
+target kinds, and artifact kinds. This keeps M6/M7c report consumers from
+walking every decision entry just to summarize which proposal families entered
+an ablation run.
+
 Current status update: `AiProposalBundle` validation now rejects duplicate
 `proposal_id` values before provider artifacts enter reports. This keeps
 `ai_proposal_decisions` and ablation accounting keyed by stable, unambiguous
