@@ -22,6 +22,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
+    time::Instant,
 };
 
 const SMOKE_BATCH_REPORT_FILE: &str = "batch_report.json";
@@ -564,6 +565,7 @@ fn eval_smoke(args: EvalSmokeArgs) -> anyhow::Result<()> {
     let mut failed = Vec::new();
     let mut results = Vec::new();
     let mut family_records = Vec::new();
+    let mut timing_records = Vec::new();
     for fixture in fixtures {
         let bundle = FixtureBundle::load(&fixture.path)
             .with_context(|| format!("failed to load fixture {}", fixture.path.display()))?;
@@ -589,6 +591,10 @@ fn eval_smoke(args: EvalSmokeArgs) -> anyhow::Result<()> {
         if !report.passed {
             failed.push(fixture_id.clone());
         }
+        timing_records.push(SmokeTimingRecord::measured(
+            report.timing.elapsed_ms,
+            Some(report.timing.render_calls),
+        ));
         family_records.push(SmokeFamilyRecord {
             family: family.clone(),
             fixture_id: fixture_id.clone(),
@@ -618,6 +624,7 @@ fn eval_smoke(args: EvalSmokeArgs) -> anyhow::Result<()> {
         "baseline_vectorize": args.baseline_vectorize,
         "fixture_count": fixture_count,
         "family_summary": smoke_family_summary(&family_records),
+        "timing_summary": smoke_timing_summary(&timing_records),
         "failed": failed,
         "fixtures": results,
     });
@@ -722,6 +729,7 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
     let mut failed = Vec::new();
     let mut results = Vec::new();
     let mut family_records = Vec::new();
+    let mut timing_records = Vec::new();
 
     for fixture in fixtures {
         let bundle = FixtureBundle::load(&fixture.path)
@@ -737,6 +745,7 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
                 .unwrap_or("input");
             let ground_truth_path = fixture.path.join(&bundle.manifest.ground_truth);
             let output_dir = args.output.join(&fixture.fixture_id).join(input_stem);
+            let started = Instant::now();
             let (bundle_path, analyzed) = analyze_to_output(
                 &input_path,
                 &output_dir,
@@ -745,6 +754,10 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
                 Some(&ground_truth_path),
                 Some(&fixture.path),
             )?;
+            timing_records.push(SmokeTimingRecord::measured(
+                started.elapsed().as_millis(),
+                None,
+            ));
             let best_iou = max_visible_iou(&analyzed);
             let min_visible_iou = scaled_min_visible_iou_for_fixture(
                 args.min_visible_iou,
@@ -823,6 +836,7 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
         "min_visible_iou": args.min_visible_iou,
         "min_palette_assigned_ratio": args.min_palette_assigned_ratio,
         "family_summary": smoke_family_summary(&family_records),
+        "timing_summary": smoke_timing_summary(&timing_records),
         "failed": failed,
         "fixtures": results,
     });
@@ -1016,6 +1030,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let mut compatibility_records = Vec::new();
     let mut batch_construction_decisions = Vec::new();
     let mut compatibility_samples = Vec::new();
+    let mut timing_records = Vec::new();
     for fixture in fixtures {
         let bundle = FixtureBundle::load(&fixture.path)
             .with_context(|| format!("failed to load fixture {}", fixture.path.display()))?;
@@ -1035,6 +1050,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                     skipped: true,
                     checks: Vec::new(),
                 });
+                timing_records.push(SmokeTimingRecord::skipped());
                 results.push(serde_json::json!({
                     "fixture_id": fixture.fixture_id,
                     "family": bundle.manifest.family.clone(),
@@ -1058,6 +1074,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
             let svg_path = fixture_output.join("output.svg");
             let artifacts = args.artifacts.then(|| fixture_output.join("artifacts"));
             let background = input.background.as_deref().map(parse_rgb_hex).transpose()?;
+            let started = Instant::now();
             let result = vectorize_to_output(
                 &input_path,
                 &svg_path,
@@ -1065,6 +1082,10 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 args.profile,
                 background,
             )?;
+            timing_records.push(SmokeTimingRecord::measured(
+                started.elapsed().as_millis(),
+                Some(1),
+            ));
             let compatibility_passed = result.compatibility_passed;
             let pixel_error = result.pixel_error;
             let max_pixel_error = scaled_pixel_error_gate_for_fixture(
@@ -1266,6 +1287,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         "family_summary": smoke_family_summary(&family_records),
         "compatibility_summary": smoke_compatibility_summary(args.profile, &compatibility_records),
         "construction_summary": smoke_construction_summary(&batch_construction_decisions),
+        "timing_summary": smoke_timing_summary(&timing_records),
         "failed": failed,
         "fixtures": results,
     });
@@ -1298,6 +1320,66 @@ struct SmokeFamilyRecord {
     fixture_id: String,
     passed: bool,
     skipped: bool,
+}
+
+struct SmokeTimingRecord {
+    elapsed_ms: Option<u128>,
+    render_calls: Option<u32>,
+    skipped: bool,
+}
+
+impl SmokeTimingRecord {
+    fn measured(elapsed_ms: u128, render_calls: Option<u32>) -> Self {
+        Self {
+            elapsed_ms: Some(elapsed_ms),
+            render_calls,
+            skipped: false,
+        }
+    }
+
+    fn skipped() -> Self {
+        Self {
+            elapsed_ms: None,
+            render_calls: None,
+            skipped: true,
+        }
+    }
+}
+
+fn smoke_timing_summary(records: &[SmokeTimingRecord]) -> serde_json::Value {
+    let measured_count = records
+        .iter()
+        .filter(|record| !record.skipped && record.elapsed_ms.is_some())
+        .count();
+    let skipped_count = records.iter().filter(|record| record.skipped).count();
+    let total_elapsed_ms = records
+        .iter()
+        .filter_map(|record| record.elapsed_ms)
+        .sum::<u128>();
+    let max_elapsed_ms = records
+        .iter()
+        .filter_map(|record| record.elapsed_ms)
+        .max()
+        .unwrap_or(0);
+    let average_elapsed_ms = if measured_count == 0 {
+        None
+    } else {
+        Some(total_elapsed_ms as f64 / measured_count as f64)
+    };
+    let render_calls_total = records
+        .iter()
+        .filter_map(|record| record.render_calls)
+        .sum::<u32>();
+
+    serde_json::json!({
+        "case_count": records.len(),
+        "measured_count": measured_count,
+        "skipped_count": skipped_count,
+        "total_elapsed_ms": total_elapsed_ms,
+        "max_elapsed_ms": max_elapsed_ms,
+        "average_elapsed_ms": average_elapsed_ms,
+        "render_calls_total": render_calls_total,
+    })
 }
 
 #[derive(Default)]
@@ -2457,6 +2539,23 @@ mod tests {
             serde_json::from_slice(&fs::read(&report_path).unwrap()).unwrap();
         assert_eq!(written["kind"], "morphea_smoke_batch_report");
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn smoke_timing_summary_aggregates_elapsed_and_render_calls() {
+        let summary = smoke_timing_summary(&[
+            SmokeTimingRecord::measured(10, Some(1)),
+            SmokeTimingRecord::measured(30, Some(2)),
+            SmokeTimingRecord::skipped(),
+        ]);
+
+        assert_eq!(summary["case_count"], 3);
+        assert_eq!(summary["measured_count"], 2);
+        assert_eq!(summary["skipped_count"], 1);
+        assert_eq!(summary["total_elapsed_ms"], 40);
+        assert_eq!(summary["max_elapsed_ms"], 30);
+        assert_eq!(summary["average_elapsed_ms"], 20.0);
+        assert_eq!(summary["render_calls_total"], 3);
     }
 
     #[test]
