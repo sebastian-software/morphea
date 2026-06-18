@@ -1776,6 +1776,104 @@ mod tests {
     }
 
     #[test]
+    fn marks_ai_proposal_candidate_svg_harmful_when_render_worsens() {
+        let dir = std::env::temp_dir().join(format!(
+            "morphea-ai-proposal-harmful-test-{}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            fs::remove_dir_all(&dir).unwrap();
+        }
+        fs::create_dir_all(&dir).unwrap();
+        let input_svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4" viewBox="0 0 4 4"><rect width="4" height="4" fill="#ff0000"/></svg>"##;
+        let candidate_svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4" viewBox="0 0 4 4"><rect width="4" height="4" fill="#0000ff"/></svg>"##;
+        let rendered = render_svg_to_rgba(input_svg, 4, 4).unwrap();
+        let input_path = dir.join("input.png");
+        image::save_buffer_with_format(
+            &input_path,
+            &rendered,
+            4,
+            4,
+            image::ColorType::Rgba8,
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+        let candidate_path = dir.join("candidate.svg");
+        fs::write(&candidate_path, candidate_svg).unwrap();
+        let bundle_path = dir.join("ai_proposals.json");
+        let bundle = crate::schema::AiProposalBundle {
+            schema_version: default_schema_version(),
+            input_id: "input.png".to_owned(),
+            provider: crate::schema::AiProposalProvider {
+                name: "deterministic-test-provider".to_owned(),
+                version: "0.1.0".to_owned(),
+                model: None,
+                model_revision: None,
+            },
+            proposals: vec![crate::schema::AiProposal {
+                proposal_id: "proposal_svg_bad".to_owned(),
+                proposal_type: crate::schema::AiProposalType::Repair,
+                source: crate::schema::AiProposalSource::Deterministic,
+                confidence: Some(0.9),
+                targets: vec![crate::schema::CorrectionTarget {
+                    target_id: "visible_shape_000".to_owned(),
+                    kind: crate::schema::CorrectionTargetKind::Mask,
+                }],
+                artifacts: vec![ArtifactRef {
+                    kind: ArtifactKind::VectorizedSvg,
+                    path: "candidate.svg".to_owned(),
+                    width: Some(4),
+                    height: Some(4),
+                    sha256: None,
+                }],
+                metadata: Metadata::new(),
+            }],
+            artifacts: vec![],
+            metadata: Metadata::new(),
+        };
+        fs::write(&bundle_path, serde_json::to_string_pretty(&bundle).unwrap()).unwrap();
+
+        let mut report = EvaluationReport::empty_for_fixture(&test_bundle(), Duration::ZERO);
+        report.render_metrics = RenderMetrics {
+            pixel_error: Some(0.0),
+            edge_error: Some(0.0),
+            local_max_error: Some(0.0),
+        };
+        report.topology_metrics.connected_components_actual = Some(1);
+        report.topology_metrics.holes_actual = Some(0);
+        report.editability_metrics = EditabilityMetrics {
+            path_count: Some(10),
+            node_count: Some(100),
+        };
+
+        apply_ai_proposal_bundle(
+            &mut report,
+            &bundle_path,
+            AiProposalScoringContext {
+                input_path: &input_path,
+                background: None,
+                gates: &[],
+            },
+        )
+        .unwrap();
+
+        assert_eq!(report.ai_proposal_metrics.accepted, 0);
+        assert_eq!(report.ai_proposal_metrics.rejected, 0);
+        assert_eq!(report.ai_proposal_metrics.harmful, 1);
+        assert_eq!(
+            report.metadata["ai_proposal_decisions"][0]["decision"],
+            "harmful"
+        );
+        assert_eq!(
+            report.metadata["ai_proposal_decisions"][0]["decision_reason"],
+            "candidate_worsens_render_metrics"
+        );
+        assert_eq!(report.metadata["ai_proposal_decisions"][0]["harmful"], true);
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn rgba_comparison_is_zero_for_identical_pixels() {
         let pixels = vec![0, 10, 20, 255, 100, 110, 120, 255];
         let metrics = compare_rgba(&pixels, &pixels, 2, 1);
