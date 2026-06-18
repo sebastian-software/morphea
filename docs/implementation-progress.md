@@ -10,10 +10,10 @@ This document records implementation progress against [Implementation Milestones
 | Milestone | Status | Evidence |
 | --- | --- | --- |
 | M0 Repository and Runtime Foundation | In progress, runnable | Rust workspace, CLI skeleton, shared schemas, fixture validation, empty `EvaluationReport`, and tests exist. |
-| M1a Fixture generator and schemas | Started | `morphea fixtures generate` creates thirteen Golden fixture bundles with SVG, PNGs, per-shape visible masks where applicable, ground truth, and expected metrics, including centerline-stroke fixtures, topology gates, and the first two-color mark fixture. |
+| M1a Fixture generator and schemas | Started | `morphea fixtures generate` creates fourteen Golden fixture bundles with SVG, PNGs, per-shape visible masks where applicable, ground truth, and expected metrics, including centerline-stroke fixtures, topology gates, a two-color mark fixture, and a same-color repeated-block fixture. |
 | M1b Evaluation harness | Started | `eval` renders `source.svg` with `resvg`, compares it against the first fixture raster, reports pixel/local max/tolerant-edge error, topology actuals, emits gate results, and can emit rendered-source, heatmap, and edge-diff artifacts. `eval --baseline-vectorize` records current vectorizer render/editability/topology metrics and enforces baseline-specific render/editability/topology gates. |
 | M2 Raster evidence and LayerMaskBundle baseline | Started | `analyze` emits exact palette evidence, dominant color-family segments, segment masks, segment/background/uncertainty/artifact-risk overlays, and visible segment IoU when fixture ground truth is provided. `analyze smoke` runs the pass across every committed Golden fixture input with a best-visible-IoU gate. |
-| M3 Baseline Shape Vectorizer | Started | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks or per-color masks and reports path/node counts plus render, topology, and primitive-recovery metrics against the input raster. `--profile editable` currently recovers exact solid axis-aligned rectangles, per-color rectangles, rounded rectangles, pills, circles, ellipses, concentric ring cutouts, axis-aligned round-cap strokes, simple symmetric polyline strokes, triangles, upright pentagons, upright stars, and transformed quadrilaterals, and otherwise falls back to faithful contours or color segments. Each vectorize run writes an initial `scene_graph.json` artifact that mirrors the chosen construction. |
+| M3 Baseline Shape Vectorizer | Started | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks or per-color masks and reports path/node counts plus render, topology, and primitive-recovery metrics against the input raster. `--profile editable` currently recovers exact solid axis-aligned rectangles, disconnected same-color rectangle components, per-color rectangles, rounded rectangles, pills, circles, ellipses, concentric ring cutouts, axis-aligned round-cap strokes, simple symmetric polyline strokes, triangles, upright pentagons, upright stars, and transformed quadrilaterals, and otherwise falls back to faithful contours or color segments. Each vectorize run writes an initial `scene_graph.json` artifact that mirrors the chosen construction. |
 | M4 Topology, Negative Space, and Layer Reasoning | Started | Evaluation reports now include actual visible connected-component and hole counts computed from the rendered candidate alpha mask, so ring/cutout fixtures can be checked beyond pixel parity. SceneGraph ring nodes also record basic cutout metadata. |
 
 ## Implemented Artifacts
@@ -56,7 +56,7 @@ For this first pass, Rust is used. The reason is practical: `resvg` is already p
 
 ### Should Golden PNGs be committed now?
 
-Yes. The first committed fixtures are small and directly support regression testing. The current Golden set contains ten primitive fixtures, two centerline-stroke fixtures, and one two-color mark fixture. Larger generated matrices should remain reproducible but uncommitted until promoted to Golden fixtures.
+Yes. The first committed fixtures are small and directly support regression testing. The current Golden set contains ten primitive fixtures, two centerline-stroke fixtures, one two-color mark fixture, and one same-color repeated-block fixture. Larger generated matrices should remain reproducible but uncommitted until promoted to Golden fixtures.
 
 ### Should expected metric values be numeric now?
 
@@ -207,6 +207,10 @@ Yes. Raster evidence is the first review/debug layer for segmentation, so it nee
 ### Should analyze IoU gates scale by fixture resolution?
 
 Yes, for smoke-level gates. The default `min_visible_iou` remains the `512x512` reference threshold. Smaller committed inputs report and use a slightly lower per-input threshold so antialias quantization in `256x256` masks is visible in reports without blocking the same bar used for high-quality sources.
+
+### Should same-color repeated blocks become a Golden fixture before grouping exists?
+
+Yes. Same-color disconnected components are an important bridge toward M5 repetition and grouping, but they also expose immediate M2/M3 behavior: raster analysis may naturally produce one palette segment for all blue blocks, while editable vectorization should still recover three separate rectangles instead of one generic contour. The current analyzer compares same-color segment masks against both individual visible masks and their union, so reviewable segmentation can pass without pretending that grouping or symbol-instance recovery is finished.
 
 ## Next Implementation Steps
 

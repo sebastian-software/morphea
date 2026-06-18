@@ -631,7 +631,7 @@ impl PrimitiveFixtureSpec {
                 MetricGate {
                     metric: "path_count".to_owned(),
                     direction: MetricDirection::Max,
-                    value: Some(self.palette.len() as f64),
+                    value: Some(self.unique_palette_count() as f64),
                     family: "baseline_vectorize".to_owned(),
                     blocking: true,
                 },
@@ -665,18 +665,27 @@ impl PrimitiveFixtureSpec {
     fn shape_truths(&self) -> Vec<ShapeTruth> {
         if self.primitive_kind == "multi_shape_mark" {
             return self
-                .palette
-                .iter()
+                .svg_body
+                .lines()
+                .filter(|line| !line.trim().is_empty())
                 .enumerate()
-                .map(|(index, color)| ShapeTruth {
-                    shape_id: format!("shape_{index:03}"),
-                    kind: "rectangle".to_owned(),
-                    expected_strategy: "primitive-rectangle".to_owned(),
-                    params: Metadata::new(),
-                    fill: Some((*color).to_owned()),
-                    stroke: None,
-                    visible_mask: Some(format!("masks/visible_shape_{index:03}.png")),
-                    amodal_mask: None,
+                .map(|(index, _line)| {
+                    let color = self
+                        .palette
+                        .get(index)
+                        .or_else(|| self.palette.last())
+                        .copied()
+                        .unwrap_or("#000000");
+                    ShapeTruth {
+                        shape_id: format!("shape_{index:03}"),
+                        kind: "rectangle".to_owned(),
+                        expected_strategy: "primitive-rectangle".to_owned(),
+                        params: Metadata::new(),
+                        fill: Some(color.to_owned()),
+                        stroke: None,
+                        visible_mask: Some(format!("masks/visible_shape_{index:03}.png")),
+                        amodal_mask: None,
+                    }
                 })
                 .collect();
         }
@@ -695,10 +704,28 @@ impl PrimitiveFixtureSpec {
 
     fn expected_primitives(&self) -> Vec<String> {
         if self.primitive_kind == "multi_shape_mark" {
-            vec!["rectangle".to_owned(); self.palette.len()]
+            vec!["rectangle".to_owned(); self.shape_count()]
         } else {
             vec![self.primitive_kind.to_owned()]
         }
+    }
+
+    fn shape_count(&self) -> usize {
+        if self.primitive_kind == "multi_shape_mark" {
+            self.svg_body
+                .lines()
+                .filter(|line| !line.trim().is_empty())
+                .count()
+        } else {
+            1
+        }
+    }
+
+    fn unique_palette_count(&self) -> usize {
+        let mut colors = self.palette.to_vec();
+        colors.sort_unstable();
+        colors.dedup();
+        colors.len()
     }
 }
 
@@ -715,6 +742,20 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             fill: None,
             stroke: None,
             connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "mark-same-color-repeat-blocks",
+            title: "Same-Color Repeated Blocks",
+            primitive_kind: "multi_shape_mark",
+            family: "mark",
+            svg_body: r##"  <rect id="shape_000" x="88" y="160" width="80" height="192" fill="#0969da"/>
+  <rect id="shape_001" x="216" y="160" width="80" height="192" fill="#0969da"/>
+  <rect id="shape_002" x="344" y="160" width="80" height="192" fill="#0969da"/>"##,
+            palette: &["#0969da", "#0969da", "#0969da"],
+            fill: None,
+            stroke: None,
+            connected_components: 3,
             holes: 0,
         },
         &PrimitiveFixtureSpec {
@@ -899,7 +940,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 13);
+        assert_eq!(summary.fixture_count, 14);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
@@ -923,9 +964,9 @@ mod tests {
         generate_minimal_golden_set(&dir, false).unwrap();
 
         let discovered = discover_fixture_directories(&dir).unwrap();
-        assert_eq!(discovered.len(), 13);
-        assert_eq!(discovered[0].fixture_id, "mark-two-color-blocks");
-        assert_eq!(discovered[12].fixture_id, "stroke-polyline-round-join");
+        assert_eq!(discovered.len(), 14);
+        assert_eq!(discovered[0].fixture_id, "mark-same-color-repeat-blocks");
+        assert_eq!(discovered[13].fixture_id, "stroke-polyline-round-join");
 
         fs::remove_dir_all(dir).unwrap();
     }

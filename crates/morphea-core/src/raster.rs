@@ -303,6 +303,7 @@ pub fn attach_visible_iou_from_ground_truth(
     if masks.is_empty() {
         return Ok(());
     }
+    let union_mask = union_masks(&masks);
 
     for segment in &mut bundle.segments {
         let mask_ref = segment
@@ -314,11 +315,28 @@ pub fn attach_visible_iou_from_ground_truth(
         let best_iou = masks
             .iter()
             .map(|ground_truth_mask| mask_iou(&segment_mask, ground_truth_mask))
+            .chain(std::iter::once(mask_iou(&segment_mask, &union_mask)))
             .fold(0.0, f64::max);
         segment.visible_iou = Some(best_iou);
     }
 
     Ok(())
+}
+
+fn union_masks(masks: &[Vec<u8>]) -> Vec<u8> {
+    let Some(first) = masks.first() else {
+        return vec![];
+    };
+    let mut union = vec![0; first.len()];
+    for mask in masks {
+        debug_assert_eq!(mask.len(), union.len());
+        for (index, value) in mask.iter().enumerate() {
+            if *value != 0 {
+                union[index] = 255;
+            }
+        }
+    }
+    union
 }
 
 fn rgba_to_hex(rgba: [u8; 4]) -> String {
@@ -644,5 +662,11 @@ mod tests {
         let a = vec![255, 255, 0, 0];
         let b = vec![255, 0, 255, 0];
         assert_eq!(mask_iou(&a, &b), 1.0 / 3.0);
+    }
+
+    #[test]
+    fn union_masks_combines_shape_masks() {
+        let masks = vec![vec![255, 0, 0, 0], vec![0, 0, 255, 0]];
+        assert_eq!(union_masks(&masks), vec![255, 0, 255, 0]);
     }
 }

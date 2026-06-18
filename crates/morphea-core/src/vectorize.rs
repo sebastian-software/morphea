@@ -84,6 +84,9 @@ pub fn vectorize_visible_alpha_editable(
     if let Some(rect) = detect_solid_axis_aligned_rectangle(&mask, width, height) {
         return Ok(rect_vectorization(width, height, fill, rect));
     }
+    if let Some(rects) = detect_axis_aligned_rectangle_components(&mask, width, height) {
+        return Ok(rectangles_vectorization(width, height, fill, &rects));
+    }
     if let Some(ellipse) = detect_solid_axis_aligned_ellipse(&mask, width, height) {
         return Ok(ellipse_vectorization(width, height, fill, ellipse));
     }
@@ -330,6 +333,34 @@ fn rect_vectorization(
             "editable_rectangle",
             vec![scene_node("node_000", "rectangle")],
         ),
+    }
+}
+
+fn rectangles_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    fill: [u8; 4],
+    rects: &[Rect],
+) -> BaselineVectorization {
+    let elements = rects
+        .iter()
+        .map(|rect| rect_element(fill, *rect))
+        .collect::<Vec<_>>()
+        .join("");
+    let nodes = rects
+        .iter()
+        .enumerate()
+        .map(|(index, _rect)| scene_node(&format!("node_{index:03}"), "rectangle"))
+        .collect::<Vec<_>>();
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{elements}</svg>
+"#,
+    );
+    BaselineVectorization {
+        svg,
+        path_count: rects.len() as u32,
+        node_count: (rects.len() * 4) as u32,
+        scene_graph: scene_graph("editable_rectangle_components", nodes),
     }
 }
 
@@ -660,6 +691,87 @@ fn detect_solid_axis_aligned_rectangle(mask: &[u8], width: u32, height: u32) -> 
     }
 
     Some(rect)
+}
+
+fn detect_axis_aligned_rectangle_components(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<Vec<Rect>> {
+    let components = mask_components(mask, width, height);
+    if components.len() <= 1 {
+        return None;
+    }
+
+    let mut rects = Vec::with_capacity(components.len());
+    for (rect, visible) in components {
+        if visible != u64::from(rect.width) * u64::from(rect.height) {
+            return None;
+        }
+        rects.push(rect);
+    }
+    rects.sort_by_key(|rect| (rect.y, rect.x));
+    Some(rects)
+}
+
+fn mask_components(mask: &[u8], width: u32, height: u32) -> Vec<(Rect, u64)> {
+    let width_usize = width as usize;
+    let height_usize = height as usize;
+    let mut visited = vec![false; width_usize * height_usize];
+    let mut components = vec![];
+
+    for y in 0..height_usize {
+        for x in 0..width_usize {
+            let start = y * width_usize + x;
+            if visited[start] || !is_on(mask, width, height, x as u32, y as u32) {
+                continue;
+            }
+
+            let mut queue = std::collections::VecDeque::new();
+            let mut min_x = x as u32;
+            let mut max_x = x as u32;
+            let mut min_y = y as u32;
+            let mut max_y = y as u32;
+            let mut visible = 0_u64;
+            visited[start] = true;
+            queue.push_back((x, y));
+
+            while let Some((cx, cy)) = queue.pop_front() {
+                visible += 1;
+                min_x = min_x.min(cx as u32);
+                max_x = max_x.max(cx as u32);
+                min_y = min_y.min(cy as u32);
+                max_y = max_y.max(cy as u32);
+
+                let neighbors = [
+                    cx.checked_sub(1).map(|nx| (nx, cy)),
+                    (cx + 1 < width_usize).then_some((cx + 1, cy)),
+                    cy.checked_sub(1).map(|ny| (cx, ny)),
+                    (cy + 1 < height_usize).then_some((cx, cy + 1)),
+                ];
+
+                for (nx, ny) in neighbors.into_iter().flatten() {
+                    let index = ny * width_usize + nx;
+                    if !visited[index] && is_on(mask, width, height, nx as u32, ny as u32) {
+                        visited[index] = true;
+                        queue.push_back((nx, ny));
+                    }
+                }
+            }
+
+            components.push((
+                Rect {
+                    x: min_x,
+                    y: min_y,
+                    width: max_x - min_x + 1,
+                    height: max_y - min_y + 1,
+                },
+                visible,
+            ));
+        }
+    }
+
+    components
 }
 
 fn detect_solid_axis_aligned_rounded_rect(
@@ -1567,6 +1679,55 @@ mod tests {
         );
         assert!(vectorization.svg.contains("<rect"));
         assert!(!vectorization.svg.contains("<path"));
+    }
+
+    #[test]
+    fn editable_single_color_components_recover_rectangles() {
+        let width = 8;
+        let height = 4;
+        let mut mask = vec![0; (width * height) as usize];
+        for y in 1..3 {
+            for x in 1..3 {
+                mask[(y * width + x) as usize] = 255;
+            }
+            for x in 5..7 {
+                mask[(y * width + x) as usize] = 255;
+            }
+        }
+
+        let rects = detect_axis_aligned_rectangle_components(&mask, width, height).unwrap();
+        assert_eq!(
+            rects,
+            vec![
+                Rect {
+                    x: 1,
+                    y: 1,
+                    width: 2,
+                    height: 2,
+                },
+                Rect {
+                    x: 5,
+                    y: 1,
+                    width: 2,
+                    height: 2,
+                },
+            ]
+        );
+
+        let vectorization = rectangles_vectorization(width, height, [9, 105, 218, 255], &rects);
+        assert_eq!(vectorization.path_count, 2);
+        assert_eq!(vectorization.node_count, 8);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_rectangle_components"
+        );
+        assert!(
+            vectorization
+                .scene_graph
+                .nodes
+                .iter()
+                .all(|node| node.kind == "rectangle")
+        );
     }
 
     #[test]
