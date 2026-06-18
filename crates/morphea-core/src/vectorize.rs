@@ -28,6 +28,14 @@ struct RoundedRect {
     ry: f64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct CircleRing {
+    cx: f64,
+    cy: f64,
+    outer_r: f64,
+    inner_r: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BaselineVectorization {
     pub svg: String,
@@ -65,6 +73,9 @@ pub fn vectorize_visible_alpha_editable(
             fill,
             rounded_rect,
         ));
+    }
+    if let Some(ring) = detect_concentric_circle_ring(&mask, width, height) {
+        return Ok(circle_ring_vectorization(width, height, fill, ring));
     }
     if let Some(polygon) = detect_simple_polygon(&mask, width, height, 5) {
         return Ok(polygon_vectorization(width, height, fill, &polygon));
@@ -211,6 +222,49 @@ fn ellipse_vectorization(
     }
 }
 
+fn circle_ring_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    fill: [u8; 4],
+    ring: CircleRing,
+) -> BaselineVectorization {
+    let outer = ring.outer_r;
+    let inner = ring.inner_r;
+    let path_data = format!(
+        "M {} {} A {} {} 0 1 0 {} {} A {} {} 0 1 0 {} {} Z M {} {} A {} {} 0 1 0 {} {} A {} {} 0 1 0 {} {} Z",
+        format_number(ring.cx + outer),
+        format_number(ring.cy),
+        format_number(outer),
+        format_number(outer),
+        format_number(ring.cx - outer),
+        format_number(ring.cy),
+        format_number(outer),
+        format_number(outer),
+        format_number(ring.cx + outer),
+        format_number(ring.cy),
+        format_number(ring.cx + inner),
+        format_number(ring.cy),
+        format_number(inner),
+        format_number(inner),
+        format_number(ring.cx - inner),
+        format_number(ring.cy),
+        format_number(inner),
+        format_number(inner),
+        format_number(ring.cx + inner),
+        format_number(ring.cy),
+    );
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}"><path d="{path_data}" fill="{}" fill-rule="evenodd"/></svg>
+"#,
+        rgba_to_css(fill),
+    );
+    BaselineVectorization {
+        svg,
+        path_count: 1,
+        node_count: 8,
+    }
+}
+
 fn polygon_vectorization(
     canvas_width: u32,
     canvas_height: u32,
@@ -302,33 +356,18 @@ fn detect_simple_polygon(
     height: u32,
     max_nodes: usize,
 ) -> Option<Vec<Point>> {
-    let paths = trace_mask_to_svg_paths(mask, width, height);
-    if paths.len() != 1 {
+    let loops = trace_mask_to_point_loops(mask, width, height);
+    if loops.len() != 1 {
         return None;
     }
 
-    let points = trace_mask_to_points(mask, width, height)?;
+    let points = loops.into_iter().next()?;
     let simplified = simplify_polygon(points, 5.0);
     if (3..=max_nodes).contains(&simplified.len()) {
         Some(simplified)
     } else {
         None
     }
-}
-
-fn trace_mask_to_points(mask: &[u8], width: u32, height: u32) -> Option<Vec<Point>> {
-    let mut edges: BTreeMap<Point, Vec<Point>> = contour_edges(mask, width, height);
-    let start = edges.keys().next().copied()?;
-    let mut points = vec![start];
-    let mut current = start;
-    while let Some(next) = pop_edge(&mut edges, current) {
-        current = next;
-        if current == start {
-            break;
-        }
-        points.push(current);
-    }
-    Some(points)
 }
 
 fn detect_solid_axis_aligned_ellipse(mask: &[u8], width: u32, height: u32) -> Option<Ellipse> {
@@ -372,6 +411,93 @@ fn detect_solid_axis_aligned_ellipse(mask: &[u8], width: u32, height: u32) -> Op
     }
 }
 
+fn detect_concentric_circle_ring(mask: &[u8], width: u32, height: u32) -> Option<CircleRing> {
+    let loops = trace_mask_to_point_loops(mask, width, height);
+    if loops.len() != 2 {
+        return None;
+    }
+
+    let mut circles: Vec<Ellipse> = loops
+        .iter()
+        .filter_map(|points| circle_from_loop_bounds(points))
+        .collect();
+    if circles.len() != 2 {
+        return None;
+    }
+    circles.sort_by(|left, right| {
+        (right.rx * right.ry)
+            .partial_cmp(&(left.rx * left.ry))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+
+    let outer = circles[0];
+    let inner = circles[1];
+    if outer.rx <= inner.rx || inner.rx < 2.0 {
+        return None;
+    }
+    let center_distance = ((outer.cx - inner.cx).powi(2) + (outer.cy - inner.cy).powi(2)).sqrt();
+    if center_distance > 1.0 {
+        return None;
+    }
+
+    let ring = CircleRing {
+        cx: (outer.cx + inner.cx) / 2.0,
+        cy: (outer.cy + inner.cy) / 2.0,
+        outer_r: (outer.rx + outer.ry) / 2.0,
+        inner_r: (inner.rx + inner.ry) / 2.0,
+    };
+    if circle_axis_mismatch(outer) > 0.02 || circle_axis_mismatch(inner) > 0.02 {
+        return None;
+    }
+
+    let mut mismatches = 0_u64;
+    let mut checked = 0_u64;
+    for y in 0..height {
+        for x in 0..width {
+            if let Some(expected) = point_inside_circle_ring_core(x, y, ring, 0.75) {
+                checked += 1;
+                if is_on(mask, width, height, x, y) != expected {
+                    mismatches += 1;
+                }
+            }
+        }
+    }
+    if checked == 0 {
+        return None;
+    }
+    let mismatch_ratio = mismatches as f64 / checked as f64;
+    if mismatch_ratio <= 0.01 {
+        Some(ring)
+    } else {
+        None
+    }
+}
+
+fn circle_from_loop_bounds(points: &[Point]) -> Option<Ellipse> {
+    if points.is_empty() {
+        return None;
+    }
+    let min_x = points.iter().map(|point| point.x).min()?;
+    let min_y = points.iter().map(|point| point.y).min()?;
+    let max_x = points.iter().map(|point| point.x).max()?;
+    let max_y = points.iter().map(|point| point.y).max()?;
+    let width = max_x - min_x;
+    let height = max_y - min_y;
+    if width < 4 || height < 4 {
+        return None;
+    }
+    Some(Ellipse {
+        cx: f64::from(min_x) + f64::from(width) / 2.0,
+        cy: f64::from(min_y) + f64::from(height) / 2.0,
+        rx: f64::from(width) / 2.0,
+        ry: f64::from(height) / 2.0,
+    })
+}
+
+fn circle_axis_mismatch(circle: Ellipse) -> f64 {
+    (circle.rx - circle.ry).abs() / circle.rx.max(circle.ry)
+}
+
 fn visible_bounding_rect(mask: &[u8], width: u32, height: u32) -> Option<(Rect, u64)> {
     let mut min_x = width;
     let mut min_y = height;
@@ -410,6 +536,28 @@ fn point_inside_ellipse(x: u32, y: u32, ellipse: Ellipse, tolerance: f64) -> boo
     let px = (f64::from(x) + 0.5 - ellipse.cx) / ellipse.rx;
     let py = (f64::from(y) + 0.5 - ellipse.cy) / ellipse.ry;
     px * px + py * py <= 1.0 + tolerance
+}
+
+fn point_inside_circle_ring_core(
+    x: u32,
+    y: u32,
+    ring: CircleRing,
+    border_tolerance_px: f64,
+) -> Option<bool> {
+    let px = f64::from(x) + 0.5 - ring.cx;
+    let py = f64::from(y) + 0.5 - ring.cy;
+    let distance = (px * px + py * py).sqrt();
+    if distance <= ring.outer_r - border_tolerance_px
+        && distance >= ring.inner_r + border_tolerance_px
+    {
+        Some(true)
+    } else if distance > ring.outer_r + border_tolerance_px
+        || distance < ring.inner_r - border_tolerance_px
+    {
+        Some(false)
+    } else {
+        None
+    }
 }
 
 fn point_inside_rounded_rect(x: u32, y: u32, rounded_rect: RoundedRect, tolerance: f64) -> bool {
@@ -454,9 +602,24 @@ pub struct TracedPath {
 
 pub fn trace_mask_to_svg_paths(mask: &[u8], width: u32, height: u32) -> Vec<TracedPath> {
     debug_assert_eq!(mask.len(), (width * height) as usize);
+    trace_mask_to_point_loops(mask, width, height)
+        .into_iter()
+        .filter(|points| points.len() >= 3)
+        .map(|points| {
+            let simplified = simplify_collinear(points);
+            TracedPath {
+                data: points_to_svg_path(&simplified),
+                node_count: simplified.len() as u32,
+            }
+        })
+        .collect()
+}
+
+fn trace_mask_to_point_loops(mask: &[u8], width: u32, height: u32) -> Vec<Vec<Point>> {
+    debug_assert_eq!(mask.len(), (width * height) as usize);
     let mut edges = contour_edges(mask, width, height);
 
-    let mut paths = vec![];
+    let mut loops = vec![];
     while let Some(start) = edges.keys().next().copied() {
         let mut points = vec![start];
         let mut current = start;
@@ -468,14 +631,10 @@ pub fn trace_mask_to_svg_paths(mask: &[u8], width: u32, height: u32) -> Vec<Trac
             points.push(current);
         }
         if points.len() >= 3 {
-            let simplified = simplify_collinear(points);
-            paths.push(TracedPath {
-                data: points_to_svg_path(&simplified),
-                node_count: simplified.len() as u32,
-            });
+            loops.push(points);
         }
     }
-    paths
+    loops
 }
 
 fn contour_edges(mask: &[u8], width: u32, height: u32) -> BTreeMap<Point, Vec<Point>> {
@@ -722,6 +881,13 @@ mod tests {
     }
 
     #[test]
+    fn traces_hole_as_two_point_loops() {
+        let mask = vec![255, 255, 255, 255, 0, 255, 255, 255, 255];
+        let loops = trace_mask_to_point_loops(&mask, 3, 3);
+        assert_eq!(loops.len(), 2);
+    }
+
+    #[test]
     fn formats_opaque_color_as_hex() {
         assert_eq!(rgba_to_css([31, 111, 235, 255]), "#1f6feb");
     }
@@ -789,6 +955,33 @@ mod tests {
         };
         assert!(point_inside_rounded_rect(10, 5, rounded_rect, 0.0));
         assert!(!point_inside_rounded_rect(0, 0, rounded_rect, 0.0));
+    }
+
+    #[test]
+    fn detects_concentric_circle_ring() {
+        let width = 80;
+        let height = 80;
+        let ring = CircleRing {
+            cx: 40.0,
+            cy: 40.0,
+            outer_r: 30.0,
+            inner_r: 14.0,
+        };
+        let mask: Vec<u8> = (0..height)
+            .flat_map(|y| {
+                (0..width).map(move |x| {
+                    let px = f64::from(x) + 0.5 - ring.cx;
+                    let py = f64::from(y) + 0.5 - ring.cy;
+                    let distance = (px * px + py * py).sqrt();
+                    if distance <= ring.outer_r && distance >= ring.inner_r {
+                        255
+                    } else {
+                        0
+                    }
+                })
+            })
+            .collect();
+        assert!(detect_concentric_circle_ring(&mask, width, height).is_some());
     }
 
     #[test]

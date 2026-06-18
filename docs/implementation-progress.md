@@ -13,7 +13,7 @@ This document records implementation progress against [Implementation Milestones
 | M1a Fixture generator and schemas | Started | `morphea fixtures generate` creates ten primitive Golden fixture bundles with SVG, PNGs, visible masks, ground truth, and expected metrics. |
 | M1b Evaluation harness | Started | `eval` renders `source.svg` with `resvg`, compares it against the first fixture raster, reports pixel/local max/edge error, emits gate results, and can emit rendered-source, heatmap, and edge-diff artifacts. `eval --baseline-vectorize` records current vectorizer render/editability metrics and enforces baseline-specific gates. |
 | M2 Raster evidence and LayerMaskBundle baseline | Started | `analyze` emits exact palette evidence, dominant color-family segments, segment masks, segment/background/uncertainty/artifact-risk overlays, and visible segment IoU when fixture ground truth is provided. `analyze smoke` runs the pass across Golden fixtures with a best-visible-IoU gate. |
-| M3 Baseline Shape Vectorizer | Started | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks and reports path/node counts plus render metrics against the input raster. `--profile editable` currently recovers exact solid axis-aligned rectangles, rounded rectangles, pills, circles, ellipses, triangles, and transformed quadrilaterals, and otherwise falls back to faithful contours. |
+| M3 Baseline Shape Vectorizer | Started | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks and reports path/node counts plus render metrics against the input raster. `--profile editable` currently recovers exact solid axis-aligned rectangles, rounded rectangles, pills, circles, ellipses, concentric ring cutouts, triangles, and transformed quadrilaterals, and otherwise falls back to faithful contours. |
 
 ## Implemented Artifacts
 
@@ -122,6 +122,10 @@ No. The current editable polygon recovery accepts only simple single-contour mas
 ### Should rounded-rectangle radius inference use edge runs or area?
 
 Use area for the first clean-fixture implementation. Edge-run inference underestimates the radius because antialiasing makes the first visible row wider than the mathematical top edge. Area-based inference uses the missing corner area, keeps rounded rectangle and pill fixtures below the editable smoke pixel gate, and still falls back when the shape is not a convincing rounded rectangle.
+
+### Should rings be represented as compound paths?
+
+Yes. Ring-like cutouts are an early negative-space case, so a single compound path with `fill-rule="evenodd"` is a better editable representation than two unrelated contours or a path explosion. The first implementation is intentionally narrow: two contour loops, near-circular loop bounds, near-identical centers, and a mask-verification gate before emitting a concentric ring primitive.
 
 ## Next Implementation Steps
 
