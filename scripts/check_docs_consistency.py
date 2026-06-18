@@ -8,10 +8,12 @@ Run from the repository root. Checks:
    ``docs/adr/README.md`` index.
 2. Dead internal links: every relative Markdown link target must resolve to an
    existing file.
+3. ADR template shape: ADRs must use inline ``Status`` and ``Date`` metadata and
+   include the required section headings in template order.
 
 Exits non-zero if any problem is found so it can gate CI. This exists because a
-manual audit goes stale as soon as the docs grow; these two invariants are the
-ones that broke between audit passes.
+manual audit goes stale as soon as the docs grow; these invariants are the ones
+that broke between audit passes.
 """
 
 from __future__ import annotations
@@ -26,6 +28,17 @@ ADR_INDEX = ADR_DIR / "README.md"
 
 LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 ADR_FILE_RE = re.compile(r"^[0-9]{4}-.*\.md$")
+ADR_STATUS_RE = re.compile(
+    r"^Status: (Proposed|Accepted|Superseded|Rejected)$", re.MULTILINE
+)
+ADR_DATE_RE = re.compile(r"^Date: \d{4}-\d{2}-\d{2}$", re.MULTILINE)
+ADR_REQUIRED_HEADINGS = [
+    "## Context",
+    "## Decision Drivers",
+    "## Decision",
+    "## Consequences",
+    "## Alternatives Considered",
+]
 SKIP_DIRS = {".git", "target", "node_modules"}
 
 
@@ -54,6 +67,43 @@ def check_adr_index() -> list[str]:
     return problems
 
 
+def adr_files() -> list[Path]:
+    return sorted(
+        adr
+        for adr in ADR_DIR.glob("*.md")
+        if ADR_FILE_RE.match(adr.name) and not adr.name.startswith("0000-")
+    )
+
+
+def check_adr_template() -> list[str]:
+    problems = []
+    for adr in adr_files():
+        rel = adr.relative_to(REPO_ROOT)
+        text = adr.read_text(encoding="utf-8")
+        if not ADR_STATUS_RE.search(text):
+            problems.append(f"ADR missing inline status: {rel}")
+        if not ADR_DATE_RE.search(text):
+            problems.append(f"ADR missing ISO date: {rel}")
+        if re.search(r"^## Status$", text, re.MULTILINE):
+            problems.append(
+                f"ADR uses section status instead of inline status: {rel}"
+            )
+
+        positions = []
+        for heading in ADR_REQUIRED_HEADINGS:
+            match = re.search(rf"^{re.escape(heading)}$", text, re.MULTILINE)
+            if not match:
+                problems.append(f"ADR missing required heading {heading!r}: {rel}")
+                continue
+            positions.append((heading, match.start()))
+
+        ordered_positions = [index for _, index in positions]
+        if ordered_positions != sorted(ordered_positions):
+            expected = " -> ".join(ADR_REQUIRED_HEADINGS)
+            problems.append(f"ADR headings out of template order: {rel} ({expected})")
+    return problems
+
+
 def check_links() -> list[str]:
     problems = []
     for md in markdown_files():
@@ -74,7 +124,7 @@ def check_links() -> list[str]:
 
 
 def main() -> int:
-    problems = check_adr_index() + check_links()
+    problems = check_adr_index() + check_adr_template() + check_links()
     if problems:
         print("Documentation consistency check FAILED:")
         for problem in problems:

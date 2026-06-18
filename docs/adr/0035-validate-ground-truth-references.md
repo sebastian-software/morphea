@@ -1,8 +1,7 @@
 # ADR 0035: Validate Ground Truth References
 
-## Status
-
-Accepted
+Status: Accepted
+Date: 2026-06-18
 
 ## Context
 
@@ -15,6 +14,14 @@ The old implementation explored validation for duplicate primitive IDs and
 unknown group members. Morphea2 uses different names (`ShapeTruth`,
 `GroupTruth`, `children`), but the same contract is needed.
 
+## Decision Drivers
+
+- Keep Golden fixture truth data internally consistent before metrics run.
+- Preserve group references for future repetition, lettering, layer, and AI
+  evaluation.
+- Avoid making grouping mandatory for simple primitive fixtures.
+- Port the validation contract without copying the old schema shape.
+
 ## Decision
 
 `GroundTruth::validate()` now checks:
@@ -24,6 +31,12 @@ unknown group members. Morphea2 uses different names (`ShapeTruth`,
 - group children that reference unknown shapes
 
 `FixtureBundle::load()` calls this validation after reading `ground_truth.json`.
+
+## Consequences
+
+Fixture loading now catches inconsistent group truth early. This strengthens the
+Golden corpus as Morphea moves from primitive recovery into grouping, lettering,
+layer reasoning, and AI proposal evaluation.
 
 ## Alternatives Considered
 
@@ -47,9 +60,3 @@ semantic layer, not a requirement for every shape.
 Rejected. Morphea2 already has a fixture schema that maps cleanly to its current
 generator and evaluation harness. The useful part to port is reference
 validation.
-
-## Consequences
-
-Fixture loading now catches inconsistent group truth early. This strengthens the
-Golden corpus as Morphea moves from primitive recovery into grouping, lettering,
-layer reasoning, and AI proposal evaluation.

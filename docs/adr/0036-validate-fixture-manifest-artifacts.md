@@ -1,8 +1,7 @@
 # ADR 0036: Validate Fixture Manifest Artifacts
 
-## Status
-
-Accepted
+Status: Accepted
+Date: 2026-06-18
 
 ## Context
 
@@ -14,6 +13,13 @@ metrics can fail in confusing ways.
 The old implementation explored stricter fixture file-extension and raster-size
 checks. Morphea2 keeps a different manifest schema, but the same validation is
 useful for its fixture loader.
+
+## Decision Drivers
+
+- Keep fixture manifests as reliable entry points for evaluation and smoke runs.
+- Fail wrong file types and ambiguous raster inputs before downstream metrics.
+- Preserve per-size regression clarity in committed Golden fixtures.
+- Keep validation in the shared loader instead of only in CLI commands.
 
 ## Decision
 
@@ -28,6 +34,12 @@ useful for its fixture loader.
 
 `FixtureBundle::load()` calls this validation before checking artifact
 existence.
+
+## Consequences
+
+Fixture authoring errors fail earlier and with clearer messages. This keeps the
+Golden corpus stable as more fixture families are added for primitives, strokes,
+groups, cutouts, AI proposals, and degraded-input tiers.
 
 ## Alternatives Considered
 
@@ -51,9 +63,3 @@ research tooling. The contract belongs in the shared fixture loader.
 
 Rejected. Morphea2's manifest already matches its generator and smoke commands.
 Only the validation rule is being ported.
-
-## Consequences
-
-Fixture authoring errors fail earlier and with clearer messages. This keeps the
-Golden corpus stable as more fixture families are added for primitives, strokes,
-groups, cutouts, AI proposals, and degraded-input tiers.

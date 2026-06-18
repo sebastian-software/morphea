@@ -46,6 +46,12 @@ Technical reference for renderer-in-the-loop refinement.
 
 ## Sources
 
+- Primary paper: Tzu-Mao Li, Michal Lukáč, Michaël Gharbi, Jonathan
+  Ragan-Kelley, "Differentiable Vector Graphics Rasterization for Editing and
+  Learning", ACM Transactions on Graphics 39(6), Proceedings of ACM SIGGRAPH
+  Asia 2020, 193:1-193:15.
+- Project page: https://people.csail.mit.edu/tzumao/diffvg/
+- Code: https://github.com/BachiLi/diffvg
 - Image Vectorization review: https://arxiv.org/abs/2306.06441
 - VectorFusion reference: https://arxiv.org/abs/2211.11319
 - Main landscape: ../competitors.md

@@ -79,6 +79,7 @@ These are the most immediately useful open-source implementation references for 
 | [VTracer](vtracer.md) | High-priority open-source baseline | Rust implementation with color clustering, stacked/cutout hierarchy, curve fitting modes, CLI, web app, and Python bindings. |
 | [ImageTracer.js](imagetracerjs.md) | Open-source/public-domain baseline | JavaScript color tracing with quantization, layer separation, edge-node scanning, line/quadratic fitting, palette controls, and debug layers. |
 | [Primitive](primitive.md) | Open-source optimization reference | Go project that approximates images by iteratively adding renderer-scored primitives; useful for search/scoring ideas, not reconstruction authority. |
+| [Geometrize](geometrize.md) | Open-source optimization reference | Desktop app and C++ toolkit for recreating images as primitive shapes; useful for primitive-search controls and SVG/JSON output ideas, not reconstruction authority. |
 
 ### 5. Design-Platform Conversion and Generation
 
@@ -127,12 +128,13 @@ Initial candidates to test, adapt, or reject:
 2. From VTracer: color clustering, stacked hierarchy, compact color vector output, Rust/WASM architecture, CLI-first library design.
 3. From ImageTracer.js: palette controls, color-layer separation, right-angle enhancement, and debug layer visualization.
 4. From Primitive: constrained primitive search, partial-difference scoring, and optimal color computation.
-5. From Potrace: mature contour tracing and curve optimization for binary masks.
-6. From Inkscape: explicit tracing modes and user-facing controls for common cases.
-7. From SAMVG: segmentation-first vectorization instead of global image classification.
-8. From AmodalSVG: reconstruct complete occluded shapes as separate editable layers.
-9. From StarVector/VFIG: semantic primitive priors and structural evaluation metrics.
-10. From DiffVG/LIVE-like methods: render-error-driven optimization and compact layer-wise vector candidates.
+5. From Geometrize: primitive-family controls, shape-count budgets, and inspectable SVG/JSON approximation output.
+6. From Potrace: mature contour tracing and curve optimization for binary masks.
+7. From Inkscape: explicit tracing modes and user-facing controls for common cases.
+8. From SAMVG: segmentation-first vectorization instead of global image classification.
+9. From AmodalSVG: reconstruct complete occluded shapes as separate editable layers.
+10. From StarVector/VFIG: semantic primitive priors and structural evaluation metrics.
+11. From DiffVG/LIVE-like methods: render-error-driven optimization and compact layer-wise vector candidates.
 
 Current quality-differentiator gaps are tracked in [Competitor gap analysis](../competitor-gap-analysis.md). The main open themes are centerline strokes, palette/ignore-color constraints, graph-edit correction operations, export profiles, and deferred material detection.
 

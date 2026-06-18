@@ -1,8 +1,7 @@
 # ADR 0040: Add Empty Python Proposal Provider
 
-## Status
-
-Accepted
+Status: Accepted
+Date: 2026-06-18
 
 ## Context
 
@@ -11,6 +10,15 @@ and the Rust core. ADR 0039 adds a Rust CLI command for validating
 `AiProposalBundle` artifacts. The next M6 step should prove that Python research
 code can emit a bundle that Rust can validate, without introducing model
 dependencies or changing deterministic smoke behavior.
+
+## Decision Drivers
+
+- Prove the file/subprocess proposal boundary with a runnable artifact.
+- Avoid adding model dependency, environment, or runtime cost to the first M6
+  slice.
+- Keep Python providers limited to hypotheses and metadata, not final SVG
+  output.
+- Defer subprocess execution policy until the file contract is stable.
 
 ## Decision
 
@@ -25,6 +33,12 @@ The script writes a schema-compatible `AiProposalBundle` with:
 - metadata marking it as a boundary smoke artifact
 
 It is intentionally not a model provider and does not perform image analysis.
+
+## Consequences
+
+The M6 boundary is now executable end to end with no AI runtime. Future Python
+providers can replace the empty provider while keeping the same validation
+surface and optional-AI architecture.
 
 ## Alternatives Considered
 
@@ -50,9 +64,3 @@ selection.
 Deferred. Direct subprocess execution introduces path, environment, and timeout
 policy questions. For now the file boundary is explicit: Python writes a bundle,
 Rust validates it.
-
-## Consequences
-
-The M6 boundary is now executable end to end with no AI runtime. Future Python
-providers can replace the empty provider while keeping the same validation
-surface and optional-AI architecture.

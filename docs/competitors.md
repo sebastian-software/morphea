@@ -29,6 +29,7 @@ The project goal is not only "convert raster to SVG". The intended differentiati
 | VTracer | Open-source Rust library/CLI/web app | Important modern open-source color vectorization baseline. | Handles color images, supports stacked/cutout hierarchy, curve fitting modes, CLI, web, Rust, and Python usage. Apparent gap/opportunity: no semantic AI layer, limited occlusion reconstruction, and known future-work areas around path simplification, perfect cut-out boundaries, pencil tracing, and denoising. |
 | ImageTracer.js | Open-source/public-domain JavaScript vectorizer | Compact browser/node color-tracing reference. | Useful for palette controls, layer separation, edge-node scanning, right-angle enhancement, line/quadratic fitting, and debug layers. Traditional tracing model; no semantic layer inference. |
 | Primitive | Open-source Go primitive approximation tool | Useful reference for renderer-scored primitive search. | Iteratively adds geometric primitives with RMSE scoring and hill climbing. Good optimization reference, but not a faithful reconstruction model. |
+| Geometrize | Open-source desktop app/toolkit | Adjacent primitive-approximation reference inspired by Primitive. | Recreates images as primitive shapes through random proposals and hill-climbing, with SVG/JSON export. Useful for primitive-search controls and output inspection, not semantic reconstruction. |
 | SVGcode | Open-source/PWA vectorization app | Lightweight browser-based reference implementation around Potrace-style workflows. | Useful as a UX and deployment baseline, but not a high-end reconstruction competitor. |
 | AutoTrace | Open-source/legacy tracer | Historical and baseline comparison point. | Useful for regression comparisons, less likely to define the product frontier. |
 
@@ -42,6 +43,8 @@ The project goal is not only "convert raster to SVG". The intended differentiati
 | VFIG | Research/model | Relevant for complex figure-to-SVG conversion and evaluation. | Focuses on structural integrity, primitives, and hierarchical local structure in professional diagrams. |
 | DiffVG / differentiable rasterizer approaches | Research/tooling class | Relevant to renderer-in-the-loop optimization. | Potentially useful for optimizing candidate vector scenes against raster targets, though cost and convergence are practical risks. |
 | LIVE Layer-wise Image Vectorization | Research/tooling | Relevant to compact layer-wise path reconstruction. | Adds closed Bezier paths layer-wise and optimizes them with differentiable rendering. Useful as a refinement reference, not an MVP authority. |
+| Im2Vec | Research/model | Relevant to raster-supervised vector synthesis with differentiable rendering. | Generates vector graphics from raster supervision without paired vector ground truth. Useful for representation and raster-supervision ideas, but not a direct reconstruction authority. arXiv:2102.02798. |
+| DeepSVG | Research/model | Relevant to hierarchical SVG representation learning. | Learns complex SVG icon generation and interpolation from vector supervision. Useful for hierarchy and latent-structure ideas, less directly applicable to raster-to-editable-scene reconstruction. arXiv:2007.11301. |
 | VectorFusion | Research | Relevant to text/image-to-SVG generation via differentiable rendering and diffusion priors. | More generation-oriented than faithful raster reconstruction, but useful as a reference for AI-guided vector optimization. |
 
 ## Positioning Implications
@@ -79,6 +82,7 @@ For professional users, the differentiator should be fewer frustrating cleanup s
 - VTracer project: https://github.com/visioncortex/vtracer and https://www.visioncortex.org/vtracer/
 - ImageTracer.js: https://github.com/jankovicsandras/imagetracerjs
 - Primitive: https://github.com/fogleman/primitive
+- Geometrize: https://www.geometrize.co.uk/ and https://github.com/Tw1ddle/geometrize
 - Potrace overview: https://potrace.sourceforge.net/ and https://en.wikipedia.org/wiki/Potrace
 - Image tracing overview and examples: https://en.wikipedia.org/wiki/Image_tracing
 - CorelDRAW / PowerTRACE background: https://en.wikipedia.org/wiki/CorelDRAW
@@ -90,6 +94,8 @@ For professional users, the differentiator should be fewer frustrating cleanup s
 - VFIG: https://arxiv.org/abs/2603.24575
 - Image Vectorization review: https://arxiv.org/abs/2306.06441
 - LIVE Layer-wise Image Vectorization: https://arxiv.org/abs/2206.04655 and https://github.com/Picsart-AI-Research/LIVE-Layerwise-Image-Vectorization
+- Im2Vec: https://arxiv.org/abs/2102.02798
+- DeepSVG: https://arxiv.org/abs/2007.11301
 - VectorFusion: https://arxiv.org/abs/2211.11319
 
 ## Detailed Competitor Profiles
@@ -110,6 +116,7 @@ The implementation-oriented research index lives at [competitors/README.md](comp
 - [VTracer](competitors/vtracer.md)
 - [ImageTracer.js](competitors/imagetracerjs.md)
 - [Primitive](competitors/primitive.md)
+- [Geometrize](competitors/geometrize.md)
 - [SVGcode](competitors/svgcode.md)
 - [AutoTrace](competitors/autotrace.md)
 - [SAMVG](competitors/samvg.md)

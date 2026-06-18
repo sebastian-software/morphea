@@ -1,8 +1,7 @@
 # ADR 0034: Validate Expected Metric Gate Values
 
-## Status
-
-Accepted
+Status: Accepted
+Date: 2026-06-18
 
 ## Context
 
@@ -15,6 +14,14 @@ schema is different, using a list of `MetricGate` entries, but the same concern
 applies: invalid values should fail during fixture loading rather than producing
 ambiguous evaluation results.
 
+## Decision Drivers
+
+- Keep Golden fixture gates trustworthy as regression contracts.
+- Fail invalid fixture data at load time instead of during metric evaluation.
+- Avoid hidden normalization such as skipping or clamping bad values.
+- Preserve Morphea2's current gate-list schema while porting the useful
+  validation rule.
+
 ## Decision
 
 `ExpectedMetrics::validate()` validates the schema version and rejects any gate
@@ -22,6 +29,12 @@ whose optional `value` is non-finite or negative.
 
 `FixtureBundle::load()` now calls this validation after reading
 `expected_metrics.json`.
+
+## Consequences
+
+Broken fixture expectations are caught at load time. This keeps regression gates
+trustworthy as the Golden corpus expands from primitive fixtures into topology,
+layering, strokes, grouping, AI proposals, and degraded-input tiers.
 
 ## Alternatives Considered
 
@@ -47,9 +60,3 @@ separate validation rule.
 Rejected. Morphea2's gate-list representation is better suited to multiple
 metric families and per-family blocking behavior. The portable idea is early
 validation, not the old data shape.
-
-## Consequences
-
-Broken fixture expectations are caught at load time. This keeps regression gates
-trustworthy as the Golden corpus expands from primitive fixtures into topology,
-layering, strokes, grouping, AI proposals, and degraded-input tiers.

@@ -1,7 +1,7 @@
 # Audit Follow-Ups
 
 Date: 2026-06-18
-Status: Open
+Status: Resolved
 
 These are the remaining tracked items from the planning audit
 ([planning-audit.md](planning-audit.md), Verification Pass). Each item has
@@ -16,7 +16,7 @@ passes.
 
 ## D2: Missing competitor and research references
 
-Status: Open
+Status: Closed
 
 ### Context
 
@@ -24,7 +24,7 @@ The competitor/research corpus is strong but has known gaps. `Primitive`
 (fogleman), `ImageTracer.js`, and `LIVE` already have dossiers. Three references
 are still missing or incomplete:
 
-1. **Geometrize** — a primitive-approximation tool (geometrize.co), conceptually
+1. **Geometrize** — a primitive-approximation tool (geometrize.co.uk), conceptually
    adjacent to `Primitive` and directly relevant to Morphea's "primitive
    fitting / primitive ratio" theme. Currently mentioned nowhere, including in
    `docs/competitors/primitive.md`.
@@ -42,17 +42,17 @@ are still missing or incomplete:
 
 ### Tasks
 
-- [ ] Add a Geometrize reference: either a `docs/competitors/geometrize.md`
+- [x] Add a Geometrize reference: either a `docs/competitors/geometrize.md`
       dossier following the open-source dossier template in
       `docs/competitors/README.md`, or a clearly delimited section in
       `primitive.md` that distinguishes Geometrize from `Primitive`. Include a
       `Morphea Decision: adopt / adapt / reject` line (per finding D6).
-- [ ] Add the DiffVG primary source to `docs/competitors/diffvg.md` "Sources"
+- [x] Add the DiffVG primary source to `docs/competitors/diffvg.md` "Sources"
       with the verified canonical citation and project-page link.
-- [ ] Promote Im2Vec and DeepSVG into `docs/competitors.md` under
+- [x] Promote Im2Vec and DeepSVG into `docs/competitors.md` under
       "Research and Emerging Methods", reusing the arXiv ids already recorded in
       `docs/research-branches.md`. A dedicated dossier is optional.
-- [ ] Link any new dossier from both `docs/competitors.md` and
+- [x] Link any new dossier from both `docs/competitors.md` and
       `docs/competitors/README.md` so it is not orphaned.
 
 ### Acceptance criteria
@@ -78,13 +78,13 @@ are still missing or incomplete:
 
 ## F: ADR 0031-0041 granularity and template
 
-Status: Open — needs a decision before mechanical work
+Status: Closed - Option A chosen and completed
 
 ### Context
 
 ADRs 0031-0041 were produced alongside implementation slices. They contain real
 alternatives, but they are finer-grained than the "one ADR per decision, keep
-ADRs short" rule, and they break the template used by 0001-0030:
+ADRs short" rule. At audit time, they also broke the template used by 0001-0030:
 
 - no `Date:` field;
 - `## Status` as a section with the value on the next line, instead of an inline
@@ -115,14 +115,20 @@ Recommendation: Option A unless the index is felt to be too noisy, in which case
 Option B. Avoid C, because it leaves a self-contradiction (the same pass that
 unified the template also produced template-breaking ADRs).
 
+### Decision
+
+Option A was chosen on 2026-06-18. ADRs 0031-0041 are already indexed and kept
+for traceability; consolidating them would create reference churn without
+improving the current implementation path.
+
 ### Tasks (if Option A)
 
-- [ ] For each ADR 0031-0041: add `Date: 2026-06-18` (or the real authored
+- [x] For each ADR 0031-0041: add `Date: 2026-06-18` (or the real authored
       date), convert `## Status` + value to an inline `Status: Accepted`, add a
       `## Decision Drivers` section, and reorder so `## Consequences` precedes
       `## Alternatives Considered`.
-- [ ] Keep titles and decisions unchanged; this is formatting only.
-- [ ] Consider extending `scripts/check_docs_consistency.py` with an ADR
+- [x] Keep titles and decisions unchanged; this is formatting only.
+- [x] Consider extending `scripts/check_docs_consistency.py` with an ADR
       template check (presence of `Status`, `Date`, and required section
       headings) so future drift is caught.
 

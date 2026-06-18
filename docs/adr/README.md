@@ -67,8 +67,11 @@ ADRs are used to capture durable decisions about goals, architecture, modeling c
 ADRs 0031-0041 are finer-grained schema, fixture, and AI-boundary validation
 records that were produced alongside implementation slices. They are kept for
 traceability, but they are more granular than the "use one ADR per decision,
-keep ADRs short" rule above intends, and they predate the Decision Drivers and
-date conventions used by 0001-0030.
+keep ADRs short" rule above intends.
+
+They follow the common ADR template for status, date, decision drivers,
+consequences, and alternatives. The legacy caveat is granularity only, not a
+template exception.
 
 Going forward, pure implementation-only validations should be captured in code,
 tests, and the working document rather than in a dedicated ADR. Reserve ADRs for

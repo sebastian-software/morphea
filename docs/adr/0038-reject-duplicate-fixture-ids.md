@@ -1,8 +1,7 @@
 # ADR 0038: Reject Duplicate Fixture IDs
 
-## Status
-
-Accepted
+Status: Accepted
+Date: 2026-06-18
 
 ## Context
 
@@ -15,10 +14,23 @@ Morphea2 did not yet have this guard, so two different fixture directories could
 declare the same `fixture_id`. That would make smoke reports ambiguous and could
 cause one fixture's output artifacts to overwrite another fixture's directory.
 
+## Decision Drivers
+
+- Keep `fixture_id` as the stable identity across reports and expected metrics.
+- Avoid ambiguous smoke output paths and accidental artifact overwrites.
+- Share duplicate-ID protection across all fixture suite consumers.
+- Fail authoring mistakes explicitly instead of silently generating new IDs.
+
 ## Decision
 
 `discover_fixture_directories()` now rejects duplicate `fixture_id` values and
 reports the two directories that conflict.
+
+## Consequences
+
+Fixture suite discovery is stricter and safer for CI. Eval, analyze, and
+vectorize smoke commands now share the same duplicate-ID protection before they
+write per-fixture artifacts.
 
 ## Alternatives Considered
 
@@ -42,9 +54,3 @@ make regression history harder to compare.
 
 Rejected. Morphea2 currently uses different CLI commands and fixture layout. The
 portable rule is duplicate-ID rejection, not the old command structure.
-
-## Consequences
-
-Fixture suite discovery is stricter and safer for CI. Eval, analyze, and
-vectorize smoke commands now share the same duplicate-ID protection before they
-write per-fixture artifacts.

@@ -11,6 +11,13 @@ Commercial competitor outputs are also legally and methodologically risky as tra
 
 The engine needs tests that can answer not only "does the output look similar?" but also "did it recover the intended editable structure?"
 
+## Decision Drivers
+
+- Evaluate editable structure with known construction ground truth.
+- Avoid relying on competitor outputs as training or benchmark foundations.
+- Generate enough controlled variation to drive implementation from measured failures.
+- Keep real-world samples as complementary qualitative regression evidence.
+
 ## Decision
 
 Use a synthetic-first evaluation corpus as the primary benchmark and training source.

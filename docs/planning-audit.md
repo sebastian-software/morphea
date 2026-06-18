@@ -75,7 +75,7 @@ This audit has been actioned as a planning hardening pass. Findings were either 
 | C9 | Accepted | Clarified `faithful-editable` as a balancing policy, not a sixth export-profile enum. |
 | C10 | Accepted | Linked the ADR template from the ADR index and aligned rule wording with the template. |
 | D1 | Accepted | Updated VectorEZ in the landscape/index to use the validated official-site dossier instead of stale comparison-table facts. |
-| D2 | Partially accepted | Dossiers for ImageTracer.js, Primitive, and LIVE were added and linked. Still open: a dedicated Geometrize reference, the DiffVG primary source (Li et al. 2020) in its own dossier, and promoting Im2Vec/DeepSVG into the main competitor list. |
+| D2 | Accepted | Dossiers for ImageTracer.js, Primitive, LIVE, and Geometrize were added and linked. The DiffVG dossier now cites the primary Li et al. 2020 source, and Im2Vec/DeepSVG are promoted into the main competitor list. |
 | D3 | Accepted | Added "as of 2026-06-17" and public/self-reported claim caveats to major commercial dossiers. |
 | D4 | Accepted | Minimized small-company personal data in the people/research lineage document; retained named public founder/research lineage only where analytically relevant. |
 | D5 | Accepted | Added explicit GPL-family reuse cautions to Potrace and AutoTrace dossiers and ADR 0027. |
@@ -106,8 +106,9 @@ Corrected dispositions:
   scene graph`, with consistent `Raster image` casing.
 - **C5 (casing)** added the glossary but left repo-wide drift. The core
   documents were cleaned (prose `segment graph`, `layer-mask bundle` spelling).
-- **D2 (missing references)** is partial, not done: Geometrize, the DiffVG
-  primary source, and Im2Vec/DeepSVG promotion are still open.
+- **D2 (missing references)** was partial after the original verification pass:
+  Geometrize, the DiffVG primary source, and Im2Vec/DeepSVG promotion still
+  needed follow-up. Those follow-ups are now closed below.
 
 New regressions found and fixed:
 
@@ -127,16 +128,20 @@ Also closed in this pass:
 - **C6 residue:** `competitor-gap-analysis.md` now links its former "Decisions
   Needed" topics to ADRs 0020-0023.
 
-Still open, with tasks and acceptance criteria in
-[audit-followups.md](audit-followups.md):
+Follow-ups closed on 2026-06-18:
 
-- **D2 references:** Geometrize, the DiffVG primary source, Im2Vec/DeepSVG.
-- **ADR template migration:** 0031-0041 still lack `Date`/Decision Drivers and
-  use a different section order; deferred pending the granularity decision.
+- **D2 references:** Added a Geometrize dossier and linked it from both
+  competitor indexes; added the DiffVG primary source; promoted Im2Vec and
+  DeepSVG into the main competitor list.
+- **ADR template migration:** Option A was chosen. ADRs 0031-0041 were kept for
+  traceability and migrated to the 0001-0030 template with inline `Status`,
+  `Date`, `Decision Drivers`, and the standard section order.
+
+No audit follow-ups remain open in [audit-followups.md](audit-followups.md).
 
 A documentation consistency check (`scripts/check_docs_consistency.py`) now runs
-in CI to catch ADR index drift and dead links automatically, so these
-invariants no longer depend on a manual pass.
+in CI to catch ADR index drift, ADR template drift, and dead links
+automatically, so these invariants no longer depend on a manual pass.
 
 ---
 

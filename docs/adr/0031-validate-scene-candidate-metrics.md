@@ -1,8 +1,7 @@
 # ADR 0031: Validate Scene Candidate Metrics
 
-## Status
-
-Accepted
+Status: Accepted
+Date: 2026-06-18
 
 ## Context
 
@@ -19,6 +18,15 @@ baseline, smoke, and placeholder paths where a meaningful score may not exist.
 However, once a metric is emitted, downstream reports and future Golden gates
 need a stable scale.
 
+## Decision Drivers
+
+- Keep emitted candidate metrics comparable across artifacts and reports.
+- Avoid forcing placeholder scores while the scoring model is still maturing.
+- Catch invalid numeric values in the shared schema before reports depend on
+  them.
+- Keep CLI commands, generated files, and future API usage on the same
+  validation contract.
+
 ## Decision
 
 `SceneGraph::validate()` accepts candidate metric metadata as optional, but
@@ -30,6 +38,12 @@ validates it when present:
 
 The validation lives in the shared schema layer so CLI commands, future API
 surfaces, fixture reports, and research tooling share the same contract.
+
+## Consequences
+
+Scene graphs can remain sparse during early milestone work, but emitted
+candidate metrics already use the long-term scale. This keeps future primitive
+recovery, editability, AI ablation, and export-profile gates interpretable.
 
 ## Alternatives Considered
 
@@ -58,9 +72,3 @@ validation keeps generated files and future library/API usage consistent.
 
 Deferred. Exact threshold gates should wait until candidate scoring is mature.
 The current decision only hardens the artifact contract.
-
-## Consequences
-
-Scene graphs can remain sparse during early milestone work, but emitted
-candidate metrics already use the long-term scale. This keeps future primitive
-recovery, editability, AI ablation, and export-profile gates interpretable.

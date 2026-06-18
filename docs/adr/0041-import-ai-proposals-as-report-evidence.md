@@ -1,8 +1,7 @@
 # ADR 0041: Import AI Proposals as Report Evidence
 
-## Status
-
-Accepted
+Status: Accepted
+Date: 2026-06-18
 
 ## Context
 
@@ -14,6 +13,13 @@ yet have a path to include proposal artifacts.
 The scoring pipeline for accepting AI proposals does not exist yet. Accepting
 proposals based only on provider confidence would violate the core rule that AI
 proposes and the deterministic renderer-verified core decides.
+
+## Decision Drivers
+
+- Prepare AI ablation reporting before proposal scoring exists.
+- Preserve deterministic evaluation behavior while importing proposal evidence.
+- Avoid treating provider confidence as acceptance authority.
+- Give future providers a stable report integration target.
 
 ## Decision
 
@@ -29,6 +35,12 @@ When provided, evaluation:
 - records provider metadata in the report metadata
 
 This is explicitly report-only until proposal scoring exists.
+
+## Consequences
+
+AI proposal bundles can now appear in evaluation reports without influencing SVG
+output. This preserves deterministic behavior while preparing the report schema
+for accepted/rejected/harmful ablation metrics.
 
 ## Alternatives Considered
 
@@ -52,9 +64,3 @@ later.
 
 Rejected. Until Morphea can score proposals against geometry and render parity,
 the safe accounting state is rejected/not-used evidence.
-
-## Consequences
-
-AI proposal bundles can now appear in evaluation reports without influencing SVG
-output. This preserves deterministic behavior while preparing the report schema
-for accepted/rejected/harmful ablation metrics.

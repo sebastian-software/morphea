@@ -1,8 +1,7 @@
 # ADR 0032: Validate AI Proposal Confidence
 
-## Status
-
-Accepted
+Status: Accepted
+Date: 2026-06-18
 
 ## Context
 
@@ -15,6 +14,15 @@ targets, artifacts, and optional confidence. Without validation, a provider coul
 emit strings, negative values, unbounded scores, or non-finite values that make
 reports and gates hard to compare.
 
+## Decision Drivers
+
+- Keep AI proposal confidence comparable across providers and reports.
+- Preserve the rule that AI confidence is evidence, not output authority.
+- Avoid forcing placeholder confidence onto proposals that are not probabilistic
+  model outputs.
+- Make provider boundary artifacts strict before real model integrations depend
+  on them.
+
 ## Decision
 
 `AiProposalBundle::validate()` keeps `confidence` optional, but validates it when
@@ -26,6 +34,12 @@ present:
 This is a schema contract only. It does not mean AI proposals are accepted by
 confidence alone. The deterministic core must still score proposals through
 geometry, topology, render parity, editability, and fixture-specific gates.
+
+## Consequences
+
+Future AI providers can remain optional and heterogeneous while sharing a simple
+comparison contract. Reports can safely aggregate proposal confidence once
+accepted, rejected, and harmful proposal accounting exists.
 
 ## Alternatives Considered
 
@@ -51,9 +65,3 @@ experiments aligned with Rust-side validation.
 
 Rejected. Confidence is evidence, not authority. Proposals still need renderer
 and structure verification before they influence output.
-
-## Consequences
-
-Future AI providers can remain optional and heterogeneous while sharing a simple
-comparison contract. Reports can safely aggregate proposal confidence once
-accepted, rejected, and harmful proposal accounting exists.
