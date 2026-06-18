@@ -8,6 +8,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::VecDeque,
     fs,
     path::{Path, PathBuf},
     time::Duration,
@@ -93,7 +94,11 @@ pub struct TopologyMetrics {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connected_components_expected: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connected_components_actual: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holes_expected: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holes_actual: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -195,6 +200,8 @@ impl EvaluationReport {
                 compare_baseline_vectorization(&bundle, options.artifacts_dir.as_deref())?;
             report.profile = ExportProfile::Faithful;
             report.render_metrics = comparison.metrics;
+            report.topology_metrics = TopologyMetrics::from_ground_truth(&bundle.ground_truth)
+                .with_actual(comparison.topology_metrics);
             report.editability_metrics = comparison.editability_metrics;
             report.timing.render_calls = 1;
             report.artifacts = comparison.artifacts;
@@ -212,6 +219,8 @@ impl EvaluationReport {
         } else {
             let comparison = compare_source_render(&bundle, options.artifacts_dir.as_deref())?;
             report.render_metrics = comparison.metrics;
+            report.topology_metrics = TopologyMetrics::from_ground_truth(&bundle.ground_truth)
+                .with_actual(comparison.topology_metrics);
             report.timing.render_calls = 1;
             report.artifacts = comparison.artifacts;
             let gates =
@@ -248,11 +257,13 @@ fn missing_baseline_gate_warning() -> Warning {
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderComparison {
     pub metrics: RenderMetrics,
+    pub topology_metrics: TopologyMetrics,
     pub artifacts: Vec<ArtifactRef>,
 }
 
 struct BaselineVectorizationComparison {
     metrics: RenderMetrics,
+    topology_metrics: TopologyMetrics,
     editability_metrics: EditabilityMetrics,
     artifacts: Vec<ArtifactRef>,
 }
@@ -291,6 +302,7 @@ fn compare_baseline_vectorization(
 
     Ok(BaselineVectorizationComparison {
         metrics: comparison.metrics,
+        topology_metrics: comparison.topology_metrics,
         editability_metrics: EditabilityMetrics {
             path_count: Some(vectorization.path_count),
             node_count: Some(vectorization.node_count),
@@ -311,6 +323,7 @@ pub fn compare_svg_to_raster(
     let rendered = render_svg_to_rgba(svg, width, height)?;
     let source_bytes = source.as_raw();
     let metrics = compare_rgba(source_bytes, &rendered, width, height);
+    let topology_metrics = topology_metrics_from_rgba(&rendered, width, height);
     let mut artifacts = vec![];
 
     if let Some(artifacts_dir) = artifacts_dir {
@@ -324,7 +337,11 @@ pub fn compare_svg_to_raster(
         )?;
     }
 
-    Ok(RenderComparison { metrics, artifacts })
+    Ok(RenderComparison {
+        metrics,
+        topology_metrics,
+        artifacts,
+    })
 }
 
 fn compare_source_render(
@@ -343,6 +360,7 @@ fn compare_source_render(
 
     let source_bytes = source.as_raw();
     let metrics = compare_rgba(source_bytes, &rendered, input.width, input.height);
+    let topology_metrics = topology_metrics_from_rgba(&rendered, input.width, input.height);
     let mut artifacts = vec![];
 
     if let Some(artifacts_dir) = artifacts_dir {
@@ -356,7 +374,11 @@ fn compare_source_render(
         )?;
     }
 
-    Ok(RenderComparison { metrics, artifacts })
+    Ok(RenderComparison {
+        metrics,
+        topology_metrics,
+        artifacts,
+    })
 }
 
 fn write_render_comparison_artifacts(
@@ -454,6 +476,96 @@ fn compare_rgba(source: &[u8], rendered: &[u8], width: u32, height: u32) -> Rend
         edge_error: Some(edge_error),
         local_max_error: Some(local_max),
     }
+}
+
+fn topology_metrics_from_rgba(rgba: &[u8], width: u32, height: u32) -> TopologyMetrics {
+    TopologyMetrics {
+        connected_components_expected: None,
+        connected_components_actual: Some(count_alpha_components(rgba, width, height, true)),
+        holes_expected: None,
+        holes_actual: Some(count_alpha_holes(rgba, width, height)),
+    }
+}
+
+fn count_alpha_components(rgba: &[u8], width: u32, height: u32, visible: bool) -> u32 {
+    let width = width as usize;
+    let height = height as usize;
+    let mut visited = vec![false; width * height];
+    let mut components = 0_u32;
+
+    for y in 0..height {
+        for x in 0..width {
+            let start = y * width + x;
+            if visited[start] || alpha_is_visible(rgba, start) != visible {
+                continue;
+            }
+            components += 1;
+            flood_alpha_component(rgba, width, height, visible, start, &mut visited);
+        }
+    }
+
+    components
+}
+
+fn count_alpha_holes(rgba: &[u8], width: u32, height: u32) -> u32 {
+    let width = width as usize;
+    let height = height as usize;
+    let mut visited = vec![false; width * height];
+    let mut holes = 0_u32;
+
+    for y in 0..height {
+        for x in 0..width {
+            let start = y * width + x;
+            if visited[start] || alpha_is_visible(rgba, start) {
+                continue;
+            }
+            if flood_alpha_component(rgba, width, height, false, start, &mut visited) {
+                holes += 1;
+            }
+        }
+    }
+
+    holes
+}
+
+fn flood_alpha_component(
+    rgba: &[u8],
+    width: usize,
+    height: usize,
+    visible: bool,
+    start: usize,
+    visited: &mut [bool],
+) -> bool {
+    let mut touches_border = false;
+    let mut queue = VecDeque::new();
+    visited[start] = true;
+    queue.push_back(start);
+
+    while let Some(index) = queue.pop_front() {
+        let x = index % width;
+        let y = index / width;
+        touches_border |= x == 0 || y == 0 || x + 1 == width || y + 1 == height;
+
+        let neighbors = [
+            x.checked_sub(1).map(|nx| y * width + nx),
+            (x + 1 < width).then_some(y * width + x + 1),
+            y.checked_sub(1).map(|ny| ny * width + x),
+            (y + 1 < height).then_some((y + 1) * width + x),
+        ];
+
+        for neighbor in neighbors.into_iter().flatten() {
+            if !visited[neighbor] && alpha_is_visible(rgba, neighbor) == visible {
+                visited[neighbor] = true;
+                queue.push_back(neighbor);
+            }
+        }
+    }
+
+    !touches_border
+}
+
+fn alpha_is_visible(rgba: &[u8], pixel_index: usize) -> bool {
+    rgba[pixel_index * 4 + 3] != 0
 }
 
 fn rgba_pixel_error(a: &[u8], b: &[u8]) -> f64 {
@@ -592,6 +704,11 @@ fn metric_value(metric: &str, report: &EvaluationReport) -> Option<f64> {
         "edge_error" => report.render_metrics.edge_error,
         "local_max_error" => report.render_metrics.local_max_error,
         "primitive_recovery" => report.primitive_metrics.primitive_recovery,
+        "connected_components" | "connected_components_actual" => report
+            .topology_metrics
+            .connected_components_actual
+            .map(f64::from),
+        "holes" | "holes_actual" => report.topology_metrics.holes_actual.map(f64::from),
         "path_count" => report.editability_metrics.path_count.map(f64::from),
         "node_count" => report.editability_metrics.node_count.map(f64::from),
         "render_calls" => Some(f64::from(report.timing.render_calls)),
@@ -611,8 +728,16 @@ impl TopologyMetrics {
     pub fn from_ground_truth(ground_truth: &GroundTruth) -> Self {
         Self {
             connected_components_expected: Some(ground_truth.topology.connected_components),
+            connected_components_actual: None,
             holes_expected: Some(ground_truth.topology.holes),
+            holes_actual: None,
         }
+    }
+
+    pub fn with_actual(mut self, actual: TopologyMetrics) -> Self {
+        self.connected_components_actual = actual.connected_components_actual;
+        self.holes_actual = actual.holes_actual;
+        self
     }
 }
 
@@ -694,6 +819,32 @@ mod tests {
         assert_eq!(metrics.pixel_error, Some(0.0));
         assert_eq!(metrics.edge_error, Some(0.0));
         assert_eq!(metrics.local_max_error, Some(0.0));
+    }
+
+    #[test]
+    fn topology_metrics_count_components_and_holes() {
+        let alpha = [255, 255, 255, 255, 0, 255, 255, 255, 255];
+        let rgba = rgba_from_alpha(&alpha);
+        let metrics = topology_metrics_from_rgba(&rgba, 3, 3);
+        assert_eq!(metrics.connected_components_actual, Some(1));
+        assert_eq!(metrics.holes_actual, Some(1));
+    }
+
+    #[test]
+    fn topology_metric_gate_reads_actual_holes() {
+        let mut report = EvaluationReport::empty_for_fixture(&test_bundle(), Duration::ZERO);
+        report.topology_metrics.holes_actual = Some(1);
+        let gate = MetricGate {
+            metric: "holes_actual".to_owned(),
+            direction: MetricDirection::Equal,
+            value: Some(1.0),
+            family: "topology".to_owned(),
+            blocking: true,
+        };
+
+        let result = evaluate_metric_gate(&gate, &report);
+        assert_eq!(result.status, MetricGateStatus::Passed);
+        assert_eq!(result.actual, Some(1.0));
     }
 
     #[test]
@@ -796,5 +947,12 @@ mod tests {
                 metadata: Metadata::new(),
             },
         }
+    }
+
+    fn rgba_from_alpha(alpha: &[u8]) -> Vec<u8> {
+        alpha
+            .iter()
+            .flat_map(|value| [31, 111, 235, *value])
+            .collect()
     }
 }

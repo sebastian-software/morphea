@@ -11,9 +11,10 @@ This document records implementation progress against [Implementation Milestones
 | --- | --- | --- |
 | M0 Repository and Runtime Foundation | In progress, runnable | Rust workspace, CLI skeleton, shared schemas, fixture validation, empty `EvaluationReport`, and tests exist. |
 | M1a Fixture generator and schemas | Started | `morphea fixtures generate` creates thirteen Golden fixture bundles with SVG, PNGs, per-shape visible masks where applicable, ground truth, and expected metrics, including centerline-stroke fixtures and the first two-color mark fixture. |
-| M1b Evaluation harness | Started | `eval` renders `source.svg` with `resvg`, compares it against the first fixture raster, reports pixel/local max/edge error, emits gate results, and can emit rendered-source, heatmap, and edge-diff artifacts. `eval --baseline-vectorize` records current vectorizer render/editability metrics and enforces baseline-specific gates. |
+| M1b Evaluation harness | Started | `eval` renders `source.svg` with `resvg`, compares it against the first fixture raster, reports pixel/local max/edge error, topology actuals, emits gate results, and can emit rendered-source, heatmap, and edge-diff artifacts. `eval --baseline-vectorize` records current vectorizer render/editability/topology metrics and enforces baseline-specific gates. |
 | M2 Raster evidence and LayerMaskBundle baseline | Started | `analyze` emits exact palette evidence, dominant color-family segments, segment masks, segment/background/uncertainty/artifact-risk overlays, and visible segment IoU when fixture ground truth is provided. `analyze smoke` runs the pass across Golden fixtures with a best-visible-IoU gate. |
 | M3 Baseline Shape Vectorizer | Started | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks or per-color masks and reports path/node counts plus render metrics against the input raster. `--profile editable` currently recovers exact solid axis-aligned rectangles, per-color rectangles, rounded rectangles, pills, circles, ellipses, concentric ring cutouts, axis-aligned round-cap strokes, triangles, and transformed quadrilaterals, and otherwise falls back to faithful contours or color segments. Each vectorize run writes an initial `scene_graph.json` artifact that mirrors the chosen construction. |
+| M4 Topology, Negative Space, and Layer Reasoning | Started | Evaluation reports now include actual visible connected-component and hole counts computed from the rendered candidate alpha mask, so ring/cutout fixtures can be checked beyond pixel parity. SceneGraph ring nodes also record basic cutout metadata. |
 
 ## Implemented Artifacts
 
@@ -154,6 +155,10 @@ Yes. A multi-color fixture without visible masks can prove rendering but not seg
 ### Should vectorize emit a SceneGraph before full layer reasoning exists?
 
 Yes. The first graph is intentionally shallow: it records the construction selected by the current baseline, such as path, rectangle, rounded rectangle, stroke, ring, polygon, circle, ellipse, or color-segment shape nodes. It is still useful because downstream reports, review tooling, and future correction operations can inspect what the vectorizer thought it emitted instead of inferring that only from SVG syntax. Later M4/M5 work should enrich the same artifact with groups, layer order, cutouts, instances, lettering groups, and accepted/rejected candidates.
+
+### Should topology metrics be computed from rendered candidates?
+
+Yes. Pixel parity alone cannot prove that a ring, counter, or cutout survived as the intended topology. The first topology metric pass computes visible connected components and transparent holes from the rendered candidate alpha mask. This deliberately measures the actual evaluated output, not only ground truth, and lets future gates compare `connected_components_actual` and `holes_actual` against fixture topology. It is still a topology smoke check, not full layer reasoning: foreground/background alternatives, same-color ambiguity, latent gaps, and amodal hidden shapes remain later M4 work.
 
 ## Next Implementation Steps
 

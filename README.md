@@ -165,7 +165,7 @@ cargo run -- vectorize fixtures/golden/primitive-circle-solid/input-512.png --pr
 cargo run -- vectorize smoke --profile editable --output target/vectorize/editable-smoke
 ```
 
-Current `eval` validates fixture metadata, renders `source.svg` with `resvg`, compares it against the first fixture raster, evaluates available metric gates, and emits a schema-valid `EvaluationReport`. With `--baseline-vectorize`, it evaluates the current faithful contour baseline and enforces baseline-specific render/editability gates from `expected_metrics.json`.
+Current `eval` validates fixture metadata, renders `source.svg` with `resvg`, compares it against the first fixture raster, records render and topology metrics, evaluates available metric gates, and emits a schema-valid `EvaluationReport`. With `--baseline-vectorize`, it evaluates the current faithful contour baseline and enforces baseline-specific render/editability gates from `expected_metrics.json`.
 
 Current `analyze` emits an initial `LayerMaskBundle` with exact palette evidence, dominant color-family segments, segment masks, segment/background/uncertainty/artifact-risk overlays, and optional visible IoU when fixture ground truth is provided. `analyze smoke` runs that evidence pass over the Golden corpus and fails if a fixture with visible masks falls below the configured best-visible-IoU threshold.
 
@@ -181,4 +181,4 @@ Current `vectorize` emits a first faithful contour baseline from visible-alpha m
 
 ## Repository Status
 
-This repository contains research notes, ADRs, competitor dossiers, early architecture direction, and the first Rust implementation skeleton. The current runnable scope covers M0 plus the beginning of M1/M2/M3: schema validation, CLI scaffolding, evaluation reports, a thirteen-fixture Golden set including the first stroke and two-color mark cases, raster evidence smoke checks, faithful contour/color-segment vectorization baselines, conservative editable primitive recovery, and initial SceneGraph output.
+This repository contains research notes, ADRs, competitor dossiers, early architecture direction, and the first Rust implementation skeleton. The current runnable scope covers M0 plus the beginning of M1/M2/M3/M4: schema validation, CLI scaffolding, evaluation reports, a thirteen-fixture Golden set including the first stroke and two-color mark cases, raster evidence smoke checks, faithful contour/color-segment vectorization baselines, conservative editable primitive recovery, initial SceneGraph output, and first topology actuals for connected components and holes.
