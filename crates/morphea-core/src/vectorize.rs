@@ -302,6 +302,12 @@ pub fn vectorize_visible_alpha_editable_with_options(
                 .with_editability_metadata(),
         );
     }
+    if let Some(ellipses) = detect_axis_aligned_ellipse_components(&mask, width, height) {
+        return Ok(
+            ellipse_components_vectorization(width, height, fill, &ellipses)
+                .with_editability_metadata(),
+        );
+    }
     if let Some(components) = detect_lettering_counter_components(&mask, width, height) {
         return Ok(
             lettering_component_primitives_vectorization(width, height, fill, &components)
@@ -656,6 +662,21 @@ fn color_segment_editable_visible_regions_from_rgba(
                 node_count += 4;
             }
             groups.push(circle_component_group(&group_id, child_ids, &circles));
+            continue;
+        }
+        if let Some(ellipses) = detect_axis_aligned_ellipse_components(&mask, width, height) {
+            let group_id = format!("group_{:03}", groups.len());
+            let mut child_ids = vec![];
+            for ellipse in &ellipses {
+                elements.push(ellipse_element(seed, *ellipse));
+                let node_id = format!("node_{node_index:03}");
+                child_ids.push(node_id.clone());
+                nodes.push(ellipse_scene_node(&node_id, *ellipse, Some(&group_id)));
+                node_index += 1;
+                path_count += 1;
+                node_count += 4;
+            }
+            groups.push(ellipse_component_group(&group_id, child_ids, &ellipses));
             continue;
         }
         if let Some(rect) = detect_solid_axis_aligned_rectangle(&mask, width, height) {
@@ -1075,6 +1096,82 @@ fn circle_instance_elements(fill: [u8; 4], circles: &[Ellipse], symbol_id: &str)
             r##"<use href="#{symbol_id}" transform="translate({} {})"/>"##,
             format_number(circle.cx),
             format_number(circle.cy),
+        ));
+    }
+    elements
+}
+
+fn ellipse_components_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    fill: [u8; 4],
+    ellipses: &[Ellipse],
+) -> BaselineVectorization {
+    let symbol_id = "symbol_ellipse_000";
+    let uses_instance_export = ellipse_instance_exportable(ellipses);
+    let elements = if uses_instance_export {
+        ellipse_instance_elements(fill, ellipses, symbol_id)
+    } else {
+        ellipses
+            .iter()
+            .map(|ellipse| ellipse_element(fill, *ellipse))
+            .collect::<Vec<_>>()
+            .join("")
+    };
+    let group_id = "group_000";
+    let nodes = ellipses
+        .iter()
+        .enumerate()
+        .map(|(index, ellipse)| {
+            ellipse_scene_node(&format!("node_{index:03}"), *ellipse, Some(group_id))
+        })
+        .collect::<Vec<_>>();
+    let mut group = ellipse_component_group(
+        group_id,
+        nodes.iter().map(|node| node.node_id.clone()).collect(),
+        ellipses,
+    );
+    if uses_instance_export {
+        annotate_instance_export(&mut group, symbol_id);
+    }
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{elements}</svg>
+"#,
+    );
+    BaselineVectorization {
+        svg,
+        path_count: ellipses.len() as u32,
+        node_count: (ellipses.len() * 4) as u32,
+        scene_graph: scene_graph_with_groups("editable_ellipse_components", nodes, vec![group]),
+    }
+}
+
+fn ellipse_instance_exportable(ellipses: &[Ellipse]) -> bool {
+    let Some(first) = ellipses.first() else {
+        return false;
+    };
+    ellipses.len() > 1
+        && ellipses.iter().all(|ellipse| {
+            (ellipse.rx - first.rx).abs() <= 0.001 && (ellipse.ry - first.ry).abs() <= 0.001
+        })
+        && uniform_circle_spacing(ellipses).is_some()
+}
+
+fn ellipse_instance_elements(fill: [u8; 4], ellipses: &[Ellipse], symbol_id: &str) -> String {
+    let Some(first) = ellipses.first() else {
+        return String::new();
+    };
+    let mut elements = format!(
+        r##"<defs><g id="{symbol_id}"><ellipse cx="0" cy="0" rx="{}" ry="{}" fill="{}"/></g></defs>"##,
+        format_number(first.rx),
+        format_number(first.ry),
+        rgba_to_css(fill),
+    );
+    for ellipse in ellipses {
+        elements.push_str(&format!(
+            r##"<use href="#{symbol_id}" transform="translate({} {})"/>"##,
+            format_number(ellipse.cx),
+            format_number(ellipse.cy),
         ));
     }
     elements
@@ -1986,6 +2083,27 @@ fn circle_component_group(
     group
 }
 
+fn ellipse_component_group(
+    group_id: &str,
+    children: Vec<String>,
+    ellipses: &[Ellipse],
+) -> SceneGroup {
+    let mut group = scene_group_with_metadata(
+        group_id,
+        children,
+        [
+            ("relationship", serde_json::json!("same_color_repetition")),
+            ("repeat_count", serde_json::json!(ellipses.len())),
+        ],
+    );
+    annotate_circle_repetition_group(&mut group, ellipses);
+    group.metadata.insert(
+        "source_components".to_owned(),
+        serde_json::json!("axis_aligned_ellipses"),
+    );
+    group
+}
+
 fn annotate_lettering_like_group(group: &mut SceneGroup, rects: &[Rect]) {
     let ordered = rects_ordered_by_x(rects);
     let Some(first_rect) = ordered.first() else {
@@ -2198,6 +2316,32 @@ fn detect_axis_aligned_circle_components(
     }
     circles.sort_by(|a, b| a.cy.total_cmp(&b.cy).then_with(|| a.cx.total_cmp(&b.cx)));
     Some(circles)
+}
+
+fn detect_axis_aligned_ellipse_components(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<Vec<Ellipse>> {
+    let components = mask_components(mask, width, height);
+    if components.len() <= 1 {
+        return None;
+    }
+
+    let mut ellipses = Vec::with_capacity(components.len());
+    let mut has_non_circle = false;
+    for (rect, _visible) in components {
+        let component_mask = mask_for_rect(mask, width, height, rect);
+        let ellipse = detect_solid_axis_aligned_ellipse(&component_mask, width, height)?;
+        has_non_circle |= (ellipse.rx - ellipse.ry).abs() > 0.001;
+        ellipses.push(ellipse);
+    }
+    if !has_non_circle {
+        return None;
+    }
+
+    ellipses.sort_by(|a, b| a.cy.total_cmp(&b.cy).then_with(|| a.cx.total_cmp(&b.cx)));
+    Some(ellipses)
 }
 
 fn detect_lettering_counter_components(
@@ -4267,6 +4411,78 @@ mod tests {
             vectorization
                 .svg
                 .contains("<use href=\"#symbol_circle_000\"")
+        );
+    }
+
+    #[test]
+    fn editable_single_color_components_recover_ellipses() {
+        let width = 160;
+        let height = 72;
+        let mut mask = vec![0; (width * height) as usize];
+        for ellipse in [
+            Ellipse {
+                cx: 32.0,
+                cy: 36.0,
+                rx: 18.0,
+                ry: 14.0,
+            },
+            Ellipse {
+                cx: 80.0,
+                cy: 36.0,
+                rx: 18.0,
+                ry: 14.0,
+            },
+            Ellipse {
+                cx: 128.0,
+                cy: 36.0,
+                rx: 18.0,
+                ry: 14.0,
+            },
+        ] {
+            for y in 0..height {
+                for x in 0..width {
+                    if point_inside_ellipse(x, y, ellipse, 0.0) {
+                        mask[(y * width + x) as usize] = 255;
+                    }
+                }
+            }
+        }
+
+        let ellipses = detect_axis_aligned_ellipse_components(&mask, width, height).unwrap();
+        assert_eq!(ellipses.len(), 3);
+
+        let vectorization =
+            ellipse_components_vectorization(width, height, [9, 105, 218, 255], &ellipses);
+        assert_eq!(vectorization.path_count, 3);
+        assert_eq!(vectorization.node_count, 12);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_ellipse_components"
+        );
+        assert!(
+            vectorization
+                .scene_graph
+                .nodes
+                .iter()
+                .all(|node| node.kind == "ellipse")
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["relationship"],
+            "same_color_repetition"
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["instance_candidate"],
+            true
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["export_strategy"],
+            "svg_use_instances"
+        );
+        assert!(vectorization.svg.contains("<defs>"));
+        assert!(
+            vectorization
+                .svg
+                .contains("<use href=\"#symbol_ellipse_000\"")
         );
     }
 
