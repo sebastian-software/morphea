@@ -12,3 +12,18 @@ Planned responsibilities:
 
 Durable artifacts emitted from this area should use the shared JSON schemas consumed by the Rust core.
 
+## Boundary Smoke Provider
+
+`empty_proposal_provider.py` emits a valid but empty `AiProposalBundle`. It is
+used to exercise the Python-to-Rust file boundary before any model runtime is
+introduced.
+
+Example:
+
+```bash
+python3 research/python/empty_proposal_provider.py \
+  --input-id input-512.png \
+  --output /tmp/morphea-empty-ai-proposals.json
+
+cargo run -p morphea -- ai validate-proposals /tmp/morphea-empty-ai-proposals.json
+```
