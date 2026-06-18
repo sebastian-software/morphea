@@ -3846,6 +3846,7 @@ fn detect_rectangle_behind_polygon_overlay(
 
 fn detect_foreground_overlay_polygon(mask: &[u8], width: u32, height: u32) -> Option<Vec<Point>> {
     detect_upright_triangle(mask, width, height)
+        .or_else(|| detect_upright_pentagon(mask, width, height))
         .or_else(|| detect_simple_polygon(mask, width, height, 5))
 }
 
@@ -6523,6 +6524,58 @@ mod tests {
         assert!(vectorization.svg.contains("<rect"));
         assert!(vectorization.svg.contains("<polygon"));
         assert!(!vectorization.svg.contains("fill-rule=\"evenodd\""));
+    }
+
+    #[test]
+    fn detects_rectangle_behind_foreground_pentagon_as_layers() {
+        let width = 128;
+        let height = 112;
+        let base_rect = Rect {
+            x: 16,
+            y: 20,
+            width: 96,
+            height: 72,
+        };
+        let foreground_polygon = vec![
+            Point { x: 64, y: 28 },
+            Point { x: 80, y: 40 },
+            Point { x: 74, y: 60 },
+            Point { x: 54, y: 60 },
+            Point { x: 48, y: 40 },
+        ];
+        let base_fill = [29, 78, 216, 255];
+        let foreground_fill = [249, 115, 22, 255];
+        let raw = rectangle_polygon_overlay_rgba(
+            width,
+            height,
+            base_rect,
+            &foreground_polygon,
+            base_fill,
+            foreground_fill,
+        );
+
+        let overlay = detect_rectangle_behind_polygon_overlay(&raw, width, height, 0).unwrap();
+        assert_eq!(overlay.base_rect, base_rect);
+        assert_eq!(overlay.foreground_polygon.len(), 5);
+        assert_eq!(overlay.base_fill, base_fill);
+        assert_eq!(overlay.foreground_fill, foreground_fill);
+        assert!(overlay.confidence > 0.99);
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_rectangle_with_foreground_polygon_layer"
+        );
+        assert_eq!(vectorization.path_count, 2);
+        assert_eq!(vectorization.node_count, 9);
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "rectangle");
+        assert_eq!(vectorization.scene_graph.nodes[1].kind, "polygon");
+        assert_eq!(
+            vectorization.scene_graph.nodes[1].metadata["point_count"],
+            serde_json::json!(5)
+        );
+        assert!(vectorization.svg.contains("<rect"));
+        assert!(vectorization.svg.contains("<polygon"));
     }
 
     #[test]
