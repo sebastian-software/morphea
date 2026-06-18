@@ -12,7 +12,7 @@ This document records implementation progress against [Implementation Milestones
 | M0 Repository and Runtime Foundation | In progress, runnable | Rust workspace, CLI skeleton, shared schemas, fixture validation, empty `EvaluationReport`, and tests exist. |
 | M1a Fixture generator and schemas | Started | `morphea fixtures generate` creates thirteen Golden fixture bundles with SVG, PNGs, per-shape visible masks where applicable, ground truth, and expected metrics, including centerline-stroke fixtures, topology gates, and the first two-color mark fixture. |
 | M1b Evaluation harness | Started | `eval` renders `source.svg` with `resvg`, compares it against the first fixture raster, reports pixel/local max/tolerant-edge error, topology actuals, emits gate results, and can emit rendered-source, heatmap, and edge-diff artifacts. `eval --baseline-vectorize` records current vectorizer render/editability/topology metrics and enforces baseline-specific render/editability/topology gates. |
-| M2 Raster evidence and LayerMaskBundle baseline | Started | `analyze` emits exact palette evidence, dominant color-family segments, segment masks, segment/background/uncertainty/artifact-risk overlays, and visible segment IoU when fixture ground truth is provided. `analyze smoke` runs the pass across Golden fixtures with a best-visible-IoU gate. |
+| M2 Raster evidence and LayerMaskBundle baseline | Started | `analyze` emits exact palette evidence, dominant color-family segments, segment masks, segment/background/uncertainty/artifact-risk overlays, and visible segment IoU when fixture ground truth is provided. `analyze smoke` runs the pass across every committed Golden fixture input with a best-visible-IoU gate. |
 | M3 Baseline Shape Vectorizer | Started | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks or per-color masks and reports path/node counts plus render, topology, and primitive-recovery metrics against the input raster. `--profile editable` currently recovers exact solid axis-aligned rectangles, per-color rectangles, rounded rectangles, pills, circles, ellipses, concentric ring cutouts, axis-aligned round-cap strokes, simple symmetric polyline strokes, triangles, upright pentagons, upright stars, and transformed quadrilaterals, and otherwise falls back to faithful contours or color segments. Each vectorize run writes an initial `scene_graph.json` artifact that mirrors the chosen construction. |
 | M4 Topology, Negative Space, and Layer Reasoning | Started | Evaluation reports now include actual visible connected-component and hole counts computed from the rendered candidate alpha mask, so ring/cutout fixtures can be checked beyond pixel parity. SceneGraph ring nodes also record basic cutout metadata. |
 
@@ -199,6 +199,14 @@ Yes, for smoke-level gates. The default `max_pixel_error` remains a `512x512` re
 ### Should edge error be tolerant to one-pixel boundary shifts?
 
 Yes. Raw gradient-image absolute error is too brittle for antialias and contour-boundary disagreement, while pixel and local-max metrics already catch visible color differences. `edge_error` now uses a symmetric edge-miss score with a one-pixel matching radius: nearby edges match, but missing or extra edge structure remains penalized.
+
+### Should analyze smoke check all committed raster sizes?
+
+Yes. Raster evidence is the first review/debug layer for segmentation, so it needs the same `512x512` and `256x256` smoke coverage as vectorization. `analyze smoke` now runs every declared fixture input and scales committed visible ground-truth masks to the analyzed input size for IoU checks.
+
+### Should analyze IoU gates scale by fixture resolution?
+
+Yes, for smoke-level gates. The default `min_visible_iou` remains the `512x512` reference threshold. Smaller committed inputs report and use a slightly lower per-input threshold so antialias quantization in `256x256` masks is visible in reports without blocking the same bar used for high-quality sources.
 
 ## Next Implementation Steps
 

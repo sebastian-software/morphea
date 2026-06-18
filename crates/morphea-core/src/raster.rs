@@ -3,7 +3,7 @@ use crate::schema::{
     ArtifactKind, ArtifactRef, Metadata, SCHEMA_VERSION, default_schema_version,
     validate_schema_version,
 };
-use image::{ImageBuffer, Rgba};
+use image::{ImageBuffer, Rgba, imageops::FilterType};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -291,7 +291,13 @@ pub fn attach_visible_iou_from_ground_truth(
         .shapes
         .iter()
         .filter_map(|shape| shape.visible_mask.as_ref())
-        .map(|mask_path| read_mask_luma(ground_truth_root.join(mask_path)))
+        .map(|mask_path| {
+            read_mask_luma_at_size(
+                ground_truth_root.join(mask_path),
+                bundle.image.width,
+                bundle.image.height,
+            )
+        })
         .collect::<Result<_, _>>()?;
 
     if masks.is_empty() {
@@ -303,7 +309,8 @@ pub fn attach_visible_iou_from_ground_truth(
             .mask
             .as_ref()
             .ok_or_else(|| RasterError::MissingMask(segment.segment_id.clone()))?;
-        let segment_mask = read_mask_luma(&mask_ref.path)?;
+        let segment_mask =
+            read_mask_luma_at_size(&mask_ref.path, bundle.image.width, bundle.image.height)?;
         let best_iou = masks
             .iter()
             .map(|ground_truth_mask| mask_iou(&segment_mask, ground_truth_mask))
@@ -321,10 +328,19 @@ fn rgba_to_hex(rgba: [u8; 4]) -> String {
     )
 }
 
-fn read_mask_luma(path: impl AsRef<Path>) -> Result<Vec<u8>, RasterError> {
+fn read_mask_luma_at_size(
+    path: impl AsRef<Path>,
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>, RasterError> {
     let image = image::open(path.as_ref())
         .map_err(|err| RasterError::Image(err.to_string()))?
         .to_rgba8();
+    let image = if image.width() == width && image.height() == height {
+        image
+    } else {
+        image::imageops::resize(&image, width, height, FilterType::Nearest)
+    };
     Ok(image
         .as_raw()
         .chunks_exact(4)

@@ -371,36 +371,44 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
     for fixture in fixtures {
         let bundle = FixtureBundle::load(&fixture.path)
             .with_context(|| format!("failed to load fixture {}", fixture.path.display()))?;
-        let input = bundle
-            .manifest
-            .inputs
-            .first()
-            .context("fixture has no raster inputs")?;
-        let input_path = fixture.path.join(&input.path);
-        let ground_truth_path = fixture.path.join(&bundle.manifest.ground_truth);
-        let output_dir = args.output.join(&fixture.fixture_id);
-        let (bundle_path, analyzed) = analyze_to_output(
-            &input_path,
-            &output_dir,
-            args.max_palette_entries,
-            Some(&ground_truth_path),
-            Some(&fixture.path),
-        )?;
-        let best_iou = max_visible_iou(&analyzed);
-        let passed = best_iou
-            .map(|value| value >= args.min_visible_iou)
-            .unwrap_or(true);
-        if !passed {
-            failed.push(fixture.fixture_id.clone());
+        if bundle.manifest.inputs.is_empty() {
+            anyhow::bail!("fixture {} has no raster inputs", fixture.fixture_id);
         }
-        results.push(serde_json::json!({
-            "fixture_id": fixture.fixture_id,
-            "bundle": bundle_path,
-            "segments": analyzed.segments.len(),
-            "visible_pixels": analyzed.image.visible_pixels,
-            "max_visible_iou": best_iou,
-            "passed": passed,
-        }));
+        for input in &bundle.manifest.inputs {
+            let input_path = fixture.path.join(&input.path);
+            let input_stem = Path::new(&input.path)
+                .file_stem()
+                .and_then(|value| value.to_str())
+                .unwrap_or("input");
+            let ground_truth_path = fixture.path.join(&bundle.manifest.ground_truth);
+            let output_dir = args.output.join(&fixture.fixture_id).join(input_stem);
+            let (bundle_path, analyzed) = analyze_to_output(
+                &input_path,
+                &output_dir,
+                args.max_palette_entries,
+                Some(&ground_truth_path),
+                Some(&fixture.path),
+            )?;
+            let best_iou = max_visible_iou(&analyzed);
+            let min_visible_iou =
+                scaled_min_visible_iou(args.min_visible_iou, input.width.max(input.height));
+            let passed = best_iou
+                .map(|value| value >= min_visible_iou)
+                .unwrap_or(true);
+            if !passed {
+                failed.push(format!("{}:{}", fixture.fixture_id, input.path));
+            }
+            results.push(serde_json::json!({
+                "fixture_id": fixture.fixture_id,
+                "input": input.path,
+                "bundle": bundle_path,
+                "segments": analyzed.segments.len(),
+                "visible_pixels": analyzed.image.visible_pixels,
+                "max_visible_iou": best_iou,
+                "min_visible_iou": min_visible_iou,
+                "passed": passed,
+            }));
+        }
     }
 
     println!(
@@ -462,6 +470,15 @@ fn max_visible_iou(bundle: &LayerMaskBundle) -> Option<f64> {
         .fold(None, |best: Option<f64>, value| {
             Some(best.map_or(value, |best| best.max(value)))
         })
+}
+
+fn scaled_min_visible_iou(base_min_visible_iou: f64, longest_side: u32) -> f64 {
+    if longest_side == 0 || longest_side >= 512 {
+        return base_min_visible_iou;
+    }
+
+    let scale = 512.0 / f64::from(longest_side);
+    (base_min_visible_iou - (scale - 1.0) * 0.02).clamp(0.0, 1.0)
 }
 
 fn vectorize_command(command: VectorizeCommand) -> anyhow::Result<()> {
@@ -738,5 +755,11 @@ mod tests {
     fn pixel_error_gate_scales_from_512_reference_size() {
         assert_eq!(scaled_pixel_error_gate(0.001, 512), 0.001);
         assert_eq!(scaled_pixel_error_gate(0.001, 256), 0.002);
+    }
+
+    #[test]
+    fn visible_iou_gate_scales_from_512_reference_size() {
+        assert_eq!(scaled_min_visible_iou(0.99, 512), 0.99);
+        assert_eq!(scaled_min_visible_iou(0.99, 256), 0.97);
     }
 }
