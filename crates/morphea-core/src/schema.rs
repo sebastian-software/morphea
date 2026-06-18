@@ -19,6 +19,8 @@ pub enum SchemaError {
         field: &'static str,
         expected: &'static str,
     },
+    #[error("AI proposal `{proposal_id}` confidence must be a finite ratio in [0, 1]")]
+    InvalidAiProposalConfidence { proposal_id: String },
     #[error("json error: {0}")]
     Json(#[from] serde_json::Error),
 }
@@ -203,6 +205,16 @@ pub struct AiProposalBundle {
 impl AiProposalBundle {
     pub fn validate(&self) -> Result<(), SchemaError> {
         validate_schema_version(&self.schema_version)?;
+        for proposal in &self.proposals {
+            let Some(confidence) = proposal.confidence else {
+                continue;
+            };
+            if !confidence.is_finite() || !(0.0..=1.0).contains(&confidence) {
+                return Err(SchemaError::InvalidAiProposalConfidence {
+                    proposal_id: proposal.proposal_id.clone(),
+                });
+            }
+        }
         Ok(())
     }
 }
@@ -499,5 +511,37 @@ mod tests {
         assert_eq!(value["proposals"][0]["proposal_type"], "grouping");
         assert_eq!(value["proposals"][0]["source"], "deterministic");
         assert_eq!(value["proposals"][0]["targets"][0]["kind"], "group");
+    }
+
+    #[test]
+    fn ai_proposal_bundle_rejects_invalid_confidence() {
+        let bundle = AiProposalBundle {
+            schema_version: default_schema_version(),
+            input_id: "input-512.png".to_owned(),
+            provider: AiProposalProvider {
+                name: "deterministic-smoke-provider".to_owned(),
+                version: "0.1.0".to_owned(),
+                model: None,
+                model_revision: None,
+            },
+            proposals: vec![AiProposal {
+                proposal_id: "proposal_000".to_owned(),
+                proposal_type: AiProposalType::Grouping,
+                source: AiProposalSource::Deterministic,
+                confidence: Some(1.1),
+                targets: vec![],
+                artifacts: vec![],
+                metadata: Metadata::new(),
+            }],
+            artifacts: vec![],
+            metadata: Metadata::new(),
+        };
+
+        let err = bundle.validate().unwrap_err();
+        assert!(matches!(
+            err,
+            SchemaError::InvalidAiProposalConfidence { proposal_id }
+                if proposal_id == "proposal_000"
+        ));
     }
 }
