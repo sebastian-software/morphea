@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "mark-same-color-offset-overlap-ambiguity",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#0969da",
+    "#0969da"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "rectangle",
+      "expected_strategy": "ambiguous-same-color-overlap-source",
+      "params": {
+        "ambiguity_kind": "same_color_overlap",
+        "height": 96.0,
+        "width": 272.0,
+        "x": 104.0,
+        "y": 192.0
+      },
+      "fill": "#0969da",
+      "visible_mask": "masks/visible_shape_000.png"
+    },
+    {
+      "shape_id": "shape_001",
+      "kind": "rectangle",
+      "expected_strategy": "ambiguous-same-color-overlap-source",
+      "params": {
+        "ambiguity_kind": "same_color_overlap",
+        "height": 256.0,
+        "width": 96.0,
+        "x": 248.0,
+        "y": 112.0
+      },
+      "fill": "#0969da",
+      "visible_mask": "masks/visible_shape_001.png"
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 0
+  },
+  "metadata": {
+    "expected_ambiguity_strategy": "fallback_visible_union",
+    "expected_same_color_ambiguity": true
+  }
+}
