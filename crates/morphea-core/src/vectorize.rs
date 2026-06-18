@@ -118,6 +118,7 @@ pub struct BaselineVectorization {
 impl BaselineVectorization {
     fn with_editability_metadata(mut self) -> Self {
         annotate_scene_graph_layer_order(&mut self.scene_graph);
+        annotate_scene_graph_construction_decisions(&mut self.scene_graph);
         self.scene_graph
             .metadata
             .insert("path_count".to_owned(), serde_json::json!(self.path_count));
@@ -165,6 +166,67 @@ fn annotate_scene_graph_layer_order(scene_graph: &mut SceneGraph) {
             .entry("z_order".to_owned())
             .or_insert_with(|| serde_json::json!(index));
     }
+}
+
+fn annotate_scene_graph_construction_decisions(scene_graph: &mut SceneGraph) {
+    let decisions = scene_graph
+        .nodes
+        .iter()
+        .filter_map(construction_decision_for_node)
+        .collect::<Vec<_>>();
+    if !decisions.is_empty() {
+        scene_graph.metadata.insert(
+            "construction_decisions".to_owned(),
+            serde_json::Value::Array(decisions),
+        );
+    }
+}
+
+fn construction_decision_for_node(node: &SceneNode) -> Option<serde_json::Value> {
+    let selected = node
+        .metadata
+        .get("construction")
+        .and_then(|value| value.as_str());
+    let rejected = node
+        .metadata
+        .get("rejected_alternative")
+        .and_then(|value| value.as_str());
+    if selected.is_none() && rejected.is_none() {
+        return None;
+    }
+
+    let mut decision = serde_json::Map::new();
+    decision.insert(
+        "node_id".to_owned(),
+        serde_json::json!(node.node_id.as_str()),
+    );
+    decision.insert(
+        "node_kind".to_owned(),
+        serde_json::json!(node.kind.as_str()),
+    );
+    decision.insert("decision".to_owned(), serde_json::json!("selected"));
+    if let Some(selected) = selected {
+        decision.insert(
+            "selected_construction".to_owned(),
+            serde_json::json!(selected),
+        );
+    }
+    if let Some(rejected) = rejected {
+        decision.insert(
+            "rejected_alternatives".to_owned(),
+            serde_json::json!([rejected]),
+        );
+    }
+    if let Some(confidence) = node
+        .metadata
+        .get("amodal_confidence")
+        .or_else(|| node.metadata.get("candidate_confidence"))
+        .and_then(|value| value.as_f64())
+    {
+        decision.insert("confidence".to_owned(), serde_json::json!(confidence));
+    }
+
+    Some(serde_json::Value::Object(decision))
 }
 
 fn editability_cost(path_count: u32, node_count: u32) -> u32 {
@@ -3658,6 +3720,51 @@ mod tests {
 
         assert_eq!(scene_graph.nodes[0].metadata["layer_index"], 7);
         assert_eq!(scene_graph.nodes[0].metadata["z_order"], 0);
+    }
+
+    #[test]
+    fn scene_graph_construction_decisions_record_selected_and_rejected_alternatives() {
+        let mut scene_graph = scene_graph(
+            "construction-decision-test",
+            vec![
+                scene_node_with_metadata(
+                    "node_000",
+                    "rectangle",
+                    [
+                        ("construction", serde_json::json!("amodal_full_rectangle")),
+                        (
+                            "rejected_alternative",
+                            serde_json::json!("compound_cutout_base_region"),
+                        ),
+                        ("amodal_confidence", serde_json::json!(0.93)),
+                    ],
+                ),
+                scene_node_with_metadata(
+                    "node_001",
+                    "circle",
+                    [("construction", serde_json::json!("foreground_circle"))],
+                ),
+            ],
+        );
+
+        annotate_scene_graph_construction_decisions(&mut scene_graph);
+
+        let decisions = scene_graph.metadata["construction_decisions"]
+            .as_array()
+            .expect("construction decisions are an array");
+        assert_eq!(decisions.len(), 2);
+        assert_eq!(decisions[0]["node_id"], "node_000");
+        assert_eq!(
+            decisions[0]["selected_construction"],
+            "amodal_full_rectangle"
+        );
+        assert_eq!(
+            decisions[0]["rejected_alternatives"][0],
+            "compound_cutout_base_region"
+        );
+        assert_eq!(decisions[0]["confidence"], serde_json::json!(0.93));
+        assert_eq!(decisions[1]["node_kind"], "circle");
+        assert_eq!(decisions[1]["selected_construction"], "foreground_circle");
     }
 
     #[test]

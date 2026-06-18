@@ -885,6 +885,8 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
             );
             let export_equivalence_recovery =
                 export_equivalence_recovery(&bundle.ground_truth, &result.scene_nodes);
+            let construction_decision_count =
+                construction_decision_count(&result.construction_decisions);
             let topology_passed = topology_matches(&bundle.ground_truth, &result.topology_metrics);
             let path_count_passed = max_path_count
                 .map(|max_path_count| result.path_count <= max_path_count)
@@ -993,6 +995,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "layer_order_recovery": layer_order_recovery,
                 "export_equivalence_recovery": export_equivalence_recovery,
                 "same_color_ambiguity_recovery": same_color_ambiguity_recovery,
+                "construction_decision_count": construction_decision_count,
                 "topology_passed": topology_passed,
                 "compatibility_passed": compatibility_passed,
                 "path_count": result.path_count,
@@ -1136,6 +1139,7 @@ struct VectorizeOutput {
     scene_metadata: Metadata,
     scene_nodes: Vec<SceneNode>,
     scene_groups: Vec<SceneGroup>,
+    construction_decisions: serde_json::Value,
     topology_metrics: TopologyMetrics,
     compatibility_passed: bool,
 }
@@ -1215,6 +1219,11 @@ fn vectorize_to_output(
         .get("passed")
         .and_then(|value| value.as_bool())
         .unwrap_or(false);
+    let scene_metadata = vectorization.scene_graph.metadata.clone();
+    let construction_decisions = scene_metadata
+        .get("construction_decisions")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!([]));
     let summary = serde_json::json!({
             "output": output,
             "scene_graph": scene_graph_path,
@@ -1228,9 +1237,12 @@ fn vectorize_to_output(
                 "path_count": vectorization.path_count,
                 "node_count": vectorization.node_count,
             },
+            "construction_metrics": {
+                "construction_decision_count": construction_decision_count(&construction_decisions),
+                "construction_decisions": construction_decisions.clone(),
+            },
             "artifacts": artifacts,
     });
-    let scene_metadata = vectorization.scene_graph.metadata.clone();
     let scene_nodes = vectorization.scene_graph.nodes;
     let scene_groups = vectorization.scene_graph.groups;
     let primitive_kinds = scene_nodes.iter().map(|node| node.kind.clone()).collect();
@@ -1244,9 +1256,14 @@ fn vectorize_to_output(
         scene_metadata,
         scene_nodes,
         scene_groups,
+        construction_decisions,
         topology_metrics,
         compatibility_passed,
     })
+}
+
+fn construction_decision_count(decisions: &serde_json::Value) -> usize {
+    decisions.as_array().map_or(0, Vec::len)
 }
 
 fn svg_compatibility_report(svg: &str, profile: VectorizeProfile) -> serde_json::Value {
@@ -1939,6 +1956,17 @@ mod tests {
         assert!(html.contains("fixture/input-512/output.svg"));
         assert!(html.contains("fixture&lt;&amp;&gt;"));
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn construction_decision_count_counts_report_entries() {
+        let decisions = serde_json::json!([
+            {"node_id": "node_000", "decision": "selected"},
+            {"node_id": "node_001", "decision": "selected"},
+        ]);
+
+        assert_eq!(construction_decision_count(&decisions), 2);
+        assert_eq!(construction_decision_count(&serde_json::json!({})), 0);
     }
 
     #[test]

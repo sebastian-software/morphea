@@ -148,8 +148,9 @@ Next stages:
 
 ## Current Developer Commands
 
-The implementation is now a small but runnable M0-M7 seed with 46 Golden
-fixtures and smoke gates:
+The implementation is now a small but runnable M0-M7 seed with 47 Golden
+fixtures, smoke gates, and vectorization reports that expose construction
+decision traces for selected constructions and rejected alternatives:
 
 ```text
 cargo fmt --check
