@@ -13,7 +13,7 @@ This document records implementation progress against [Implementation Milestones
 | M1a Fixture generator and schemas | Started | `morphea fixtures generate` creates thirteen Golden fixture bundles with SVG, PNGs, per-shape visible masks where applicable, ground truth, and expected metrics, including centerline-stroke fixtures, topology gates, and the first two-color mark fixture. |
 | M1b Evaluation harness | Started | `eval` renders `source.svg` with `resvg`, compares it against the first fixture raster, reports pixel/local max/edge error, topology actuals, emits gate results, and can emit rendered-source, heatmap, and edge-diff artifacts. `eval --baseline-vectorize` records current vectorizer render/editability/topology metrics and enforces baseline-specific render/editability/topology gates. |
 | M2 Raster evidence and LayerMaskBundle baseline | Started | `analyze` emits exact palette evidence, dominant color-family segments, segment masks, segment/background/uncertainty/artifact-risk overlays, and visible segment IoU when fixture ground truth is provided. `analyze smoke` runs the pass across Golden fixtures with a best-visible-IoU gate. |
-| M3 Baseline Shape Vectorizer | Started | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks or per-color masks and reports path/node counts plus render, topology, and primitive-recovery metrics against the input raster. `--profile editable` currently recovers exact solid axis-aligned rectangles, per-color rectangles, rounded rectangles, pills, circles, ellipses, concentric ring cutouts, axis-aligned round-cap strokes, triangles, and transformed quadrilaterals, and otherwise falls back to faithful contours or color segments. Each vectorize run writes an initial `scene_graph.json` artifact that mirrors the chosen construction. |
+| M3 Baseline Shape Vectorizer | Started | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks or per-color masks and reports path/node counts plus render, topology, and primitive-recovery metrics against the input raster. `--profile editable` currently recovers exact solid axis-aligned rectangles, per-color rectangles, rounded rectangles, pills, circles, ellipses, concentric ring cutouts, axis-aligned round-cap strokes, simple symmetric polyline strokes, triangles, and transformed quadrilaterals, and otherwise falls back to faithful contours or color segments. Each vectorize run writes an initial `scene_graph.json` artifact that mirrors the chosen construction. |
 | M4 Topology, Negative Space, and Layer Reasoning | Started | Evaluation reports now include actual visible connected-component and hole counts computed from the rendered candidate alpha mask, so ring/cutout fixtures can be checked beyond pixel parity. SceneGraph ring nodes also record basic cutout metadata. |
 
 ## Implemented Artifacts
@@ -171,6 +171,10 @@ Yes. Render and topology gates can pass while the SVG remains too generic. `vect
 ### Should four-point polygons become rotated rectangles?
 
 Only when the geometry is convincingly orthogonal. The first transformed-primitive classification keeps the SVG as a polygon for compatibility, but marks a four-point SceneGraph node as `rotated_rectangle` when all adjacent edge pairs are nearly perpendicular. This improves structural reporting for the rotated-rectangle fixture without pretending that arbitrary quadrilaterals are rectangles.
+
+### Should the first polyline stroke recovery be narrow?
+
+Yes. The current polyline stroke detector is deliberately limited to a symmetric V-shaped, round-cap, round-join stroke candidate and verifies the candidate against the alpha mask before accepting it. This moves the `stroke-polyline-round-join` fixture from a 1064-node filled outline fallback to a 3-node editable stroke while keeping broader skeletonization and arbitrary stroke graphs for later M5 work.
 
 ## Next Implementation Steps
 

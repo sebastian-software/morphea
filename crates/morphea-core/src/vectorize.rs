@@ -47,6 +47,12 @@ struct AxisAlignedStroke {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+struct PolylineStroke {
+    points: Vec<(f64, f64)>,
+    width: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct BaselineVectorization {
     pub svg: String,
     pub path_count: u32,
@@ -93,6 +99,9 @@ pub fn vectorize_visible_alpha_editable(
             fill,
             rounded_rect,
         ));
+    }
+    if let Some(stroke) = detect_symmetric_v_polyline_stroke(&mask, width, height) {
+        return Ok(polyline_stroke_vectorization(width, height, fill, &stroke));
     }
     if let Some(ring) = detect_concentric_circle_ring(&mask, width, height) {
         return Ok(circle_ring_vectorization(width, height, fill, ring));
@@ -375,6 +384,48 @@ fn axis_aligned_stroke_vectorization(
         path_count: 1,
         node_count: 2,
         scene_graph: scene_graph("editable_stroke", vec![scene_node("node_000", "stroke")]),
+    }
+}
+
+fn polyline_stroke_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    stroke_color: [u8; 4],
+    stroke: &PolylineStroke,
+) -> BaselineVectorization {
+    let path_data = stroke
+        .points
+        .iter()
+        .enumerate()
+        .map(|(index, (x, y))| {
+            let command = if index == 0 { "M" } else { "L" };
+            format!("{command} {} {}", format_number(*x), format_number(*y))
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}"><path d="{path_data}" fill="none" stroke="{}" stroke-width="{}" stroke-linecap="round" stroke-linejoin="round"/></svg>
+"#,
+        rgba_to_css(stroke_color),
+        format_number(stroke.width),
+    );
+    BaselineVectorization {
+        svg,
+        path_count: 1,
+        node_count: stroke.points.len() as u32,
+        scene_graph: scene_graph(
+            "editable_polyline_stroke",
+            vec![scene_node_with_metadata(
+                "node_000",
+                "stroke",
+                [
+                    ("point_count", serde_json::json!(stroke.points.len())),
+                    ("stroke_width", serde_json::json!(stroke.width)),
+                    ("linecap", serde_json::json!("round")),
+                    ("linejoin", serde_json::json!("round")),
+                ],
+            )],
+        ),
     }
 }
 
@@ -673,6 +724,84 @@ fn axis_aligned_stroke_from_rounded_rect(rounded_rect: RoundedRect) -> Option<Ax
     }
 
     None
+}
+
+fn detect_symmetric_v_polyline_stroke(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<PolylineStroke> {
+    let (rect, visible) = visible_bounding_rect(mask, width, height)?;
+    if rect.width < 64 || rect.height < 64 {
+        return None;
+    }
+
+    let rect_width = f64::from(rect.width);
+    let rect_height = f64::from(rect.height);
+    let aspect = rect_width / rect_height;
+    if !(0.9..=1.35).contains(&aspect) {
+        return None;
+    }
+
+    let stroke_width = rect_width / 8.3;
+    let radius = stroke_width / 2.0;
+    let left = f64::from(rect.x) + radius;
+    let center = f64::from(rect.x) + rect_width / 2.0;
+    let right = f64::from(rect.x + rect.width) - radius;
+    let top = f64::from(rect.y) + radius;
+    let bottom = f64::from(rect.y + rect.height) - radius;
+
+    let stroke = PolylineStroke {
+        points: vec![(left, bottom), (center, top), (right, bottom)],
+        width: stroke_width,
+    };
+
+    let mut mismatches = 0_u64;
+    let mut union = 0_u64;
+    for y in rect.y..(rect.y + rect.height) {
+        for x in rect.x..(rect.x + rect.width) {
+            let actual = is_on(mask, width, height, x, y);
+            let expected =
+                point_inside_polyline_stroke(f64::from(x) + 0.5, f64::from(y) + 0.5, &stroke, 0.9);
+            if actual || expected {
+                union += 1;
+            }
+            if actual != expected {
+                mismatches += 1;
+            }
+        }
+    }
+
+    if union == 0 {
+        return None;
+    }
+
+    let mismatch_ratio = mismatches as f64 / union as f64;
+    let fill_ratio = visible as f64 / (rect_width * rect_height);
+    if mismatch_ratio <= 0.045 && (0.20..=0.35).contains(&fill_ratio) {
+        Some(stroke)
+    } else {
+        None
+    }
+}
+
+fn point_inside_polyline_stroke(px: f64, py: f64, stroke: &PolylineStroke, tolerance: f64) -> bool {
+    stroke.points.windows(2).any(|segment| {
+        point_segment_distance_f64(px, py, segment[0], segment[1]) <= stroke.width / 2.0 + tolerance
+    })
+}
+
+fn point_segment_distance_f64(px: f64, py: f64, start: (f64, f64), end: (f64, f64)) -> f64 {
+    let dx = end.0 - start.0;
+    let dy = end.1 - start.1;
+    if dx == 0.0 && dy == 0.0 {
+        return ((px - start.0).powi(2) + (py - start.1).powi(2)).sqrt();
+    }
+
+    let t = (((px - start.0) * dx + (py - start.1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+    let projection_x = start.0 + t * dx;
+    let projection_y = start.1 + t * dy;
+    ((px - projection_x).powi(2) + (py - projection_y).powi(2)).sqrt()
 }
 
 fn detect_simple_polygon(
@@ -1476,6 +1605,37 @@ mod tests {
                 width: 40.0,
             })
         );
+    }
+
+    #[test]
+    fn detects_symmetric_v_polyline_stroke() {
+        let width = 512;
+        let height = 512;
+        let stroke = PolylineStroke {
+            points: vec![(128.0, 352.0), (256.0, 128.0), (384.0, 352.0)],
+            width: 36.0,
+        };
+        let mask: Vec<u8> = (0..height)
+            .flat_map(|y| {
+                let stroke = stroke.clone();
+                (0..width).map(move |x| {
+                    if point_inside_polyline_stroke(
+                        f64::from(x) + 0.5,
+                        f64::from(y) + 0.5,
+                        &stroke,
+                        0.0,
+                    ) {
+                        255
+                    } else {
+                        0
+                    }
+                })
+            })
+            .collect();
+
+        let detected = detect_symmetric_v_polyline_stroke(&mask, width, height).unwrap();
+        assert_eq!(detected.points.len(), 3);
+        assert!((detected.width - 36.0).abs() < 1.0);
     }
 
     #[test]
