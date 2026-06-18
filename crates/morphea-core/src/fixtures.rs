@@ -943,6 +943,19 @@ impl PrimitiveFixtureSpec {
             ]
             .into_iter()
             .collect()
+        } else if self.primitive_kind == "export_equivalent_abutting_rectangles" {
+            [
+                (
+                    "expected_export_equivalence".to_owned(),
+                    serde_json::json!(true),
+                ),
+                (
+                    "expected_export_equivalence_kind".to_owned(),
+                    serde_json::json!("abutting_same_color_union"),
+                ),
+            ]
+            .into_iter()
+            .collect()
         } else {
             Metadata::new()
         };
@@ -1351,6 +1364,35 @@ impl PrimitiveFixtureSpec {
             ];
         }
 
+        if self.primitive_kind == "export_equivalent_abutting_rectangles" {
+            return vec![ShapeTruth {
+                shape_id: "shape_000".to_owned(),
+                kind: "rectangle".to_owned(),
+                expected_strategy: "visible-union-export-equivalent".to_owned(),
+                params: [
+                    ("x".to_owned(), serde_json::json!(128.0)),
+                    ("y".to_owned(), serde_json::json!(192.0)),
+                    ("width".to_owned(), serde_json::json!(256.0)),
+                    ("height".to_owned(), serde_json::json!(128.0)),
+                    ("source_shape_count".to_owned(), serde_json::json!(2)),
+                    (
+                        "export_equivalence_kind".to_owned(),
+                        serde_json::json!("abutting_same_color_union"),
+                    ),
+                    (
+                        "rejected_alternative".to_owned(),
+                        serde_json::json!("source_rect_split_without_visible_boundary"),
+                    ),
+                ]
+                .into_iter()
+                .collect(),
+                fill: Some("#0969da".to_owned()),
+                stroke: None,
+                visible_mask: Some("masks/visible_shape_000.png".to_owned()),
+                amodal_mask: None,
+            }];
+        }
+
         if self.primitive_kind == "lettering_counter_mark" {
             return self
                 .svg_body
@@ -1495,6 +1537,8 @@ impl PrimitiveFixtureSpec {
             vec!["rectangle".to_owned(), "circle".to_owned()]
         } else if self.primitive_kind == "same_color_overlap_ambiguity" {
             vec![]
+        } else if self.primitive_kind == "export_equivalent_abutting_rectangles" {
+            vec!["rectangle".to_owned()]
         } else if self.primitive_kind == "icon_wordmark_mark" {
             let mut primitives = vec!["circle".to_owned()];
             primitives.extend((1..self.shape_count()).map(|_| "rectangle".to_owned()));
@@ -1861,6 +1905,19 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             fill: None,
             stroke: None,
             connected_components: 3,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "mark-abutting-rectangles-export-equivalence",
+            title: "Abutting Rectangles Export Equivalence",
+            primitive_kind: "export_equivalent_abutting_rectangles",
+            family: "mark",
+            svg_body: r##"  <rect id="source_shape_000" x="128" y="192" width="128" height="128" fill="#0969da"/>
+  <rect id="source_shape_001" x="256" y="192" width="128" height="128" fill="#0969da"/>"##,
+            palette: &["#0969da"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
             holes: 0,
         },
         &PrimitiveFixtureSpec {
@@ -2529,7 +2586,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 37);
+        assert_eq!(summary.fixture_count, 38);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
@@ -2570,7 +2627,7 @@ mod tests {
         generate_minimal_golden_set(&dir, false).unwrap();
 
         let discovered = discover_fixture_directories(&dir).unwrap();
-        assert_eq!(discovered.len(), 37);
+        assert_eq!(discovered.len(), 38);
         assert_eq!(discovered[0].fixture_id, "background-ignore-dark-ellipse");
         assert_eq!(discovered[1].fixture_id, "background-ignore-white-circle");
         assert_eq!(
@@ -2604,16 +2661,20 @@ mod tests {
         assert_eq!(discovered[15].fixture_id, "lettering-pseudo-word-bars");
         assert_eq!(
             discovered[16].fixture_id,
+            "mark-abutting-rectangles-export-equivalence"
+        );
+        assert_eq!(
+            discovered[17].fixture_id,
             "mark-same-color-overlap-ambiguity"
         );
         assert_eq!(
-            discovered[20].fixture_id,
+            discovered[21].fixture_id,
             "material-linear-gradient-deferred"
         );
-        assert_eq!(discovered[21].fixture_id, "material-raster-island-deferred");
-        assert_eq!(discovered[22].fixture_id, "material-soft-shadow-deferred");
-        assert_eq!(discovered[23].fixture_id, "material-transparency-deferred");
-        assert_eq!(discovered[36].fixture_id, "stroke-polyline-round-join");
+        assert_eq!(discovered[22].fixture_id, "material-raster-island-deferred");
+        assert_eq!(discovered[23].fixture_id, "material-soft-shadow-deferred");
+        assert_eq!(discovered[24].fixture_id, "material-transparency-deferred");
+        assert_eq!(discovered[37].fixture_id, "stroke-polyline-round-join");
 
         let blur_bundle = FixtureBundle::load(dir.join("degradation-blur-circle")).unwrap();
         assert!(
