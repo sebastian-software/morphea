@@ -945,6 +945,16 @@ impl PrimitiveFixtureSpec {
                 ),
             ];
         }
+        if self.primitive_kind == "foreground_offset_star_on_rectangle" {
+            return vec![
+                self.mask_svg_for_body(
+                    r##"  <path id="shape_000_visible" fill="#ffffff" fill-rule="evenodd" d="M80 128 H432 V384 H80 Z M304 160 L333 239 L420 240 L350 289 L375 368 L304 321 L233 368 L258 289 L188 240 L275 239 Z"/>"##,
+                ),
+                self.mask_svg_for_body(
+                    r##"  <polygon id="shape_001_visible" points="304,160 333,239 420,240 350,289 375,368 304,321 233,368 258,289 188,240 275,239" fill="#ffffff"/>"##,
+                ),
+            ];
+        }
         if self.primitive_kind == "foreground_pentagon_on_rectangle" {
             return vec![
                 self.mask_svg_for_body(
@@ -1083,6 +1093,7 @@ impl PrimitiveFixtureSpec {
         } else if self.primitive_kind == "foreground_offset_triangle_on_rectangle"
             || self.primitive_kind == "foreground_offset_pentagon_on_rectangle"
             || self.primitive_kind == "foreground_offset_hexagon_on_rectangle"
+            || self.primitive_kind == "foreground_offset_star_on_rectangle"
         {
             vec![(
                 0,
@@ -1964,6 +1975,47 @@ impl PrimitiveFixtureSpec {
             ];
         }
 
+        if self.primitive_kind == "foreground_offset_star_on_rectangle" {
+            return vec![
+                ShapeTruth {
+                    shape_id: "shape_000".to_owned(),
+                    kind: "rectangle".to_owned(),
+                    expected_strategy: "amodal-rectangle-under-polygon".to_owned(),
+                    params: [
+                        ("x".to_owned(), serde_json::json!(80.0)),
+                        ("y".to_owned(), serde_json::json!(128.0)),
+                        ("width".to_owned(), serde_json::json!(352.0)),
+                        ("height".to_owned(), serde_json::json!(256.0)),
+                        ("layer_index".to_owned(), serde_json::json!(0)),
+                        ("z_order".to_owned(), serde_json::json!(0)),
+                        ("occluded_by".to_owned(), serde_json::json!(["shape_001"])),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#1d4ed8".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_000.png".to_owned()),
+                    amodal_mask: Some("masks/amodal_shape_000.png".to_owned()),
+                },
+                ShapeTruth {
+                    shape_id: "shape_001".to_owned(),
+                    kind: "polygon".to_owned(),
+                    expected_strategy: "foreground-polygon-layer".to_owned(),
+                    params: [
+                        ("point_count".to_owned(), serde_json::json!(10)),
+                        ("layer_index".to_owned(), serde_json::json!(1)),
+                        ("z_order".to_owned(), serde_json::json!(1)),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#f97316".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_001.png".to_owned()),
+                    amodal_mask: None,
+                },
+            ];
+        }
+
         if self.primitive_kind == "foreground_pentagon_on_rectangle" {
             return vec![
                 ShapeTruth {
@@ -2453,6 +2505,7 @@ impl PrimitiveFixtureSpec {
             || self.primitive_kind == "foreground_offset_triangle_on_rectangle"
             || self.primitive_kind == "foreground_offset_pentagon_on_rectangle"
             || self.primitive_kind == "foreground_offset_hexagon_on_rectangle"
+            || self.primitive_kind == "foreground_offset_star_on_rectangle"
             || self.primitive_kind == "foreground_pentagon_on_rectangle"
             || self.primitive_kind == "foreground_hexagon_on_rectangle"
             || self.primitive_kind == "foreground_star_on_rectangle"
@@ -2782,6 +2835,7 @@ impl PrimitiveFixtureSpec {
             || self.primitive_kind == "foreground_offset_triangle_on_rectangle"
             || self.primitive_kind == "foreground_offset_pentagon_on_rectangle"
             || self.primitive_kind == "foreground_offset_hexagon_on_rectangle"
+            || self.primitive_kind == "foreground_offset_star_on_rectangle"
             || self.primitive_kind == "foreground_pentagon_on_rectangle"
             || self.primitive_kind == "foreground_hexagon_on_rectangle"
             || self.primitive_kind == "foreground_star_on_rectangle"
@@ -2793,7 +2847,9 @@ impl PrimitiveFixtureSpec {
     }
 
     fn baseline_vectorize_node_count_gate(&self) -> f64 {
-        if self.primitive_kind == "foreground_star_on_rectangle" {
+        if self.primitive_kind == "foreground_star_on_rectangle"
+            || self.primitive_kind == "foreground_offset_star_on_rectangle"
+        {
             6000.0
         } else if self.primitive_kind == "foreground_circle_on_rectangle"
             || self.primitive_kind == "foreground_circle_on_white_rectangle"
@@ -2805,6 +2861,7 @@ impl PrimitiveFixtureSpec {
             || self.primitive_kind == "foreground_offset_triangle_on_rectangle"
             || self.primitive_kind == "foreground_offset_pentagon_on_rectangle"
             || self.primitive_kind == "foreground_offset_hexagon_on_rectangle"
+            || self.primitive_kind == "foreground_offset_star_on_rectangle"
             || self.primitive_kind == "foreground_pentagon_on_rectangle"
             || self.primitive_kind == "foreground_hexagon_on_rectangle"
             || self.primitive_kind == "foreground_star_on_rectangle"
@@ -2978,6 +3035,19 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             family: "layer_foreground",
             svg_body: r##"  <rect id="shape_000" x="88" y="136" width="336" height="232" fill="#1d4ed8"/>
   <rect id="shape_001" x="144" y="208" width="128" height="88" fill="#f97316"/>"##,
+            palette: &["#1d4ed8", "#f97316"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-foreground-offset-star-on-rectangle",
+            title: "Offset Foreground Star on Rectangle Layer",
+            primitive_kind: "foreground_offset_star_on_rectangle",
+            family: "layer_foreground",
+            svg_body: r##"  <rect id="shape_000" x="80" y="128" width="352" height="256" fill="#1d4ed8"/>
+  <polygon id="shape_001" points="304,160 333,239 420,240 350,289 375,368 304,321 233,368 258,289 188,240 275,239" fill="#f97316"/>"##,
             palette: &["#1d4ed8", "#f97316"],
             fill: None,
             stroke: None,
@@ -4001,7 +4071,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 69);
+        assert_eq!(summary.fixture_count, 70);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
@@ -4042,7 +4112,7 @@ mod tests {
         generate_minimal_golden_set(&dir, false).unwrap();
 
         let discovered = discover_fixture_directories(&dir).unwrap();
-        assert_eq!(discovered.len(), 69);
+        assert_eq!(discovered.len(), 70);
         assert_eq!(discovered[0].fixture_id, "background-ignore-dark-ellipse");
         assert_eq!(discovered[1].fixture_id, "background-ignore-white-circle");
         assert_eq!(
@@ -4097,109 +4167,113 @@ mod tests {
         );
         assert_eq!(
             discovered[19].fixture_id,
-            "layer-foreground-offset-triangle-on-rectangle"
+            "layer-foreground-offset-star-on-rectangle"
         );
         assert_eq!(
             discovered[20].fixture_id,
-            "layer-foreground-pentagon-on-rectangle"
+            "layer-foreground-offset-triangle-on-rectangle"
         );
         assert_eq!(
             discovered[21].fixture_id,
-            "layer-foreground-rectangle-on-rectangle"
+            "layer-foreground-pentagon-on-rectangle"
         );
         assert_eq!(
             discovered[22].fixture_id,
-            "layer-foreground-small-circle-on-rectangle"
+            "layer-foreground-rectangle-on-rectangle"
         );
         assert_eq!(
             discovered[23].fixture_id,
-            "layer-foreground-star-on-rectangle"
+            "layer-foreground-small-circle-on-rectangle"
         );
         assert_eq!(
             discovered[24].fixture_id,
-            "layer-foreground-triangle-on-rectangle"
+            "layer-foreground-star-on-rectangle"
         );
         assert_eq!(
             discovered[25].fixture_id,
-            "layer-occlusion-circle-behind-rectangle"
+            "layer-foreground-triangle-on-rectangle"
         );
         assert_eq!(
             discovered[26].fixture_id,
+            "layer-occlusion-circle-behind-rectangle"
+        );
+        assert_eq!(
+            discovered[27].fixture_id,
             "layer-occlusion-ellipse-behind-rectangle"
         );
-        assert_eq!(discovered[27].fixture_id, "lettering-counter-bars");
-        assert_eq!(discovered[28].fixture_id, "lettering-icon-wordmark-bars");
-        assert_eq!(discovered[29].fixture_id, "lettering-pseudo-word-bars");
+        assert_eq!(discovered[28].fixture_id, "lettering-counter-bars");
+        assert_eq!(discovered[29].fixture_id, "lettering-icon-wordmark-bars");
+        assert_eq!(discovered[30].fixture_id, "lettering-pseudo-word-bars");
         assert_eq!(
-            discovered[30].fixture_id,
+            discovered[31].fixture_id,
             "mark-abutting-grid-rectangles-export-equivalence"
         );
         assert_eq!(
-            discovered[31].fixture_id,
+            discovered[32].fixture_id,
             "mark-abutting-rectangles-export-equivalence"
         );
         assert_eq!(
-            discovered[32].fixture_id,
+            discovered[33].fixture_id,
             "mark-abutting-rectangles-vertical-export-equivalence"
         );
         assert_eq!(
-            discovered[33].fixture_id,
+            discovered[34].fixture_id,
             "mark-abutting-uneven-rectangles-export-equivalence"
         );
         assert_eq!(
-            discovered[34].fixture_id,
+            discovered[35].fixture_id,
             "mark-same-color-nonuniform-repeat-blocks"
         );
         assert_eq!(
-            discovered[35].fixture_id,
+            discovered[36].fixture_id,
             "mark-same-color-nonuniform-repeat-ellipses"
         );
         assert_eq!(
-            discovered[36].fixture_id,
+            discovered[37].fixture_id,
             "mark-same-color-nonuniform-repeat-triangles"
         );
         assert_eq!(
-            discovered[37].fixture_id,
+            discovered[38].fixture_id,
             "mark-same-color-offset-overlap-ambiguity"
         );
         assert_eq!(
-            discovered[38].fixture_id,
+            discovered[39].fixture_id,
             "mark-same-color-overlap-ambiguity"
         );
-        assert_eq!(discovered[39].fixture_id, "mark-same-color-repeat-blocks");
+        assert_eq!(discovered[40].fixture_id, "mark-same-color-repeat-blocks");
         assert_eq!(
-            discovered[40].fixture_id,
+            discovered[41].fixture_id,
             "mark-same-color-repeat-blocks-vertical"
         );
-        assert_eq!(discovered[41].fixture_id, "mark-same-color-repeat-dots");
-        assert_eq!(discovered[42].fixture_id, "mark-same-color-repeat-ellipses");
+        assert_eq!(discovered[42].fixture_id, "mark-same-color-repeat-dots");
+        assert_eq!(discovered[43].fixture_id, "mark-same-color-repeat-ellipses");
         assert_eq!(
-            discovered[43].fixture_id,
+            discovered[44].fixture_id,
             "mark-same-color-repeat-triangles"
         );
         assert_eq!(
-            discovered[44].fixture_id,
+            discovered[45].fixture_id,
             "mark-same-color-three-overlap-ambiguity"
         );
-        assert_eq!(discovered[45].fixture_id, "mark-two-color-blocks");
+        assert_eq!(discovered[46].fixture_id, "mark-two-color-blocks");
         assert_eq!(
-            discovered[46].fixture_id,
+            discovered[47].fixture_id,
             "material-linear-gradient-deferred"
         );
         assert_eq!(
-            discovered[47].fixture_id,
+            discovered[48].fixture_id,
             "material-radial-gradient-deferred"
         );
-        assert_eq!(discovered[48].fixture_id, "material-raster-island-deferred");
-        assert_eq!(discovered[49].fixture_id, "material-soft-shadow-deferred");
-        assert_eq!(discovered[50].fixture_id, "material-transparency-deferred");
-        assert_eq!(discovered[62].fixture_id, "stroke-line-butt-cap");
-        assert_eq!(discovered[63].fixture_id, "stroke-line-diagonal-butt-cap");
-        assert_eq!(discovered[64].fixture_id, "stroke-line-diagonal-round-cap");
-        assert_eq!(discovered[65].fixture_id, "stroke-line-round-cap");
-        assert_eq!(discovered[66].fixture_id, "stroke-line-vertical-butt-cap");
-        assert_eq!(discovered[67].fixture_id, "stroke-line-vertical-round-cap");
-        assert_eq!(discovered[68].fixture_id, "stroke-polyline-round-join");
+        assert_eq!(discovered[49].fixture_id, "material-raster-island-deferred");
+        assert_eq!(discovered[50].fixture_id, "material-soft-shadow-deferred");
+        assert_eq!(discovered[51].fixture_id, "material-transparency-deferred");
+        assert_eq!(discovered[63].fixture_id, "stroke-line-butt-cap");
+        assert_eq!(discovered[64].fixture_id, "stroke-line-diagonal-butt-cap");
+        assert_eq!(discovered[65].fixture_id, "stroke-line-diagonal-round-cap");
+        assert_eq!(discovered[66].fixture_id, "stroke-line-round-cap");
+        assert_eq!(discovered[67].fixture_id, "stroke-line-vertical-butt-cap");
+        assert_eq!(discovered[68].fixture_id, "stroke-line-vertical-round-cap");
+        assert_eq!(discovered[69].fixture_id, "stroke-polyline-round-join");
 
         let blur_bundle = FixtureBundle::load(dir.join("degradation-blur-circle")).unwrap();
         assert!(
