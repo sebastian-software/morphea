@@ -224,6 +224,8 @@ Yes. Grouping is a core editability goal, and the first repetition fixture has u
 
 Yes. `primitive_recovery` already treats `centerline_stroke` ground truth as matching recovered `stroke` nodes, but strokes are strategically important enough to deserve a separate report field. `vectorize smoke` now reports `stroke_recovery` from centerline-stroke ground truth against recovered SceneGraph stroke nodes. Editable smoke requires full stroke recovery by default; faithful smoke reports it without blocking because the faithful contour profile may intentionally export filled outlines.
 
+Current status update: editable stroke SceneGraph nodes also record basic stroke metadata where available, including point count, stroke width, and round caps/joins. This is intentionally not yet a full centerline-distance or stroke-width-error metric; it gives later M5 scoring a stable place to read recovered stroke properties.
+
 ### Should LayerMaskBundle expose antialias ratios directly?
 
 Yes. Raw `uncertain_pixels` and `artifact_risk_pixels` are useful, but reviewers and later scorers should not have to infer coverage severity by hand. `ImageEvidence.antialias` now reports opaque visible pixels, partial-alpha pixels, partial-alpha ratio, and artifact-risk ratio against visible pixels. `analyze smoke` also surfaces the ratio fields in its fixture summary so coverage regressions are visible without opening every bundle. This keeps M2's "effective raster evidence" explicit before low-resolution or noisy-input heuristics are added.

@@ -438,7 +438,18 @@ fn axis_aligned_stroke_vectorization(
         svg,
         path_count: 1,
         node_count: 2,
-        scene_graph: scene_graph("editable_stroke", vec![scene_node("node_000", "stroke")]),
+        scene_graph: scene_graph(
+            "editable_stroke",
+            vec![scene_node_with_metadata(
+                "node_000",
+                "stroke",
+                [
+                    ("point_count", serde_json::json!(2)),
+                    ("stroke_width", serde_json::json!(stroke.width)),
+                    ("linecap", serde_json::json!("round")),
+                ],
+            )],
+        ),
     }
 }
 
@@ -1919,6 +1930,31 @@ mod tests {
                 y2: 256.0,
                 width: 40.0,
             })
+        );
+
+        let vectorization = axis_aligned_stroke_vectorization(
+            512,
+            512,
+            [9, 105, 218, 255],
+            AxisAlignedStroke {
+                x1: 112.0,
+                y1: 256.0,
+                x2: 400.0,
+                y2: 256.0,
+                width: 40.0,
+            },
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["point_count"],
+            2
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["stroke_width"],
+            40.0
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["linecap"],
+            "round"
         );
     }
 
