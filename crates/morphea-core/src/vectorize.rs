@@ -62,6 +62,7 @@ pub struct BaselineVectorization {
 
 impl BaselineVectorization {
     fn with_editability_metadata(mut self) -> Self {
+        annotate_scene_graph_layer_order(&mut self.scene_graph);
         self.scene_graph
             .metadata
             .insert("path_count".to_owned(), serde_json::json!(self.path_count));
@@ -77,6 +78,22 @@ impl BaselineVectorization {
             serde_json::json!("node_count + 4 * path_count"),
         );
         self
+    }
+}
+
+fn annotate_scene_graph_layer_order(scene_graph: &mut SceneGraph) {
+    scene_graph.metadata.insert(
+        "layer_ordering".to_owned(),
+        serde_json::json!("svg_paint_order"),
+    );
+
+    for (index, node) in scene_graph.nodes.iter_mut().enumerate() {
+        node.metadata
+            .entry("layer_index".to_owned())
+            .or_insert_with(|| serde_json::json!(index));
+        node.metadata
+            .entry("z_order".to_owned())
+            .or_insert_with(|| serde_json::json!(index));
     }
 }
 
@@ -1762,6 +1779,42 @@ mod tests {
             vectorization.scene_graph.metadata["editability_cost_model"],
             "node_count + 4 * path_count"
         );
+    }
+
+    #[test]
+    fn scene_graph_layer_order_metadata_follows_node_order() {
+        let mut scene_graph = scene_graph(
+            "layer-order-test",
+            vec![
+                scene_node("node_000", "rectangle"),
+                scene_node("node_001", "circle"),
+            ],
+        );
+
+        annotate_scene_graph_layer_order(&mut scene_graph);
+
+        assert_eq!(scene_graph.metadata["layer_ordering"], "svg_paint_order");
+        assert_eq!(scene_graph.nodes[0].metadata["layer_index"], 0);
+        assert_eq!(scene_graph.nodes[0].metadata["z_order"], 0);
+        assert_eq!(scene_graph.nodes[1].metadata["layer_index"], 1);
+        assert_eq!(scene_graph.nodes[1].metadata["z_order"], 1);
+    }
+
+    #[test]
+    fn scene_graph_layer_order_metadata_preserves_existing_node_order_metadata() {
+        let mut scene_graph = scene_graph(
+            "layer-order-test",
+            vec![scene_node_with_metadata(
+                "node_000",
+                "rectangle",
+                [("layer_index", serde_json::json!(7))],
+            )],
+        );
+
+        annotate_scene_graph_layer_order(&mut scene_graph);
+
+        assert_eq!(scene_graph.nodes[0].metadata["layer_index"], 7);
+        assert_eq!(scene_graph.nodes[0].metadata["z_order"], 0);
     }
 
     #[test]
