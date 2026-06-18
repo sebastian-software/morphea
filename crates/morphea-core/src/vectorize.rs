@@ -192,12 +192,14 @@ fn color_segment_editable_from_rgba(
     }
 
     let mut elements = vec![];
+    let mut nodes = vec![];
     let mut path_count = 0_u32;
     let mut node_count = 0_u32;
     for seed in seeds {
         let mask = color_family_mask(raw, seed, color_tolerance);
         if let Some(rect) = detect_solid_axis_aligned_rectangle(&mask, width, height) {
             elements.push(rect_element(seed, rect));
+            nodes.push(scene_node(&format!("node_{path_count:03}"), "rectangle"));
             path_count += 1;
             node_count += 4;
             continue;
@@ -216,6 +218,7 @@ fn color_segment_editable_from_rgba(
             r#"<path d="{path_data}" fill="{}" fill-rule="evenodd"/>"#,
             rgba_to_css(seed)
         ));
+        nodes.push(scene_node(&format!("node_{path_count:03}"), "path"));
         path_count += 1;
         node_count += paths.iter().map(|path| path.node_count).sum::<u32>();
     }
@@ -229,12 +232,7 @@ fn color_segment_editable_from_rgba(
         svg,
         path_count,
         node_count,
-        scene_graph: scene_graph(
-            "editable_color_segments",
-            (0..path_count)
-                .map(|index| scene_node(&format!("node_{index:03}"), "shape"))
-                .collect(),
-        ),
+        scene_graph: scene_graph("editable_color_segments", nodes),
     }
 }
 
@@ -1309,7 +1307,7 @@ mod tests {
                 .scene_graph
                 .nodes
                 .iter()
-                .all(|node| node.kind == "shape")
+                .all(|node| node.kind == "rectangle")
         );
         assert!(vectorization.svg.contains("<rect"));
         assert!(!vectorization.svg.contains("<path"));

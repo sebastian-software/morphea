@@ -199,6 +199,9 @@ struct VectorizeSmokeArgs {
     /// Maximum allowed pixel error for each fixture.
     #[arg(long, default_value_t = 0.001)]
     max_pixel_error: f64,
+    /// Minimum expected primitive recovery ratio. Defaults to report-only.
+    #[arg(long, default_value_t = 0.0)]
+    min_primitive_recovery: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -499,20 +502,32 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         let artifacts = args.artifacts.then(|| fixture_output.join("artifacts"));
         let result = vectorize_to_output(&input_path, &svg_path, artifacts.as_ref(), args.profile)?;
         let pixel_error = result.pixel_error;
+        let primitive_recovery = primitive_recovery(
+            &bundle.expected_metrics.expected_primitives,
+            &result.primitive_kinds,
+        );
         let passed = pixel_error
             .map(|value| value <= args.max_pixel_error)
-            .unwrap_or(false);
+            .unwrap_or(false)
+            && primitive_recovery >= args.min_primitive_recovery;
         if !passed {
             failed.push(fixture.fixture_id.clone());
         }
+        let mut summary = result.summary;
+        summary["primitive_metrics"] = serde_json::json!({
+            "expected_primitives": bundle.expected_metrics.expected_primitives,
+            "recovered_primitives": result.primitive_kinds,
+            "primitive_recovery": primitive_recovery,
+        });
         let report_path = fixture_output.join("report.json");
-        fs::write(&report_path, serde_json::to_string_pretty(&result.summary)?)
+        fs::write(&report_path, serde_json::to_string_pretty(&summary)?)
             .with_context(|| format!("failed to write {}", report_path.display()))?;
         results.push(serde_json::json!({
             "fixture_id": fixture.fixture_id,
             "report": report_path,
             "output": svg_path,
             "pixel_error": pixel_error,
+            "primitive_recovery": primitive_recovery,
             "path_count": result.path_count,
             "node_count": result.node_count,
             "passed": passed,
@@ -526,6 +541,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
             "output": args.output,
             "profile": vectorize_profile_name(args.profile),
             "max_pixel_error": args.max_pixel_error,
+            "min_primitive_recovery": args.min_primitive_recovery,
             "fixtures": results,
         }))?
     );
@@ -542,6 +558,7 @@ struct VectorizeOutput {
     pixel_error: Option<f64>,
     path_count: u32,
     node_count: u32,
+    primitive_kinds: Vec<String>,
 }
 
 fn vectorize_to_output(
@@ -595,12 +612,74 @@ fn vectorize_to_output(
         pixel_error: comparison.metrics.pixel_error,
         path_count: vectorization.path_count,
         node_count: vectorization.node_count,
+        primitive_kinds: vectorization
+            .scene_graph
+            .nodes
+            .iter()
+            .map(|node| node.kind.clone())
+            .collect(),
     })
+}
+
+fn primitive_recovery(expected: &[String], recovered: &[String]) -> f64 {
+    if expected.is_empty() {
+        return 1.0;
+    }
+
+    let mut recovered_counts = std::collections::BTreeMap::<&str, usize>::new();
+    for primitive in recovered {
+        *recovered_counts
+            .entry(canonical_primitive_kind(primitive))
+            .or_default() += 1;
+    }
+
+    let mut matched = 0_usize;
+    for primitive in expected {
+        if let Some(count) = recovered_counts.get_mut(canonical_primitive_kind(primitive)) {
+            if *count > 0 {
+                *count -= 1;
+                matched += 1;
+            }
+        }
+    }
+
+    matched as f64 / expected.len() as f64
+}
+
+fn canonical_primitive_kind(kind: &str) -> &str {
+    match kind {
+        "centerline_stroke" => "stroke",
+        _ => kind,
+    }
 }
 
 fn vectorize_profile_name(profile: VectorizeProfile) -> &'static str {
     match profile {
         VectorizeProfile::Faithful => "faithful_contour_baseline",
         VectorizeProfile::Editable => "editable_conservative",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn primitive_recovery_counts_duplicate_matches() {
+        let expected = vec!["rectangle".to_owned(), "rectangle".to_owned()];
+        let recovered = vec!["rectangle".to_owned(), "path".to_owned()];
+        assert_eq!(primitive_recovery(&expected, &recovered), 0.5);
+    }
+
+    #[test]
+    fn primitive_recovery_is_complete_when_expected_is_empty() {
+        assert_eq!(primitive_recovery(&[], &[]), 1.0);
+    }
+
+    #[test]
+    fn primitive_recovery_matches_centerline_stroke_alias() {
+        let expected = vec!["centerline_stroke".to_owned()];
+        let recovered = vec!["stroke".to_owned()];
+        assert_eq!(primitive_recovery(&expected, &recovered), 1.0);
     }
 }
