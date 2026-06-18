@@ -1634,6 +1634,21 @@ impl PrimitiveFixtureSpec {
             ]
             .into_iter()
             .collect()
+        } else if self.fixture_id == "layer-cutout-ellipse-in-rectangle" {
+            [
+                ("outer_kind".to_owned(), serde_json::json!("rectangle")),
+                ("x".to_owned(), serde_json::json!(96.0)),
+                ("y".to_owned(), serde_json::json!(128.0)),
+                ("width".to_owned(), serde_json::json!(320.0)),
+                ("height".to_owned(), serde_json::json!(256.0)),
+                ("cutout_kind".to_owned(), serde_json::json!("ellipse")),
+                ("cutout_cx".to_owned(), serde_json::json!(256.0)),
+                ("cutout_cy".to_owned(), serde_json::json!(256.0)),
+                ("cutout_rx".to_owned(), serde_json::json!(96.0)),
+                ("cutout_ry".to_owned(), serde_json::json!(64.0)),
+            ]
+            .into_iter()
+            .collect()
         } else {
             Metadata::new()
         };
@@ -2004,6 +2019,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             primitive_kind: "compound_path",
             family: "region_graph_basic",
             svg_body: r##"  <path id="shape_000" fill="#1d4ed8" fill-rule="evenodd" d="M112 112 H400 V400 H112 Z M256 184 A72 72 0 1 0 256 328 A72 72 0 1 0 256 184 Z"/>"##,
+            palette: &["#1d4ed8"],
+            fill: Some("#1d4ed8"),
+            stroke: None,
+            connected_components: 1,
+            holes: 1,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-cutout-ellipse-in-rectangle",
+            title: "Ellipse Cutout in Rectangle",
+            primitive_kind: "compound_path",
+            family: "region_graph_basic",
+            svg_body: r##"  <path id="shape_000" fill="#1d4ed8" fill-rule="evenodd" d="M96 128 H416 V384 H96 Z M352 256 A96 64 0 1 0 160 256 A96 64 0 1 0 352 256 Z"/>"##,
             palette: &["#1d4ed8"],
             fill: Some("#1d4ed8"),
             stroke: None,
@@ -2784,7 +2811,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 41);
+        assert_eq!(summary.fixture_count, 42);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
@@ -2825,7 +2852,7 @@ mod tests {
         generate_minimal_golden_set(&dir, false).unwrap();
 
         let discovered = discover_fixture_directories(&dir).unwrap();
-        assert_eq!(discovered.len(), 41);
+        assert_eq!(discovered.len(), 42);
         assert_eq!(discovered[0].fixture_id, "background-ignore-dark-ellipse");
         assert_eq!(discovered[1].fixture_id, "background-ignore-white-circle");
         assert_eq!(
@@ -2840,51 +2867,55 @@ mod tests {
         assert_eq!(discovered[8].fixture_id, "layer-cutout-circle-in-square");
         assert_eq!(
             discovered[9].fixture_id,
-            "layer-cutout-offset-circle-in-rectangle"
+            "layer-cutout-ellipse-in-rectangle"
         );
         assert_eq!(
             discovered[10].fixture_id,
-            "layer-foreground-circle-on-rectangle"
+            "layer-cutout-offset-circle-in-rectangle"
         );
         assert_eq!(
             discovered[11].fixture_id,
-            "layer-foreground-ellipse-on-rectangle"
+            "layer-foreground-circle-on-rectangle"
         );
         assert_eq!(
             discovered[12].fixture_id,
-            "layer-foreground-offset-circle-on-rectangle"
+            "layer-foreground-ellipse-on-rectangle"
         );
         assert_eq!(
             discovered[13].fixture_id,
-            "layer-occlusion-circle-behind-rectangle"
+            "layer-foreground-offset-circle-on-rectangle"
         );
         assert_eq!(
             discovered[14].fixture_id,
+            "layer-occlusion-circle-behind-rectangle"
+        );
+        assert_eq!(
+            discovered[15].fixture_id,
             "layer-occlusion-ellipse-behind-rectangle"
         );
-        assert_eq!(discovered[15].fixture_id, "lettering-counter-bars");
-        assert_eq!(discovered[16].fixture_id, "lettering-icon-wordmark-bars");
-        assert_eq!(discovered[17].fixture_id, "lettering-pseudo-word-bars");
+        assert_eq!(discovered[16].fixture_id, "lettering-counter-bars");
+        assert_eq!(discovered[17].fixture_id, "lettering-icon-wordmark-bars");
+        assert_eq!(discovered[18].fixture_id, "lettering-pseudo-word-bars");
         assert_eq!(
-            discovered[18].fixture_id,
+            discovered[19].fixture_id,
             "mark-abutting-rectangles-export-equivalence"
         );
         assert_eq!(
-            discovered[19].fixture_id,
+            discovered[20].fixture_id,
             "mark-same-color-nonuniform-repeat-blocks"
         );
         assert_eq!(
-            discovered[20].fixture_id,
+            discovered[21].fixture_id,
             "mark-same-color-overlap-ambiguity"
         );
         assert_eq!(
-            discovered[24].fixture_id,
+            discovered[25].fixture_id,
             "material-linear-gradient-deferred"
         );
-        assert_eq!(discovered[25].fixture_id, "material-raster-island-deferred");
-        assert_eq!(discovered[26].fixture_id, "material-soft-shadow-deferred");
-        assert_eq!(discovered[27].fixture_id, "material-transparency-deferred");
-        assert_eq!(discovered[40].fixture_id, "stroke-polyline-round-join");
+        assert_eq!(discovered[26].fixture_id, "material-raster-island-deferred");
+        assert_eq!(discovered[27].fixture_id, "material-soft-shadow-deferred");
+        assert_eq!(discovered[28].fixture_id, "material-transparency-deferred");
+        assert_eq!(discovered[41].fixture_id, "stroke-polyline-round-join");
 
         let blur_bundle = FixtureBundle::load(dir.join("degradation-blur-circle")).unwrap();
         assert!(

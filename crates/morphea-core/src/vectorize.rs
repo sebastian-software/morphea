@@ -1378,12 +1378,17 @@ fn rect_circle_cutout_vectorization(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{element}</svg>
 "#,
     );
+    let scene_id = if circle_axis_mismatch(cutout.circle) <= 0.001 {
+        "editable_rect_circle_cutout"
+    } else {
+        "editable_rect_ellipse_cutout"
+    };
     BaselineVectorization {
         svg,
         path_count: 1,
         node_count: 8,
         scene_graph: scene_graph(
-            "editable_rect_circle_cutout",
+            scene_id,
             vec![rect_circle_cutout_scene_node("node_000", cutout, None)],
         ),
     }
@@ -4590,6 +4595,72 @@ mod tests {
         assert_eq!(
             vectorization.scene_graph.nodes[0].metadata["cutout_count"],
             serde_json::json!(1)
+        );
+        assert!(vectorization.svg.contains("fill-rule=\"evenodd\""));
+    }
+
+    #[test]
+    fn detects_rectangle_with_ellipse_cutout_as_compound_path() {
+        let width = 128;
+        let height = 112;
+        let rect = Rect {
+            x: 16,
+            y: 20,
+            width: 96,
+            height: 72,
+        };
+        let ellipse = Ellipse {
+            cx: 76.0,
+            cy: 56.0,
+            rx: 28.0,
+            ry: 18.0,
+        };
+        let mask: Vec<u8> = (0..height)
+            .flat_map(|y| {
+                (0..width).map(move |x| {
+                    let inside_rect = x >= rect.x
+                        && y >= rect.y
+                        && x < rect.x + rect.width
+                        && y < rect.y + rect.height;
+                    let inside_ellipse = point_inside_ellipse(x, y, ellipse, 0.0);
+                    if inside_rect && !inside_ellipse {
+                        255
+                    } else {
+                        0
+                    }
+                })
+            })
+            .collect();
+
+        let detected = detect_rect_with_circle_cutout(&mask, width, height).unwrap();
+        assert_eq!(detected.rect, rect);
+        assert!((detected.circle.rx - ellipse.rx).abs() <= 1.0);
+        assert!((detected.circle.ry - ellipse.ry).abs() <= 1.0);
+
+        let vectorization =
+            rect_circle_cutout_vectorization(width, height, [29, 78, 216, 255], detected);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_rect_ellipse_cutout"
+        );
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "compound_path");
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["negative_shape_hint"],
+            "ellipse"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["cutout_count"],
+            serde_json::json!(1)
+        );
+        assert!(
+            vectorization.scene_graph.nodes[0]
+                .metadata
+                .contains_key("cutout_rx")
+        );
+        assert!(
+            vectorization.scene_graph.nodes[0]
+                .metadata
+                .contains_key("cutout_ry")
         );
         assert!(vectorization.svg.contains("fill-rule=\"evenodd\""));
     }
