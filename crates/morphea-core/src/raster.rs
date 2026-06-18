@@ -55,7 +55,16 @@ pub struct ImageEvidence {
     pub transparent_pixels: u64,
     pub uncertain_pixels: u64,
     pub artifact_risk_pixels: u64,
+    pub antialias: AntialiasEvidence,
     pub effective_resolution: EffectiveResolution,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AntialiasEvidence {
+    pub opaque_visible_pixels: u64,
+    pub partial_alpha_pixels: u64,
+    pub partial_alpha_ratio: f64,
+    pub artifact_risk_ratio: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -149,6 +158,10 @@ pub fn analyze_raster_to_layer_mask_bundle(
     let segment_seeds = segment_palette_seeds(&palette, options.max_palette_entries);
     let artifact_risk_pixels =
         count_artifact_risk_pixels(raw, &segment_seeds, options.color_tolerance);
+    let visible_pixels = u64::from(width) * u64::from(height) - transparent_pixels;
+    let opaque_visible_pixels = visible_pixels.saturating_sub(uncertain_pixels);
+    let partial_alpha_ratio = ratio(uncertain_pixels, visible_pixels);
+    let artifact_risk_ratio = ratio(artifact_risk_pixels, visible_pixels);
     let mut segments = Vec::with_capacity(segment_seeds.len());
     let mut overlays = vec![];
     let output_dir = output_dir.map(Path::to_path_buf);
@@ -253,10 +266,16 @@ pub fn analyze_raster_to_layer_mask_bundle(
         image: ImageEvidence {
             width,
             height,
-            visible_pixels: u64::from(width) * u64::from(height) - transparent_pixels,
+            visible_pixels,
             transparent_pixels,
             uncertain_pixels,
             artifact_risk_pixels,
+            antialias: AntialiasEvidence {
+                opaque_visible_pixels,
+                partial_alpha_pixels: uncertain_pixels,
+                partial_alpha_ratio,
+                artifact_risk_ratio,
+            },
             effective_resolution: EffectiveResolution {
                 width,
                 height,
@@ -269,6 +288,14 @@ pub fn analyze_raster_to_layer_mask_bundle(
         correction_operations: vec![],
         metadata: Metadata::new(),
     })
+}
+
+fn ratio(part: u64, total: u64) -> f64 {
+    if total == 0 {
+        0.0
+    } else {
+        part as f64 / total as f64
+    }
 }
 
 pub fn write_layer_mask_bundle(
@@ -655,6 +682,56 @@ mod tests {
             0, 0, 0, 0, // transparent
         ];
         assert_eq!(count_artifact_risk_pixels(&raw, &seeds, 8), 2);
+    }
+
+    #[test]
+    fn ratio_handles_empty_totals() {
+        assert_eq!(ratio(3, 6), 0.5);
+        assert_eq!(ratio(1, 0), 0.0);
+    }
+
+    #[test]
+    fn image_evidence_reports_antialias_ratios() {
+        let path = std::env::temp_dir().join(format!(
+            "morphea-antialias-evidence-{}.png",
+            std::process::id()
+        ));
+        let raw = vec![
+            31, 111, 235, 255, // opaque visible
+            31, 111, 235, 128, // partial visible
+            180, 10, 10, 255, // opaque unassigned
+            0, 0, 0, 0, // transparent
+        ];
+        image::save_buffer_with_format(
+            &path,
+            &raw,
+            2,
+            2,
+            image::ColorType::Rgba8,
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+
+        let bundle = analyze_raster_to_layer_mask_bundle(
+            "antialias-test",
+            &path,
+            None,
+            LayerMaskOptions {
+                max_palette_entries: 1,
+                color_tolerance: 8,
+                emit_masks: false,
+                emit_overlay: false,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(bundle.image.visible_pixels, 3);
+        assert_eq!(bundle.image.antialias.opaque_visible_pixels, 2);
+        assert_eq!(bundle.image.antialias.partial_alpha_pixels, 1);
+        assert_eq!(bundle.image.antialias.partial_alpha_ratio, 1.0 / 3.0);
+        assert_eq!(bundle.image.antialias.artifact_risk_ratio, 2.0 / 3.0);
+
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
