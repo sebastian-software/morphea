@@ -15,8 +15,8 @@ Durable artifacts emitted from this area should use the shared JSON schemas cons
 ## Boundary Smoke Provider
 
 `empty_proposal_provider.py` emits a valid but empty `AiProposalBundle`. It is
-used to exercise the Python-to-Rust file boundary before any model runtime is
-introduced.
+used through `morphea ai run-provider` to exercise the Python-to-Rust execution
+boundary before any model runtime is introduced.
 
 `ablation_proposal_provider.py` emits a valid non-empty bundle with one
 deterministic report-only grouping proposal. It gives `morphea eval
@@ -26,13 +26,13 @@ letting Python proposals alter deterministic scores.
 Example:
 
 ```bash
-python3 research/python/empty_proposal_provider.py \
+cargo run -p morphea -- ai run-provider \
+  --provider research/python/empty_proposal_provider.py \
   --input-id input-512.png \
   --output /tmp/morphea-empty-ai-proposals.json
 
-cargo run -p morphea -- ai validate-proposals /tmp/morphea-empty-ai-proposals.json
-
-python3 research/python/ablation_proposal_provider.py \
+cargo run -p morphea -- ai run-provider \
+  --provider research/python/ablation_proposal_provider.py \
   --input-id fixtures/golden/mark-same-color-repeat-blocks/input-512.png \
   --output /tmp/morphea-ablation-ai-proposals.json
 
