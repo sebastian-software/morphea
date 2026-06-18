@@ -567,6 +567,11 @@ across horizontal, vertical, and grid source splits: Morphea should not invent a
 source split without visible evidence, even when the synthetic source SVG
 happened to contain one.
 
+Current status update: `vectorize smoke` now includes
+`export_equivalence_metrics.expected_rejected_alternatives`, listing the visible
+union construction, source-shape count, export-equivalence kind, and rejected
+source-split alternative from fixture ground truth.
+
 Current status update: `vectorize smoke` now reports
 `export_equivalence_recovery` and, for editable smoke, blocks an export that
 splits an export-equivalent visible union back into multiple source-like

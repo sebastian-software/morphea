@@ -960,6 +960,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
             summary["export_equivalence_metrics"] = serde_json::json!({
                 "expected_export_equivalence": expected_export_equivalence(&bundle.ground_truth),
                 "expected_export_equivalence_unions": expected_export_equivalence_unions(&bundle.ground_truth),
+                "expected_rejected_alternatives": expected_export_equivalence_rejected_alternatives(&bundle.ground_truth),
                 "recovered_export_equivalence_unions": recovered_export_equivalence_unions(&bundle.ground_truth, &result.scene_nodes),
                 "export_equivalence_recovery": export_equivalence_recovery,
                 "min_export_equivalence_recovery": min_export_equivalence_recovery,
@@ -1752,6 +1753,37 @@ fn expected_export_equivalence_unions(ground_truth: &GroundTruth) -> usize {
         .count()
 }
 
+fn expected_export_equivalence_rejected_alternatives(
+    ground_truth: &GroundTruth,
+) -> Vec<serde_json::Value> {
+    ground_truth
+        .shapes
+        .iter()
+        .filter_map(|shape| {
+            let export_equivalence_kind = shape
+                .params
+                .get("export_equivalence_kind")
+                .and_then(|value| value.as_str())?;
+            let source_shape_count = shape
+                .params
+                .get("source_shape_count")
+                .and_then(|value| value.as_u64());
+            let rejected_alternative = shape
+                .params
+                .get("rejected_alternative")
+                .and_then(|value| value.as_str())
+                .unwrap_or("source_split_without_visible_boundary");
+            Some(serde_json::json!({
+                "shape_id": shape.shape_id.as_str(),
+                "export_equivalence_kind": export_equivalence_kind,
+                "selected_construction": "visible_union",
+                "rejected_alternative": rejected_alternative,
+                "source_shape_count": source_shape_count,
+            }))
+        })
+        .collect()
+}
+
 fn recovered_export_equivalence_unions(
     ground_truth: &GroundTruth,
     scene_nodes: &[SceneNode],
@@ -2507,10 +2539,17 @@ mod tests {
                 shape_id: "shape_000".to_owned(),
                 kind: "rectangle".to_owned(),
                 expected_strategy: "visible-union-export-equivalent".to_owned(),
-                params: [(
-                    "export_equivalence_kind".to_owned(),
-                    serde_json::json!("abutting_same_color_union"),
-                )]
+                params: [
+                    (
+                        "export_equivalence_kind".to_owned(),
+                        serde_json::json!("abutting_same_color_union"),
+                    ),
+                    ("source_shape_count".to_owned(), serde_json::json!(4)),
+                    (
+                        "rejected_alternative".to_owned(),
+                        serde_json::json!("source_rect_split_without_visible_boundary"),
+                    ),
+                ]
                 .into_iter()
                 .collect(),
                 fill: None,
@@ -2561,6 +2600,14 @@ mod tests {
             0.0
         );
         assert_eq!(expected_export_equivalence_unions(&ground_truth), 1);
+        let alternatives = expected_export_equivalence_rejected_alternatives(&ground_truth);
+        assert_eq!(alternatives.len(), 1);
+        assert_eq!(alternatives[0]["selected_construction"], "visible_union");
+        assert_eq!(
+            alternatives[0]["rejected_alternative"],
+            "source_rect_split_without_visible_boundary"
+        );
+        assert_eq!(alternatives[0]["source_shape_count"], 4);
     }
 
     #[test]
