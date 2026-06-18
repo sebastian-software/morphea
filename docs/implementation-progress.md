@@ -188,6 +188,14 @@ Yes, for the clean Golden family. RDP produced a visually plausible but gate-fai
 
 Yes. The current Golden corpus now reaches full primitive recovery in the editable profile, so `vectorize smoke --profile editable` should fail if a fixture silently falls back to a generic path. Faithful smoke remains report-only for primitive recovery because the faithful profile is intentionally allowed to trace pixels without semantic primitives.
 
+### Should vectorize smoke check all committed raster sizes?
+
+Yes. Golden fixtures include both `512x512` and `256x256` inputs, and early quality work should not accidentally validate only the first raster. `vectorize smoke` now runs every declared fixture input and writes separate per-input reports, so the high-quality 512 path and the smaller 256 path can regress independently.
+
+### Should pixel-error gates scale by fixture resolution?
+
+Yes, for smoke-level gates. The default `max_pixel_error` remains a `512x512` reference threshold, but `vectorize smoke` scales it by the longest input side. This keeps the 512 source bar strict while avoiding false failures where an otherwise equivalent 256 render has the same boundary disagreement spread over fewer pixels.
+
 ## Next Implementation Steps
 
 1. Replace the initial simple edge metric with a more robust edge metric if it fails real fixture review.

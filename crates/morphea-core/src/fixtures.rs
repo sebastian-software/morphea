@@ -383,8 +383,9 @@ pub fn render_svg_to_rgba(svg: &str, width: u32, height: u32) -> Result<Vec<u8>,
         .map_err(|err| FixtureError::SvgParse(err.to_string()))?;
     let mut pixmap =
         Pixmap::new(width, height).ok_or(FixtureError::PixmapAllocation { width, height })?;
-    let scale_x = width as f32 / 512.0;
-    let scale_y = height as f32 / 512.0;
+    let source_size = tree.size();
+    let scale_x = width as f32 / source_size.width();
+    let scale_y = height as f32 / source_size.height();
     resvg::render(
         &tree,
         Transform::from_scale(scale_x, scale_y),

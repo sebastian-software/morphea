@@ -14,7 +14,10 @@ use morphea_core::{
     schema::{ArtifactKind, ArtifactRef},
     vectorize::{vectorize_visible_alpha_baseline, vectorize_visible_alpha_editable},
 };
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 #[derive(Debug, Parser)]
 #[command(name = "morphea")]
@@ -492,49 +495,63 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     for fixture in fixtures {
         let bundle = FixtureBundle::load(&fixture.path)
             .with_context(|| format!("failed to load fixture {}", fixture.path.display()))?;
-        let input = bundle
-            .manifest
-            .inputs
-            .first()
-            .context("fixture has no raster inputs")?;
-        let input_path = fixture.path.join(&input.path);
-        let fixture_output = args.output.join(&fixture.fixture_id);
-        fs::create_dir_all(&fixture_output)
-            .with_context(|| format!("failed to create {}", fixture_output.display()))?;
-        let svg_path = fixture_output.join("output.svg");
-        let artifacts = args.artifacts.then(|| fixture_output.join("artifacts"));
-        let result = vectorize_to_output(&input_path, &svg_path, artifacts.as_ref(), args.profile)?;
-        let pixel_error = result.pixel_error;
-        let primitive_recovery = primitive_recovery(
-            &bundle.expected_metrics.expected_primitives,
-            &result.primitive_kinds,
-        );
-        let passed = pixel_error
-            .map(|value| value <= args.max_pixel_error)
-            .unwrap_or(false)
-            && primitive_recovery >= min_primitive_recovery;
-        if !passed {
-            failed.push(fixture.fixture_id.clone());
+        if bundle.manifest.inputs.is_empty() {
+            anyhow::bail!("fixture {} has no raster inputs", fixture.fixture_id);
         }
-        let mut summary = result.summary;
-        summary["primitive_metrics"] = serde_json::json!({
-            "expected_primitives": bundle.expected_metrics.expected_primitives,
-            "recovered_primitives": result.primitive_kinds,
-            "primitive_recovery": primitive_recovery,
-        });
-        let report_path = fixture_output.join("report.json");
-        fs::write(&report_path, serde_json::to_string_pretty(&summary)?)
-            .with_context(|| format!("failed to write {}", report_path.display()))?;
-        results.push(serde_json::json!({
-            "fixture_id": fixture.fixture_id,
-            "report": report_path,
-            "output": svg_path,
-            "pixel_error": pixel_error,
-            "primitive_recovery": primitive_recovery,
-            "path_count": result.path_count,
-            "node_count": result.node_count,
-            "passed": passed,
-        }));
+        for input in &bundle.manifest.inputs {
+            let input_path = fixture.path.join(&input.path);
+            let input_stem = Path::new(&input.path)
+                .file_stem()
+                .and_then(|value| value.to_str())
+                .unwrap_or("input");
+            let fixture_output = args.output.join(&fixture.fixture_id).join(input_stem);
+            fs::create_dir_all(&fixture_output)
+                .with_context(|| format!("failed to create {}", fixture_output.display()))?;
+            let svg_path = fixture_output.join("output.svg");
+            let artifacts = args.artifacts.then(|| fixture_output.join("artifacts"));
+            let result =
+                vectorize_to_output(&input_path, &svg_path, artifacts.as_ref(), args.profile)?;
+            let pixel_error = result.pixel_error;
+            let max_pixel_error =
+                scaled_pixel_error_gate(args.max_pixel_error, input.width.max(input.height));
+            let primitive_recovery = primitive_recovery(
+                &bundle.expected_metrics.expected_primitives,
+                &result.primitive_kinds,
+            );
+            let passed = pixel_error
+                .map(|value| value <= max_pixel_error)
+                .unwrap_or(false)
+                && primitive_recovery >= min_primitive_recovery;
+            if !passed {
+                failed.push(format!("{}:{}", fixture.fixture_id, input.path));
+            }
+            let mut summary = result.summary;
+            summary["input"] = serde_json::json!({
+                "path": input.path,
+                "width": input.width,
+                "height": input.height,
+            });
+            summary["primitive_metrics"] = serde_json::json!({
+                "expected_primitives": bundle.expected_metrics.expected_primitives.clone(),
+                "recovered_primitives": result.primitive_kinds,
+                "primitive_recovery": primitive_recovery,
+            });
+            let report_path = fixture_output.join("report.json");
+            fs::write(&report_path, serde_json::to_string_pretty(&summary)?)
+                .with_context(|| format!("failed to write {}", report_path.display()))?;
+            results.push(serde_json::json!({
+                "fixture_id": fixture.fixture_id,
+                "input": input.path,
+                "report": report_path,
+                "output": svg_path,
+                "pixel_error": pixel_error,
+                "max_pixel_error": max_pixel_error,
+                "primitive_recovery": primitive_recovery,
+                "path_count": result.path_count,
+                "node_count": result.node_count,
+                "passed": passed,
+            }));
+        }
     }
 
     println!(
@@ -663,6 +680,14 @@ fn default_min_primitive_recovery(profile: VectorizeProfile) -> f64 {
     }
 }
 
+fn scaled_pixel_error_gate(base_max_pixel_error: f64, longest_side: u32) -> f64 {
+    if longest_side == 0 {
+        return base_max_pixel_error;
+    }
+
+    base_max_pixel_error * (512.0 / f64::from(longest_side))
+}
+
 fn vectorize_profile_name(profile: VectorizeProfile) -> &'static str {
     match profile {
         VectorizeProfile::Faithful => "faithful_contour_baseline",
@@ -707,5 +732,11 @@ mod tests {
             default_min_primitive_recovery(VectorizeProfile::Editable),
             1.0
         );
+    }
+
+    #[test]
+    fn pixel_error_gate_scales_from_512_reference_size() {
+        assert_eq!(scaled_pixel_error_gate(0.001, 512), 0.001);
+        assert_eq!(scaled_pixel_error_gate(0.001, 256), 0.002);
     }
 }
