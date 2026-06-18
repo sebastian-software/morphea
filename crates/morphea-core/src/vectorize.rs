@@ -325,9 +325,9 @@ pub fn vectorize_visible_alpha_editable_with_options(
                 .with_editability_metadata(),
         );
     }
-    if let Some(triangles) = detect_triangle_components(&mask, width, height) {
+    if let Some(polygons) = detect_polygon_components(&mask, width, height) {
         return Ok(
-            triangle_components_vectorization(width, height, fill, &triangles)
+            polygon_components_vectorization(width, height, fill, &polygons)
                 .with_editability_metadata(),
         );
     }
@@ -721,22 +721,22 @@ fn color_segment_editable_visible_regions_from_rgba(
             groups.push(ellipse_component_group(&group_id, child_ids, &ellipses));
             continue;
         }
-        if let Some(triangles) = detect_triangle_components(&mask, width, height) {
+        if let Some(polygons) = detect_polygon_components(&mask, width, height) {
             let group_id = format!("group_{:03}", groups.len());
             let mut child_ids = vec![];
-            for triangle in &triangles {
-                elements.push(polygon_element(seed, triangle));
+            for polygon in &polygons {
+                elements.push(polygon_element(seed, polygon));
                 let node_id = format!("node_{node_index:03}");
                 child_ids.push(node_id.clone());
                 let mut node = scene_node_in_group(&node_id, "polygon", &group_id);
                 node.metadata
-                    .insert("point_count".to_owned(), serde_json::json!(triangle.len()));
+                    .insert("point_count".to_owned(), serde_json::json!(polygon.len()));
                 nodes.push(node);
                 node_index += 1;
                 path_count += 1;
-                node_count += triangle.len() as u32;
+                node_count += polygon.len() as u32;
             }
-            groups.push(polygon_component_group(&group_id, child_ids, &triangles));
+            groups.push(polygon_component_group(&group_id, child_ids, &polygons));
             continue;
         }
         if let Some(rect) = detect_solid_axis_aligned_rectangle(&mask, width, height) {
@@ -1237,38 +1237,38 @@ fn ellipse_instance_elements(fill: [u8; 4], ellipses: &[Ellipse], symbol_id: &st
     elements
 }
 
-fn triangle_components_vectorization(
+fn polygon_components_vectorization(
     canvas_width: u32,
     canvas_height: u32,
     fill: [u8; 4],
-    triangles: &[Vec<Point>],
+    polygons: &[Vec<Point>],
 ) -> BaselineVectorization {
     let symbol_id = "symbol_polygon_000";
-    let uses_instance_export = polygon_instance_exportable(triangles);
+    let uses_instance_export = polygon_instance_exportable(polygons);
     let elements = if uses_instance_export {
-        polygon_instance_elements(fill, triangles, symbol_id)
+        polygon_instance_elements(fill, polygons, symbol_id)
     } else {
-        triangles
+        polygons
             .iter()
-            .map(|triangle| polygon_element(fill, triangle))
+            .map(|polygon| polygon_element(fill, polygon))
             .collect::<Vec<_>>()
             .join("")
     };
     let group_id = "group_000";
-    let nodes = triangles
+    let nodes = polygons
         .iter()
         .enumerate()
-        .map(|(index, triangle)| {
+        .map(|(index, polygon)| {
             let mut node = scene_node_in_group(&format!("node_{index:03}"), "polygon", group_id);
             node.metadata
-                .insert("point_count".to_owned(), serde_json::json!(triangle.len()));
+                .insert("point_count".to_owned(), serde_json::json!(polygon.len()));
             node
         })
         .collect::<Vec<_>>();
     let mut group = polygon_component_group(
         group_id,
         nodes.iter().map(|node| node.node_id.clone()).collect(),
-        triangles,
+        polygons,
     );
     if uses_instance_export {
         annotate_instance_export(&mut group, symbol_id);
@@ -1279,8 +1279,8 @@ fn triangle_components_vectorization(
     );
     BaselineVectorization {
         svg,
-        path_count: triangles.len() as u32,
-        node_count: triangles.iter().map(|triangle| triangle.len() as u32).sum(),
+        path_count: polygons.len() as u32,
+        node_count: polygons.iter().map(|polygon| polygon.len() as u32).sum(),
         scene_graph: scene_graph_with_groups("editable_polygon_components", nodes, vec![group]),
     }
 }
@@ -2686,25 +2686,28 @@ fn detect_axis_aligned_ellipse_components(
     Some(ellipses)
 }
 
-fn detect_triangle_components(mask: &[u8], width: u32, height: u32) -> Option<Vec<Vec<Point>>> {
+fn detect_polygon_components(mask: &[u8], width: u32, height: u32) -> Option<Vec<Vec<Point>>> {
     let components = mask_components(mask, width, height);
     if components.len() <= 1 {
         return None;
     }
 
-    let mut triangles = Vec::with_capacity(components.len());
+    let mut polygons = Vec::with_capacity(components.len());
     for (rect, _visible) in components {
         let component_mask = mask_for_rect(mask, width, height, rect);
-        let triangle = detect_upright_triangle(&component_mask, width, height)?;
-        triangles.push(triangle);
+        let polygon = detect_upright_triangle(&component_mask, width, height)
+            .or_else(|| detect_upright_pentagon(&component_mask, width, height))
+            .or_else(|| detect_upright_hexagon(&component_mask, width, height))
+            .or_else(|| detect_upright_star(&component_mask, width, height))?;
+        polygons.push(polygon);
     }
 
-    triangles.sort_by_key(|triangle| {
-        polygon_bounds(triangle)
+    polygons.sort_by_key(|polygon| {
+        polygon_bounds(polygon)
             .map(|bounds| (bounds.y, bounds.x))
             .unwrap_or((u32::MAX, u32::MAX))
     });
-    Some(triangles)
+    Some(polygons)
 }
 
 fn polygon_bounds(points: &[Point]) -> Option<Rect> {
@@ -5074,9 +5077,9 @@ mod tests {
                     mask
                 });
 
-        let detected = detect_triangle_components(&mask, width, height).unwrap();
+        let detected = detect_polygon_components(&mask, width, height).unwrap();
         let vectorization =
-            triangle_components_vectorization(width, height, [9, 105, 218, 255], &detected);
+            polygon_components_vectorization(width, height, [9, 105, 218, 255], &detected);
 
         assert_eq!(detected.len(), 3);
         assert_eq!(vectorization.scene_graph.nodes.len(), 3);
@@ -5090,6 +5093,76 @@ mod tests {
         assert_eq!(
             vectorization.scene_graph.groups[0].metadata["relationship"],
             "same_color_repetition"
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["instance_candidate"],
+            true
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["export_strategy"],
+            "svg_use_instances"
+        );
+        assert!(vectorization.svg.contains("<defs>"));
+        assert!(
+            vectorization
+                .svg
+                .contains("<use href=\"#symbol_polygon_000\"")
+        );
+    }
+
+    #[test]
+    fn repeated_hexagons_become_polygon_instances() {
+        let width = 512;
+        let height = 512;
+        let hexagons = [
+            vec![
+                Point { x: 112, y: 176 },
+                Point { x: 180, y: 216 },
+                Point { x: 180, y: 296 },
+                Point { x: 112, y: 336 },
+                Point { x: 44, y: 296 },
+                Point { x: 44, y: 216 },
+            ],
+            vec![
+                Point { x: 256, y: 176 },
+                Point { x: 324, y: 216 },
+                Point { x: 324, y: 296 },
+                Point { x: 256, y: 336 },
+                Point { x: 188, y: 296 },
+                Point { x: 188, y: 216 },
+            ],
+            vec![
+                Point { x: 400, y: 176 },
+                Point { x: 468, y: 216 },
+                Point { x: 468, y: 296 },
+                Point { x: 400, y: 336 },
+                Point { x: 332, y: 296 },
+                Point { x: 332, y: 216 },
+            ],
+        ];
+        let mask = hexagons
+            .iter()
+            .fold(vec![0; (width * height) as usize], |mut mask, hexagon| {
+                let component = rasterize_polygon_mask(width, height, hexagon);
+                for (target, value) in mask.iter_mut().zip(component) {
+                    if value != 0 {
+                        *target = value;
+                    }
+                }
+                mask
+            });
+
+        let detected = detect_polygon_components(&mask, width, height).unwrap();
+        let vectorization =
+            polygon_components_vectorization(width, height, [9, 105, 218, 255], &detected);
+
+        assert_eq!(detected.len(), 3);
+        assert!(
+            vectorization
+                .scene_graph
+                .nodes
+                .iter()
+                .all(|node| node.metadata["point_count"] == serde_json::json!(6))
         );
         assert_eq!(
             vectorization.scene_graph.groups[0].metadata["instance_candidate"],
@@ -5141,9 +5214,9 @@ mod tests {
                     mask
                 });
 
-        let detected = detect_triangle_components(&mask, width, height).unwrap();
+        let detected = detect_polygon_components(&mask, width, height).unwrap();
         let vectorization =
-            triangle_components_vectorization(width, height, [9, 105, 218, 255], &detected);
+            polygon_components_vectorization(width, height, [9, 105, 218, 255], &detected);
 
         assert_eq!(detected.len(), 3);
         assert_eq!(
