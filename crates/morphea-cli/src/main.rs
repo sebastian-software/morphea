@@ -1028,6 +1028,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let mut results = Vec::new();
     let mut family_records = Vec::new();
     let mut compatibility_records = Vec::new();
+    let mut amodal_records = Vec::new();
     let mut layer_order_records = Vec::new();
     let mut same_color_ambiguity_records = Vec::new();
     let mut export_equivalence_records = Vec::new();
@@ -1053,6 +1054,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                     skipped: true,
                     checks: Vec::new(),
                 });
+                amodal_records.push(SmokeAmodalRecord::skipped());
                 layer_order_records.push(SmokeLayerOrderRecord::skipped());
                 same_color_ambiguity_records.push(SmokeSameColorAmbiguityRecord::skipped());
                 export_equivalence_records.push(SmokeExportEquivalenceRecord::skipped());
@@ -1116,6 +1118,17 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 input.width,
                 input.height,
             )?;
+            let expected_amodal_shapes = expected_amodal_shapes(&bundle.ground_truth);
+            let expected_amodal_records = expected_amodal_records(&bundle.ground_truth);
+            let recovered_amodal_records = recovered_amodal_records(&result.scene_nodes);
+            amodal_records.push(SmokeAmodalRecord {
+                skipped: false,
+                expected_shape_count: expected_amodal_shapes,
+                recovery: amodal_recovery,
+                passed: amodal_recovery >= min_amodal_recovery,
+                expected_shapes: expected_amodal_records.clone(),
+                recovered_shapes: recovered_amodal_records.clone(),
+            });
             let expected_ordered_layers = expected_ordered_layers(&bundle.ground_truth);
             let expected_layer_order_records = expected_layer_order_records(&bundle.ground_truth);
             let recovered_layer_order_records = recovered_layer_order_records(&result.scene_nodes);
@@ -1241,7 +1254,9 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "cutout_recovery": cutout_recovery,
             });
             summary["amodal_metrics"] = serde_json::json!({
-                "expected_amodal_shapes": expected_amodal_shapes(&bundle.ground_truth),
+                "expected_amodal_shapes": expected_amodal_shapes,
+                "expected_amodal_records": expected_amodal_records,
+                "recovered_amodal_records": recovered_amodal_records,
                 "amodal_recovery": amodal_recovery,
             });
             summary["layer_order_metrics"] = serde_json::json!({
@@ -1350,6 +1365,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         "family_summary": smoke_family_summary(&family_records),
         "compatibility_summary": smoke_compatibility_summary(args.profile, &compatibility_records),
         "construction_summary": smoke_construction_summary(&batch_construction_decisions),
+        "amodal_summary": smoke_amodal_summary(&amodal_records),
         "layer_order_summary": smoke_layer_order_summary(&layer_order_records),
         "same_color_ambiguity_summary": smoke_same_color_ambiguity_summary(&same_color_ambiguity_records),
         "export_equivalence_summary": smoke_export_equivalence_summary(&export_equivalence_records),
@@ -1496,6 +1512,28 @@ struct SmokeCompatibilityRecord {
 struct SmokeCompatibilityCheckRecord {
     name: String,
     passed: bool,
+}
+
+struct SmokeAmodalRecord {
+    skipped: bool,
+    expected_shape_count: usize,
+    recovery: f64,
+    passed: bool,
+    expected_shapes: Vec<serde_json::Value>,
+    recovered_shapes: Vec<serde_json::Value>,
+}
+
+impl SmokeAmodalRecord {
+    fn skipped() -> Self {
+        Self {
+            skipped: true,
+            expected_shape_count: 0,
+            recovery: 1.0,
+            passed: true,
+            expected_shapes: Vec::new(),
+            recovered_shapes: Vec::new(),
+        }
+    }
 }
 
 struct SmokeLayerOrderRecord {
@@ -1649,6 +1687,102 @@ fn smoke_compatibility_summary(
         "failed_count": failed_count,
         "skipped_count": skipped_count,
         "checks": checks,
+    })
+}
+
+fn smoke_amodal_summary(records: &[SmokeAmodalRecord]) -> serde_json::Value {
+    let mut expected_case_count = 0;
+    let mut passed_case_count = 0;
+    let mut expected_shape_count = 0;
+    let mut skipped_count = 0;
+    let mut min_recovery: Option<f64> = None;
+    let mut max_recovery: Option<f64> = None;
+    let mut total_recovery = 0.0;
+    let mut expected_kinds = BTreeMap::<String, usize>::new();
+    let mut expected_strategies = BTreeMap::<String, usize>::new();
+    let mut recovered_kinds = BTreeMap::<String, usize>::new();
+    let mut recovered_constructions = BTreeMap::<String, usize>::new();
+
+    for record in records {
+        if record.skipped {
+            skipped_count += 1;
+            continue;
+        }
+        if record.expected_shape_count == 0 {
+            continue;
+        }
+
+        expected_case_count += 1;
+        expected_shape_count += record.expected_shape_count;
+        total_recovery += record.recovery;
+        min_recovery = Some(
+            min_recovery
+                .map(|current| current.min(record.recovery))
+                .unwrap_or(record.recovery),
+        );
+        max_recovery = Some(
+            max_recovery
+                .map(|current| current.max(record.recovery))
+                .unwrap_or(record.recovery),
+        );
+        if record.passed {
+            passed_case_count += 1;
+        }
+
+        for shape in &record.expected_shapes {
+            if let Some(kind) = shape.get("kind").and_then(|value| value.as_str()) {
+                *expected_kinds.entry(kind.to_owned()).or_default() += 1;
+            }
+            if let Some(strategy) = shape
+                .get("expected_strategy")
+                .and_then(|value| value.as_str())
+            {
+                *expected_strategies.entry(strategy.to_owned()).or_default() += 1;
+            }
+        }
+        for shape in &record.recovered_shapes {
+            if let Some(kind) = shape.get("kind").and_then(|value| value.as_str()) {
+                *recovered_kinds.entry(kind.to_owned()).or_default() += 1;
+            }
+            if let Some(construction) = shape.get("construction").and_then(|value| value.as_str()) {
+                *recovered_constructions
+                    .entry(construction.to_owned())
+                    .or_default() += 1;
+            }
+        }
+    }
+
+    let summarize_counts = |items: BTreeMap<String, usize>| {
+        items
+            .into_iter()
+            .map(|(name, count)| {
+                serde_json::json!({
+                    "name": name,
+                    "count": count,
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    let average_recovery = if expected_case_count == 0 {
+        None
+    } else {
+        Some(total_recovery / expected_case_count as f64)
+    };
+
+    serde_json::json!({
+        "case_count": records.len(),
+        "skipped_count": skipped_count,
+        "expected_case_count": expected_case_count,
+        "passed_case_count": passed_case_count,
+        "failed_case_count": expected_case_count - passed_case_count,
+        "expected_shape_count": expected_shape_count,
+        "min_recovery": min_recovery,
+        "max_recovery": max_recovery,
+        "average_recovery": average_recovery,
+        "expected_kinds": summarize_counts(expected_kinds),
+        "expected_strategies": summarize_counts(expected_strategies),
+        "recovered_kinds": summarize_counts(recovered_kinds),
+        "recovered_constructions": summarize_counts(recovered_constructions),
     })
 }
 
@@ -2529,6 +2663,44 @@ fn expected_amodal_shapes(ground_truth: &GroundTruth) -> usize {
         .iter()
         .filter(|shape| shape.amodal_mask.is_some())
         .count()
+}
+
+fn expected_amodal_records(ground_truth: &GroundTruth) -> Vec<serde_json::Value> {
+    ground_truth
+        .shapes
+        .iter()
+        .filter(|shape| shape.amodal_mask.is_some())
+        .map(|shape| {
+            serde_json::json!({
+                "shape_id": shape.shape_id.as_str(),
+                "kind": shape.kind.as_str(),
+                "expected_strategy": shape.expected_strategy.as_str(),
+            })
+        })
+        .collect()
+}
+
+fn recovered_amodal_records(scene_nodes: &[SceneNode]) -> Vec<serde_json::Value> {
+    scene_nodes
+        .iter()
+        .filter(|node| {
+            node.metadata
+                .get("amodal")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false)
+        })
+        .map(|node| {
+            let construction = node
+                .metadata
+                .get("construction")
+                .and_then(|value| value.as_str());
+            serde_json::json!({
+                "node_id": node.node_id.as_str(),
+                "kind": node.kind.as_str(),
+                "construction": construction,
+            })
+        })
+        .collect()
 }
 
 fn scene_node_mask_iou(
@@ -3593,6 +3765,65 @@ mod tests {
             default_min_layer_order_recovery(VectorizeProfile::Editable),
             1.0
         );
+    }
+
+    #[test]
+    fn smoke_amodal_summary_counts_expected_and_passed_cases() {
+        let summary = smoke_amodal_summary(&[
+            SmokeAmodalRecord {
+                skipped: false,
+                expected_shape_count: 1,
+                recovery: 1.0,
+                passed: true,
+                expected_shapes: vec![serde_json::json!({
+                    "kind": "rectangle",
+                    "expected_strategy": "amodal-rectangle-under-circle",
+                })],
+                recovered_shapes: vec![serde_json::json!({
+                    "kind": "rectangle",
+                    "construction": "amodal_full_rectangle",
+                })],
+            },
+            SmokeAmodalRecord {
+                skipped: false,
+                expected_shape_count: 1,
+                recovery: 0.5,
+                passed: false,
+                expected_shapes: vec![serde_json::json!({
+                    "kind": "circle",
+                    "expected_strategy": "amodal-circle-under-rectangle",
+                })],
+                recovered_shapes: Vec::new(),
+            },
+            SmokeAmodalRecord {
+                skipped: false,
+                expected_shape_count: 0,
+                recovery: 1.0,
+                passed: true,
+                expected_shapes: Vec::new(),
+                recovered_shapes: Vec::new(),
+            },
+            SmokeAmodalRecord::skipped(),
+        ]);
+
+        assert_eq!(summary["case_count"], 4);
+        assert_eq!(summary["skipped_count"], 1);
+        assert_eq!(summary["expected_case_count"], 2);
+        assert_eq!(summary["passed_case_count"], 1);
+        assert_eq!(summary["failed_case_count"], 1);
+        assert_eq!(summary["expected_shape_count"], 2);
+        assert_eq!(summary["min_recovery"], 0.5);
+        assert_eq!(summary["max_recovery"], 1.0);
+        assert_eq!(summary["average_recovery"], 0.75);
+        assert_eq!(summary["expected_kinds"][0]["name"], "circle");
+        assert_eq!(summary["expected_kinds"][0]["count"], 1);
+        assert_eq!(summary["expected_kinds"][1]["name"], "rectangle");
+        assert_eq!(summary["expected_kinds"][1]["count"], 1);
+        assert_eq!(
+            summary["recovered_constructions"][0]["name"],
+            "amodal_full_rectangle"
+        );
+        assert_eq!(summary["recovered_constructions"][0]["count"], 1);
     }
 
     #[test]
