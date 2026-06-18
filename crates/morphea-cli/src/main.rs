@@ -1028,6 +1028,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let mut results = Vec::new();
     let mut family_records = Vec::new();
     let mut compatibility_records = Vec::new();
+    let mut same_color_ambiguity_records = Vec::new();
     let mut export_equivalence_records = Vec::new();
     let mut batch_construction_decisions = Vec::new();
     let mut compatibility_samples = Vec::new();
@@ -1051,6 +1052,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                     skipped: true,
                     checks: Vec::new(),
                 });
+                same_color_ambiguity_records.push(SmokeSameColorAmbiguityRecord::skipped());
                 export_equivalence_records.push(SmokeExportEquivalenceRecord::skipped());
                 timing_records.push(SmokeTimingRecord::skipped());
                 results.push(serde_json::json!({
@@ -1114,11 +1116,36 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
             )?;
             let layer_order_recovery =
                 layer_order_recovery(&bundle.ground_truth, &result.scene_nodes);
+            let expected_same_color_ambiguity = expected_same_color_ambiguity(&bundle.ground_truth);
+            let expected_same_color_ambiguity_source_shapes =
+                expected_same_color_ambiguity_source_shapes(&bundle.ground_truth);
+            let expected_same_color_ambiguity_strategy =
+                expected_same_color_ambiguity_strategy(&bundle.ground_truth);
+            let expected_same_color_ambiguity_kinds =
+                expected_same_color_ambiguity_kinds(&bundle.ground_truth);
+            let recovered_same_color_ambiguity_strategy =
+                recovered_same_color_ambiguity_strategy(&result.scene_metadata);
+            let recovered_same_color_ambiguity_rejected_alternatives =
+                recovered_same_color_ambiguity_rejected_alternatives(
+                    &result.scene_metadata,
+                    &result.scene_nodes,
+                );
             let same_color_ambiguity_recovery = same_color_ambiguity_recovery(
                 &bundle.ground_truth,
                 &result.scene_metadata,
                 &result.scene_nodes,
             );
+            same_color_ambiguity_records.push(SmokeSameColorAmbiguityRecord {
+                skipped: false,
+                expected: expected_same_color_ambiguity,
+                recovered: same_color_ambiguity_recovery >= 1.0,
+                expected_source_shapes: expected_same_color_ambiguity_source_shapes,
+                expected_strategy: expected_same_color_ambiguity_strategy.clone(),
+                expected_kinds: expected_same_color_ambiguity_kinds.clone(),
+                recovered_strategy: recovered_same_color_ambiguity_strategy,
+                recovered_rejected_alternatives:
+                    recovered_same_color_ambiguity_rejected_alternatives,
+            });
             let expected_export_equivalence = expected_export_equivalence(&bundle.ground_truth);
             let expected_export_equivalence_unions =
                 expected_export_equivalence_unions(&bundle.ground_truth);
@@ -1208,7 +1235,10 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "layer_order_recovery": layer_order_recovery,
             });
             summary["same_color_ambiguity_metrics"] = serde_json::json!({
-                "expected_same_color_ambiguity": expected_same_color_ambiguity(&bundle.ground_truth),
+                "expected_same_color_ambiguity": expected_same_color_ambiguity,
+                "expected_source_shapes": expected_same_color_ambiguity_source_shapes,
+                "expected_ambiguity_strategy": expected_same_color_ambiguity_strategy,
+                "expected_ambiguity_kinds": expected_same_color_ambiguity_kinds,
                 "same_color_ambiguity_recovery": same_color_ambiguity_recovery,
                 "min_same_color_ambiguity_recovery": min_same_color_ambiguity_recovery,
             });
@@ -1304,6 +1334,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         "family_summary": smoke_family_summary(&family_records),
         "compatibility_summary": smoke_compatibility_summary(args.profile, &compatibility_records),
         "construction_summary": smoke_construction_summary(&batch_construction_decisions),
+        "same_color_ambiguity_summary": smoke_same_color_ambiguity_summary(&same_color_ambiguity_records),
         "export_equivalence_summary": smoke_export_equivalence_summary(&export_equivalence_records),
         "timing_summary": smoke_timing_summary(&timing_records),
         "failed": failed,
@@ -1450,6 +1481,32 @@ struct SmokeCompatibilityCheckRecord {
     passed: bool,
 }
 
+struct SmokeSameColorAmbiguityRecord {
+    skipped: bool,
+    expected: bool,
+    recovered: bool,
+    expected_source_shapes: usize,
+    expected_strategy: Option<String>,
+    expected_kinds: Vec<String>,
+    recovered_strategy: Option<String>,
+    recovered_rejected_alternatives: Vec<String>,
+}
+
+impl SmokeSameColorAmbiguityRecord {
+    fn skipped() -> Self {
+        Self {
+            skipped: true,
+            expected: false,
+            recovered: true,
+            expected_source_shapes: 0,
+            expected_strategy: None,
+            expected_kinds: Vec::new(),
+            recovered_strategy: None,
+            recovered_rejected_alternatives: Vec::new(),
+        }
+    }
+}
+
 struct SmokeExportEquivalenceRecord {
     skipped: bool,
     expected: bool,
@@ -1553,6 +1610,108 @@ fn smoke_compatibility_summary(
         "failed_count": failed_count,
         "skipped_count": skipped_count,
         "checks": checks,
+    })
+}
+
+#[derive(Default)]
+struct SmokeSameColorAmbiguityAccumulator {
+    case_count: usize,
+    source_shape_count: usize,
+}
+
+fn smoke_same_color_ambiguity_summary(
+    records: &[SmokeSameColorAmbiguityRecord],
+) -> serde_json::Value {
+    let mut expected_case_count = 0;
+    let mut recovered_case_count = 0;
+    let mut expected_source_shape_count = 0;
+    let mut skipped_count = 0;
+    let mut expected_strategies = BTreeMap::<String, usize>::new();
+    let mut recovered_strategies = BTreeMap::<String, usize>::new();
+    let mut ambiguity_kinds = BTreeMap::<String, SmokeSameColorAmbiguityAccumulator>::new();
+    let mut recovered_rejected_alternatives = BTreeMap::<String, usize>::new();
+
+    for record in records {
+        if record.skipped {
+            skipped_count += 1;
+            continue;
+        }
+        if !record.expected {
+            continue;
+        }
+
+        expected_case_count += 1;
+        expected_source_shape_count += record.expected_source_shapes;
+        if record.recovered {
+            recovered_case_count += 1;
+        }
+        if let Some(strategy) = &record.expected_strategy {
+            *expected_strategies.entry(strategy.clone()).or_default() += 1;
+        }
+        if let Some(strategy) = &record.recovered_strategy {
+            *recovered_strategies.entry(strategy.clone()).or_default() += 1;
+        }
+        for kind in &record.expected_kinds {
+            let accumulator = ambiguity_kinds.entry(kind.clone()).or_default();
+            accumulator.case_count += 1;
+            accumulator.source_shape_count += record.expected_source_shapes;
+        }
+        for alternative in &record.recovered_rejected_alternatives {
+            *recovered_rejected_alternatives
+                .entry(alternative.clone())
+                .or_default() += 1;
+        }
+    }
+
+    let expected_strategies = expected_strategies
+        .into_iter()
+        .map(|(name, count)| {
+            serde_json::json!({
+                "name": name,
+                "count": count,
+            })
+        })
+        .collect::<Vec<_>>();
+    let recovered_strategies = recovered_strategies
+        .into_iter()
+        .map(|(name, count)| {
+            serde_json::json!({
+                "name": name,
+                "count": count,
+            })
+        })
+        .collect::<Vec<_>>();
+    let ambiguity_kinds = ambiguity_kinds
+        .into_iter()
+        .map(|(name, accumulator)| {
+            serde_json::json!({
+                "name": name,
+                "case_count": accumulator.case_count,
+                "source_shape_count": accumulator.source_shape_count,
+            })
+        })
+        .collect::<Vec<_>>();
+    let recovered_rejected_alternatives = recovered_rejected_alternatives
+        .into_iter()
+        .map(|(name, count)| {
+            serde_json::json!({
+                "name": name,
+                "count": count,
+            })
+        })
+        .collect::<Vec<_>>();
+
+    serde_json::json!({
+        "case_count": records.len(),
+        "skipped_count": skipped_count,
+        "expected_case_count": expected_case_count,
+        "recovered_case_count": recovered_case_count,
+        "missed_case_count": expected_case_count - recovered_case_count,
+        "expected_source_shape_count": expected_source_shape_count,
+        "expected_strategies": expected_strategies,
+        "recovered_strategies": recovered_strategies,
+        "ambiguity_kinds": ambiguity_kinds,
+        "recovered_rejected_alternatives": recovered_rejected_alternatives,
     })
 }
 
@@ -2412,6 +2571,79 @@ fn expected_same_color_ambiguity(ground_truth: &GroundTruth) -> bool {
                 .and_then(|value| value.as_str())
                 == Some("same_color_overlap")
         })
+}
+
+fn expected_same_color_ambiguity_source_shapes(ground_truth: &GroundTruth) -> usize {
+    ground_truth
+        .shapes
+        .iter()
+        .filter(|shape| shape.params.contains_key("ambiguity_kind"))
+        .count()
+}
+
+fn expected_same_color_ambiguity_strategy(ground_truth: &GroundTruth) -> Option<String> {
+    ground_truth
+        .metadata
+        .get("expected_ambiguity_strategy")
+        .and_then(|value| value.as_str())
+        .map(str::to_owned)
+        .or_else(|| {
+            expected_same_color_ambiguity(ground_truth).then(|| "fallback_visible_union".to_owned())
+        })
+}
+
+fn expected_same_color_ambiguity_kinds(ground_truth: &GroundTruth) -> Vec<String> {
+    ground_truth
+        .shapes
+        .iter()
+        .filter_map(|shape| {
+            shape
+                .params
+                .get("ambiguity_kind")
+                .and_then(|value| value.as_str())
+                .map(str::to_owned)
+        })
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
+fn recovered_same_color_ambiguity_strategy(scene_metadata: &Metadata) -> Option<String> {
+    scene_metadata
+        .get("ambiguity_strategy")
+        .and_then(|value| value.as_str())
+        .map(str::to_owned)
+}
+
+fn recovered_same_color_ambiguity_rejected_alternatives(
+    scene_metadata: &Metadata,
+    scene_nodes: &[SceneNode],
+) -> Vec<String> {
+    let mut alternatives = BTreeSet::new();
+    if let Some(alternative) = scene_metadata
+        .get("rejected_alternative")
+        .and_then(|value| value.as_str())
+    {
+        alternatives.insert(alternative.to_owned());
+    }
+    for node in scene_nodes {
+        if node
+            .metadata
+            .get("ambiguity_kind")
+            .and_then(|value| value.as_str())
+            != Some("same_color_overlap")
+        {
+            continue;
+        }
+        if let Some(alternative) = node
+            .metadata
+            .get("rejected_alternative")
+            .and_then(|value| value.as_str())
+        {
+            alternatives.insert(alternative.to_owned());
+        }
+    }
+    alternatives.into_iter().collect()
 }
 
 fn export_equivalence_recovery(ground_truth: &GroundTruth, scene_nodes: &[SceneNode]) -> f64 {
@@ -3333,11 +3565,35 @@ mod tests {
                     "construction".to_owned(),
                     serde_json::json!("visible_union_fallback"),
                 ),
+                (
+                    "rejected_alternative".to_owned(),
+                    serde_json::json!("split_same_color_amodal_rectangles"),
+                ),
             ]
             .into_iter()
             .collect(),
         }];
 
+        assert_eq!(
+            expected_same_color_ambiguity_source_shapes(&ground_truth),
+            1
+        );
+        assert_eq!(
+            expected_same_color_ambiguity_strategy(&ground_truth).as_deref(),
+            Some("fallback_visible_union")
+        );
+        assert_eq!(
+            expected_same_color_ambiguity_kinds(&ground_truth),
+            vec!["same_color_overlap".to_owned()]
+        );
+        assert_eq!(
+            recovered_same_color_ambiguity_strategy(&scene_metadata).as_deref(),
+            Some("fallback_visible_union")
+        );
+        assert_eq!(
+            recovered_same_color_ambiguity_rejected_alternatives(&scene_metadata, &recovered),
+            vec!["split_same_color_amodal_rectangles".to_owned()]
+        );
         assert_eq!(
             same_color_ambiguity_recovery(&ground_truth, &scene_metadata, &recovered),
             1.0
@@ -3346,6 +3602,70 @@ mod tests {
             same_color_ambiguity_recovery(&ground_truth, &Default::default(), &[]),
             0.0
         );
+    }
+
+    #[test]
+    fn same_color_ambiguity_summary_counts_expected_and_recovered_cases() {
+        let summary = smoke_same_color_ambiguity_summary(&[
+            SmokeSameColorAmbiguityRecord {
+                skipped: false,
+                expected: true,
+                recovered: true,
+                expected_source_shapes: 2,
+                expected_strategy: Some("fallback_visible_union".to_owned()),
+                expected_kinds: vec!["same_color_overlap".to_owned()],
+                recovered_strategy: Some("fallback_visible_union".to_owned()),
+                recovered_rejected_alternatives: vec![
+                    "split_same_color_amodal_rectangles".to_owned(),
+                ],
+            },
+            SmokeSameColorAmbiguityRecord {
+                skipped: false,
+                expected: true,
+                recovered: false,
+                expected_source_shapes: 3,
+                expected_strategy: Some("fallback_visible_union".to_owned()),
+                expected_kinds: vec!["same_color_overlap".to_owned()],
+                recovered_strategy: None,
+                recovered_rejected_alternatives: Vec::new(),
+            },
+            SmokeSameColorAmbiguityRecord {
+                skipped: false,
+                expected: false,
+                recovered: true,
+                expected_source_shapes: 0,
+                expected_strategy: None,
+                expected_kinds: Vec::new(),
+                recovered_strategy: None,
+                recovered_rejected_alternatives: Vec::new(),
+            },
+            SmokeSameColorAmbiguityRecord::skipped(),
+        ]);
+
+        assert_eq!(summary["case_count"], 4);
+        assert_eq!(summary["skipped_count"], 1);
+        assert_eq!(summary["expected_case_count"], 2);
+        assert_eq!(summary["recovered_case_count"], 1);
+        assert_eq!(summary["missed_case_count"], 1);
+        assert_eq!(summary["expected_source_shape_count"], 5);
+        assert_eq!(
+            summary["expected_strategies"][0]["name"],
+            "fallback_visible_union"
+        );
+        assert_eq!(summary["expected_strategies"][0]["count"], 2);
+        assert_eq!(
+            summary["recovered_strategies"][0]["name"],
+            "fallback_visible_union"
+        );
+        assert_eq!(summary["recovered_strategies"][0]["count"], 1);
+        assert_eq!(summary["ambiguity_kinds"][0]["name"], "same_color_overlap");
+        assert_eq!(summary["ambiguity_kinds"][0]["case_count"], 2);
+        assert_eq!(summary["ambiguity_kinds"][0]["source_shape_count"], 5);
+        assert_eq!(
+            summary["recovered_rejected_alternatives"][0]["name"],
+            "split_same_color_amodal_rectangles"
+        );
+        assert_eq!(summary["recovered_rejected_alternatives"][0]["count"], 1);
     }
 
     #[test]
