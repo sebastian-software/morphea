@@ -11,7 +11,7 @@ use morphea_core::{
         LayerMaskBundle, LayerMaskOptions, analyze_raster_to_layer_mask_bundle,
         attach_visible_iou_from_ground_truth, write_layer_mask_bundle,
     },
-    schema::{ArtifactKind, ArtifactRef, SceneGroup, SceneNode},
+    schema::{AiProposalBundle, ArtifactKind, ArtifactRef, SceneGroup, SceneNode},
     vectorize::{vectorize_visible_alpha_baseline, vectorize_visible_alpha_editable},
 };
 use std::{
@@ -37,6 +37,8 @@ enum Command {
     Analyze(AnalyzeCommand),
     /// Vectorize a raster input.
     Vectorize(VectorizeCommand),
+    /// Work with optional AI proposal artifacts.
+    Ai(AiCommand),
     /// Print machine-readable version information.
     Version,
 }
@@ -61,6 +63,24 @@ struct GenerateFixturesArgs {
     /// Overwrite generated files if they already exist.
     #[arg(long)]
     force: bool,
+}
+
+#[derive(Debug, Args)]
+struct AiCommand {
+    #[command(subcommand)]
+    command: AiSubcommand,
+}
+
+#[derive(Debug, Subcommand)]
+enum AiSubcommand {
+    /// Validate an AI proposal bundle JSON artifact.
+    ValidateProposals(ValidateAiProposalsArgs),
+}
+
+#[derive(Debug, Args)]
+struct ValidateAiProposalsArgs {
+    /// Path to an AiProposalBundle JSON artifact.
+    bundle: PathBuf,
 }
 
 #[derive(Debug, Args)]
@@ -241,6 +261,7 @@ fn main() -> anyhow::Result<()> {
         Command::Eval(command) => eval_command(command),
         Command::Analyze(command) => analyze_command(command),
         Command::Vectorize(command) => vectorize_command(command),
+        Command::Ai(command) => ai_command(command),
         Command::Version => {
             let version = serde_json::json!({
                 "name": "morphea",
@@ -251,6 +272,32 @@ fn main() -> anyhow::Result<()> {
             Ok(())
         }
     }
+}
+
+fn ai_command(command: AiCommand) -> anyhow::Result<()> {
+    match command.command {
+        AiSubcommand::ValidateProposals(args) => validate_ai_proposals(args),
+    }
+}
+
+fn validate_ai_proposals(args: ValidateAiProposalsArgs) -> anyhow::Result<()> {
+    let bundle: AiProposalBundle = read_json(&args.bundle)
+        .with_context(|| format!("failed to read {}", args.bundle.display()))?;
+    bundle
+        .validate()
+        .with_context(|| format!("invalid AI proposal bundle {}", args.bundle.display()))?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&serde_json::json!({
+            "passed": true,
+            "bundle": args.bundle,
+            "input_id": bundle.input_id,
+            "provider": bundle.provider,
+            "proposal_count": bundle.proposals.len(),
+            "artifact_count": bundle.artifacts.len(),
+        }))?
+    );
+    Ok(())
 }
 
 fn generate_fixtures(_args: GenerateFixturesArgs) -> anyhow::Result<()> {
@@ -946,6 +993,49 @@ fn vectorize_profile_name(profile: VectorizeProfile) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use morphea_core::schema::{AiProposal, AiProposalProvider, AiProposalSource, AiProposalType};
+
+    #[test]
+    fn validates_ai_proposal_bundle_from_cli_args() {
+        let dir = std::env::temp_dir().join(format!(
+            "morphea-ai-proposal-cli-test-{}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            fs::remove_dir_all(&dir).unwrap();
+        }
+        fs::create_dir_all(&dir).unwrap();
+        let bundle_path = dir.join("ai_proposals.json");
+        let bundle = AiProposalBundle {
+            schema_version: morphea_core::schema::default_schema_version(),
+            input_id: "input-512.png".to_owned(),
+            provider: AiProposalProvider {
+                name: "deterministic-test-provider".to_owned(),
+                version: "0.1.0".to_owned(),
+                model: None,
+                model_revision: None,
+            },
+            proposals: vec![AiProposal {
+                proposal_id: "proposal_000".to_owned(),
+                proposal_type: AiProposalType::Grouping,
+                source: AiProposalSource::Deterministic,
+                confidence: Some(0.75),
+                targets: vec![],
+                artifacts: vec![],
+                metadata: Default::default(),
+            }],
+            artifacts: vec![],
+            metadata: Default::default(),
+        };
+        fs::write(&bundle_path, serde_json::to_string_pretty(&bundle).unwrap()).unwrap();
+
+        validate_ai_proposals(ValidateAiProposalsArgs {
+            bundle: bundle_path,
+        })
+        .expect("AI proposal bundle validates");
+
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn primitive_recovery_counts_duplicate_matches() {

@@ -16,7 +16,7 @@ This document records implementation progress against [Implementation Milestones
 | M3 Baseline Shape Vectorizer | Started | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks or per-color masks and reports path/node counts plus render, topology, primitive-recovery, group-recovery, stroke-recovery, and cutout-recovery metrics against the input raster. `--profile editable` currently recovers exact solid axis-aligned rectangles, disconnected same-color rectangle components, per-color rectangles, rounded rectangles, pills, circles, ellipses, concentric ring cutouts, axis-aligned round-cap strokes, simple symmetric polyline strokes, triangles, upright pentagons, upright stars, and transformed quadrilaterals, and otherwise falls back to faithful contours or color segments. Each vectorize run writes an initial `scene_graph.json` artifact that mirrors the chosen construction, including the first simple repetition group for disconnected same-color rectangles. Editable smoke now gates path/node counts to catch path explosion regressions. |
 | M4 Topology, Negative Space, and Layer Reasoning | Started | Evaluation reports now include actual visible connected-component and hole counts computed from the rendered candidate alpha mask, so ring/cutout fixtures can be checked beyond pixel parity. SceneGraph ring nodes also record basic cutout metadata, and vectorized SceneGraphs now expose simple SVG paint-order layer metadata. |
 | M5 Strokes, Repetition, and Lettering Groups | Started | Centerline stroke fixtures and editable stroke recovery exist for narrow clean cases. Same-color repeated rectangle groups now carry an initial instance-candidate hypothesis with prototype, count, uniform-size, and uniform-spacing metadata. |
-| M6 AI Proposal Layer | Prepared | The shared schema now includes a versioned `AiProposalBundle` with provider metadata, proposal types, provenance source, validated optional confidence, targets, artifacts, and metadata. No AI execution is enabled yet. |
+| M6 AI Proposal Layer | Prepared | The shared schema now includes a versioned `AiProposalBundle` with provider metadata, proposal types, provenance source, validated optional confidence, targets, artifacts, and metadata. `morphea ai validate-proposals` validates provider bundle artifacts. No AI execution is enabled yet. |
 
 ## Implemented Artifacts
 
@@ -291,6 +291,11 @@ Current status update: `analyze smoke` now reports `palette_assigned_visible_rat
 ### Should the AI proposal boundary exist before any model provider?
 
 Yes. M6 should not start by adding a model runtime. The first implementation step is a versioned, optional interchange object that Python providers can eventually write and the Rust core can validate. `AiProposalBundle` now records provider identity, proposal type, provenance source, confidence, targets, artifacts, and metadata. This keeps the deterministic core runnable without AI while preventing the Python/Rust boundary from becoming ad hoc later.
+
+Current status update: `morphea ai validate-proposals <bundle.json>` now reads
+and validates `AiProposalBundle` artifacts and prints a machine-readable summary.
+This gives Python research providers a concrete CLI target without making AI
+execution part of deterministic smoke tests.
 
 ## Next Implementation Steps
 
