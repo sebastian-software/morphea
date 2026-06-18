@@ -515,6 +515,12 @@ forwards optional provider-specific arguments, and validates the emitted
 boundary into an executable opt-in command while keeping real model runtimes out
 of the deterministic core and smoke gates.
 
+Current status update: `morphea ai validate-proposals` and `morphea ai
+run-provider` now distinguish bundle-level artifacts from per-proposal artifacts
+in their machine-readable summaries. Provider smokes can see proposal artifact
+kinds such as `mask_raster` without mistaking the bundle-level artifact count
+for total evidence crossing the Python/Rust boundary.
+
 Current status update: `morphea ai run-provider` can also forward an optional
 `--input <path>` argument to provider scripts. The example Python providers
 accept it and reflect the path in bundle metadata, giving future providers a

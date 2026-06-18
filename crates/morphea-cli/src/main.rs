@@ -381,6 +381,7 @@ fn ai_command(command: AiCommand) -> anyhow::Result<()> {
 
 fn validate_ai_proposals(args: ValidateAiProposalsArgs) -> anyhow::Result<()> {
     let bundle = read_valid_ai_proposal_bundle(&args.bundle)?;
+    let bundle_summary = ai_proposal_bundle_cli_summary(&bundle);
     println!(
         "{}",
         serde_json::to_string_pretty(&serde_json::json!({
@@ -390,6 +391,10 @@ fn validate_ai_proposals(args: ValidateAiProposalsArgs) -> anyhow::Result<()> {
             "provider": bundle.provider,
             "proposal_count": bundle.proposals.len(),
             "artifact_count": bundle.artifacts.len(),
+            "bundle_artifact_count": bundle_summary["bundle_artifact_count"].clone(),
+            "proposal_artifact_count": bundle_summary["proposal_artifact_count"].clone(),
+            "total_artifact_count": bundle_summary["total_artifact_count"].clone(),
+            "proposal_summary": bundle_summary,
         }))?
     );
     Ok(())
@@ -436,6 +441,7 @@ fn run_ai_provider(args: RunAiProviderArgs) -> anyhow::Result<()> {
     }
 
     let bundle = read_valid_ai_proposal_bundle(&args.output)?;
+    let bundle_summary = ai_proposal_bundle_cli_summary(&bundle);
     println!(
         "{}",
         serde_json::to_string_pretty(&serde_json::json!({
@@ -449,12 +455,92 @@ fn run_ai_provider(args: RunAiProviderArgs) -> anyhow::Result<()> {
             "provider": bundle.provider,
             "proposal_count": bundle.proposals.len(),
             "artifact_count": bundle.artifacts.len(),
+            "bundle_artifact_count": bundle_summary["bundle_artifact_count"].clone(),
+            "proposal_artifact_count": bundle_summary["proposal_artifact_count"].clone(),
+            "total_artifact_count": bundle_summary["total_artifact_count"].clone(),
+            "proposal_summary": bundle_summary,
             "provider_elapsed_ms": started.elapsed().as_millis(),
             "stdout": stdout,
             "stderr": stderr,
         }))?
     );
     Ok(())
+}
+
+fn ai_proposal_bundle_cli_summary(bundle: &AiProposalBundle) -> serde_json::Value {
+    let mut proposal_types = BTreeMap::<String, usize>::new();
+    let mut proposal_sources = BTreeMap::<String, usize>::new();
+    let mut target_kinds = BTreeMap::<String, usize>::new();
+    let mut bundle_artifact_kinds = BTreeMap::<String, usize>::new();
+    let mut proposal_artifact_kinds = BTreeMap::<String, usize>::new();
+    let mut proposal_artifact_count = 0_usize;
+
+    for artifact in &bundle.artifacts {
+        increment_summary_count(
+            &mut bundle_artifact_kinds,
+            serialized_summary_name(serde_json::to_value(&artifact.kind).unwrap_or_default()),
+        );
+    }
+    for proposal in &bundle.proposals {
+        increment_summary_count(
+            &mut proposal_types,
+            serialized_summary_name(
+                serde_json::to_value(&proposal.proposal_type).unwrap_or_default(),
+            ),
+        );
+        increment_summary_count(
+            &mut proposal_sources,
+            serialized_summary_name(serde_json::to_value(&proposal.source).unwrap_or_default()),
+        );
+        for target in &proposal.targets {
+            increment_summary_count(
+                &mut target_kinds,
+                serialized_summary_name(serde_json::to_value(&target.kind).unwrap_or_default()),
+            );
+        }
+        proposal_artifact_count += proposal.artifacts.len();
+        for artifact in &proposal.artifacts {
+            increment_summary_count(
+                &mut proposal_artifact_kinds,
+                serialized_summary_name(serde_json::to_value(&artifact.kind).unwrap_or_default()),
+            );
+        }
+    }
+
+    serde_json::json!({
+        "proposal_count": bundle.proposals.len(),
+        "bundle_artifact_count": bundle.artifacts.len(),
+        "proposal_artifact_count": proposal_artifact_count,
+        "total_artifact_count": bundle.artifacts.len() + proposal_artifact_count,
+        "proposal_types": count_summary_values(proposal_types),
+        "proposal_sources": count_summary_values(proposal_sources),
+        "target_kinds": count_summary_values(target_kinds),
+        "bundle_artifact_kinds": count_summary_values(bundle_artifact_kinds),
+        "proposal_artifact_kinds": count_summary_values(proposal_artifact_kinds),
+    })
+}
+
+fn serialized_summary_name(value: serde_json::Value) -> String {
+    value
+        .as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| "unknown".to_owned())
+}
+
+fn increment_summary_count(counts: &mut BTreeMap<String, usize>, key: String) {
+    *counts.entry(key).or_default() += 1;
+}
+
+fn count_summary_values(counts: BTreeMap<String, usize>) -> Vec<serde_json::Value> {
+    counts
+        .into_iter()
+        .map(|(name, count)| {
+            serde_json::json!({
+                "name": name,
+                "count": count,
+            })
+        })
+        .collect()
 }
 
 fn read_valid_ai_proposal_bundle(path: &Path) -> anyhow::Result<AiProposalBundle> {
@@ -4197,7 +4283,10 @@ fn vectorize_profile_name(profile: VectorizeProfile) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use morphea_core::schema::{AiProposal, AiProposalProvider, AiProposalSource, AiProposalType};
+    use morphea_core::schema::{
+        AiProposal, AiProposalProvider, AiProposalSource, AiProposalType, CorrectionTarget,
+        CorrectionTargetKind,
+    };
 
     #[test]
     fn writes_smoke_batch_report_to_stable_path() {
@@ -4225,6 +4314,74 @@ mod tests {
         assert_eq!(written["producer"]["name"], SMOKE_BATCH_REPORT_PRODUCER);
         assert_eq!(written["producer"]["version"], env!("CARGO_PKG_VERSION"));
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn ai_proposal_bundle_cli_summary_separates_bundle_and_proposal_artifacts() {
+        let bundle = AiProposalBundle {
+            schema_version: morphea_core::schema::default_schema_version(),
+            input_id: "input-512.png".to_owned(),
+            provider: AiProposalProvider {
+                name: "deterministic-test-provider".to_owned(),
+                version: "0.1.0".to_owned(),
+                model: None,
+                model_revision: None,
+            },
+            proposals: vec![AiProposal {
+                proposal_id: "proposal_repair_000".to_owned(),
+                proposal_type: AiProposalType::Repair,
+                source: AiProposalSource::PythonProvider,
+                confidence: Some(0.75),
+                targets: vec![CorrectionTarget {
+                    target_id: "visible_shape_000".to_owned(),
+                    kind: CorrectionTargetKind::Mask,
+                }],
+                artifacts: vec![
+                    ArtifactRef {
+                        kind: ArtifactKind::MaskRaster,
+                        path: "visible_shape_000.png".to_owned(),
+                        width: None,
+                        height: None,
+                        sha256: None,
+                    },
+                    ArtifactRef {
+                        kind: ArtifactKind::VectorizedSvg,
+                        path: "candidate.svg".to_owned(),
+                        width: None,
+                        height: None,
+                        sha256: None,
+                    },
+                ],
+                metadata: Metadata::new(),
+            }],
+            artifacts: vec![ArtifactRef {
+                kind: ArtifactKind::AiProposalBundle,
+                path: "ai_proposals.json".to_owned(),
+                width: None,
+                height: None,
+                sha256: None,
+            }],
+            metadata: Metadata::new(),
+        };
+
+        let summary = ai_proposal_bundle_cli_summary(&bundle);
+
+        assert_eq!(summary["proposal_count"], 1);
+        assert_eq!(summary["bundle_artifact_count"], 1);
+        assert_eq!(summary["proposal_artifact_count"], 2);
+        assert_eq!(summary["total_artifact_count"], 3);
+        assert_eq!(summary["proposal_types"][0]["name"], "repair");
+        assert_eq!(summary["proposal_sources"][0]["name"], "python_provider");
+        assert_eq!(summary["target_kinds"][0]["name"], "mask");
+        assert_eq!(
+            summary["bundle_artifact_kinds"][0]["name"],
+            "ai_proposal_bundle"
+        );
+        assert_eq!(summary["proposal_artifact_kinds"][0]["name"], "mask_raster");
+        assert_eq!(
+            summary["proposal_artifact_kinds"][1]["name"],
+            "vectorized_svg"
+        );
     }
 
     #[test]
