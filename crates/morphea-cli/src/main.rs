@@ -1028,6 +1028,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let mut results = Vec::new();
     let mut family_records = Vec::new();
     let mut compatibility_records = Vec::new();
+    let mut layer_order_records = Vec::new();
     let mut same_color_ambiguity_records = Vec::new();
     let mut export_equivalence_records = Vec::new();
     let mut batch_construction_decisions = Vec::new();
@@ -1052,6 +1053,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                     skipped: true,
                     checks: Vec::new(),
                 });
+                layer_order_records.push(SmokeLayerOrderRecord::skipped());
                 same_color_ambiguity_records.push(SmokeSameColorAmbiguityRecord::skipped());
                 export_equivalence_records.push(SmokeExportEquivalenceRecord::skipped());
                 timing_records.push(SmokeTimingRecord::skipped());
@@ -1114,8 +1116,22 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 input.width,
                 input.height,
             )?;
+            let expected_ordered_layers = expected_ordered_layers(&bundle.ground_truth);
+            let expected_layer_order_records = expected_layer_order_records(&bundle.ground_truth);
+            let recovered_layer_order_records = recovered_layer_order_records(&result.scene_nodes);
             let layer_order_recovery =
                 layer_order_recovery(&bundle.ground_truth, &result.scene_nodes);
+            let matched_ordered_layers = ((layer_order_recovery * expected_ordered_layers as f64)
+                .round() as usize)
+                .min(expected_ordered_layers);
+            layer_order_records.push(SmokeLayerOrderRecord {
+                skipped: false,
+                expected_layer_count: expected_ordered_layers,
+                matched_layer_count: matched_ordered_layers,
+                recovery: layer_order_recovery,
+                expected_layers: expected_layer_order_records.clone(),
+                recovered_layers: recovered_layer_order_records.clone(),
+            });
             let expected_same_color_ambiguity = expected_same_color_ambiguity(&bundle.ground_truth);
             let expected_same_color_ambiguity_source_shapes =
                 expected_same_color_ambiguity_source_shapes(&bundle.ground_truth);
@@ -1229,9 +1245,9 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "amodal_recovery": amodal_recovery,
             });
             summary["layer_order_metrics"] = serde_json::json!({
-                "expected_ordered_layers": expected_ordered_layers(&bundle.ground_truth),
-                "expected_layer_order": expected_layer_order_records(&bundle.ground_truth),
-                "recovered_layer_order": recovered_layer_order_records(&result.scene_nodes),
+                "expected_ordered_layers": expected_ordered_layers,
+                "expected_layer_order": expected_layer_order_records,
+                "recovered_layer_order": recovered_layer_order_records,
                 "layer_order_recovery": layer_order_recovery,
             });
             summary["same_color_ambiguity_metrics"] = serde_json::json!({
@@ -1334,6 +1350,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         "family_summary": smoke_family_summary(&family_records),
         "compatibility_summary": smoke_compatibility_summary(args.profile, &compatibility_records),
         "construction_summary": smoke_construction_summary(&batch_construction_decisions),
+        "layer_order_summary": smoke_layer_order_summary(&layer_order_records),
         "same_color_ambiguity_summary": smoke_same_color_ambiguity_summary(&same_color_ambiguity_records),
         "export_equivalence_summary": smoke_export_equivalence_summary(&export_equivalence_records),
         "timing_summary": smoke_timing_summary(&timing_records),
@@ -1481,6 +1498,28 @@ struct SmokeCompatibilityCheckRecord {
     passed: bool,
 }
 
+struct SmokeLayerOrderRecord {
+    skipped: bool,
+    expected_layer_count: usize,
+    matched_layer_count: usize,
+    recovery: f64,
+    expected_layers: Vec<serde_json::Value>,
+    recovered_layers: Vec<serde_json::Value>,
+}
+
+impl SmokeLayerOrderRecord {
+    fn skipped() -> Self {
+        Self {
+            skipped: true,
+            expected_layer_count: 0,
+            matched_layer_count: 0,
+            recovery: 1.0,
+            expected_layers: Vec::new(),
+            recovered_layers: Vec::new(),
+        }
+    }
+}
+
 struct SmokeSameColorAmbiguityRecord {
     skipped: bool,
     expected: bool,
@@ -1617,6 +1656,93 @@ fn smoke_compatibility_summary(
 struct SmokeSameColorAmbiguityAccumulator {
     case_count: usize,
     source_shape_count: usize,
+}
+
+#[derive(Default)]
+struct SmokeLayerOrderAccumulator {
+    count: usize,
+}
+
+fn smoke_layer_order_summary(records: &[SmokeLayerOrderRecord]) -> serde_json::Value {
+    let mut expected_case_count = 0;
+    let mut recovered_case_count = 0;
+    let mut expected_layer_count = 0;
+    let mut matched_layer_count = 0;
+    let mut skipped_count = 0;
+    let mut expected_kinds = BTreeMap::<String, SmokeLayerOrderAccumulator>::new();
+    let mut expected_strategies = BTreeMap::<String, SmokeLayerOrderAccumulator>::new();
+    let mut recovered_kinds = BTreeMap::<String, SmokeLayerOrderAccumulator>::new();
+    let mut recovered_constructions = BTreeMap::<String, SmokeLayerOrderAccumulator>::new();
+
+    for record in records {
+        if record.skipped {
+            skipped_count += 1;
+            continue;
+        }
+        if record.expected_layer_count == 0 {
+            continue;
+        }
+
+        expected_case_count += 1;
+        expected_layer_count += record.expected_layer_count;
+        matched_layer_count += record.matched_layer_count;
+        if record.recovery >= 1.0 {
+            recovered_case_count += 1;
+        }
+
+        for layer in &record.expected_layers {
+            if let Some(kind) = layer.get("kind").and_then(|value| value.as_str()) {
+                expected_kinds.entry(kind.to_owned()).or_default().count += 1;
+            }
+            if let Some(strategy) = layer
+                .get("expected_strategy")
+                .and_then(|value| value.as_str())
+            {
+                expected_strategies
+                    .entry(strategy.to_owned())
+                    .or_default()
+                    .count += 1;
+            }
+        }
+
+        for layer in &record.recovered_layers {
+            if let Some(kind) = layer.get("kind").and_then(|value| value.as_str()) {
+                recovered_kinds.entry(kind.to_owned()).or_default().count += 1;
+            }
+            if let Some(construction) = layer.get("construction").and_then(|value| value.as_str()) {
+                recovered_constructions
+                    .entry(construction.to_owned())
+                    .or_default()
+                    .count += 1;
+            }
+        }
+    }
+
+    let summarize_counts = |items: BTreeMap<String, SmokeLayerOrderAccumulator>| {
+        items
+            .into_iter()
+            .map(|(name, accumulator)| {
+                serde_json::json!({
+                    "name": name,
+                    "count": accumulator.count,
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+
+    serde_json::json!({
+        "case_count": records.len(),
+        "skipped_count": skipped_count,
+        "expected_case_count": expected_case_count,
+        "recovered_case_count": recovered_case_count,
+        "missed_case_count": expected_case_count - recovered_case_count,
+        "expected_layer_count": expected_layer_count,
+        "matched_layer_count": matched_layer_count,
+        "expected_kinds": summarize_counts(expected_kinds),
+        "expected_strategies": summarize_counts(expected_strategies),
+        "recovered_kinds": summarize_counts(recovered_kinds),
+        "recovered_constructions": summarize_counts(recovered_constructions),
+    })
 }
 
 fn smoke_same_color_ambiguity_summary(
@@ -3510,6 +3636,91 @@ mod tests {
             .params
             .insert("z_order".to_owned(), serde_json::json!(0));
         assert_eq!(layer_order_recovery(&ground_truth, &recovered), 0.5);
+    }
+
+    #[test]
+    fn smoke_layer_order_summary_counts_expected_and_recovered_layers() {
+        let summary = smoke_layer_order_summary(&[
+            SmokeLayerOrderRecord {
+                skipped: false,
+                expected_layer_count: 2,
+                matched_layer_count: 2,
+                recovery: 1.0,
+                expected_layers: vec![
+                    serde_json::json!({
+                        "kind": "rectangle",
+                        "expected_strategy": "amodal-rectangle",
+                    }),
+                    serde_json::json!({
+                        "kind": "circle",
+                        "expected_strategy": "foreground-circle",
+                    }),
+                ],
+                recovered_layers: vec![
+                    serde_json::json!({
+                        "kind": "rectangle",
+                        "construction": "amodal_full_rectangle",
+                    }),
+                    serde_json::json!({
+                        "kind": "circle",
+                        "construction": "foreground_circle",
+                    }),
+                ],
+            },
+            SmokeLayerOrderRecord {
+                skipped: false,
+                expected_layer_count: 2,
+                matched_layer_count: 1,
+                recovery: 0.5,
+                expected_layers: vec![
+                    serde_json::json!({
+                        "kind": "rectangle",
+                        "expected_strategy": "amodal-rectangle",
+                    }),
+                    serde_json::json!({
+                        "kind": "ellipse",
+                        "expected_strategy": "foreground-ellipse",
+                    }),
+                ],
+                recovered_layers: vec![serde_json::json!({
+                    "kind": "rectangle",
+                    "construction": "amodal_full_rectangle",
+                })],
+            },
+            SmokeLayerOrderRecord {
+                skipped: false,
+                expected_layer_count: 0,
+                matched_layer_count: 0,
+                recovery: 1.0,
+                expected_layers: Vec::new(),
+                recovered_layers: Vec::new(),
+            },
+            SmokeLayerOrderRecord::skipped(),
+        ]);
+
+        assert_eq!(summary["case_count"], 4);
+        assert_eq!(summary["skipped_count"], 1);
+        assert_eq!(summary["expected_case_count"], 2);
+        assert_eq!(summary["recovered_case_count"], 1);
+        assert_eq!(summary["missed_case_count"], 1);
+        assert_eq!(summary["expected_layer_count"], 4);
+        assert_eq!(summary["matched_layer_count"], 3);
+        assert_eq!(summary["expected_kinds"][0]["name"], "circle");
+        assert_eq!(summary["expected_kinds"][0]["count"], 1);
+        assert_eq!(summary["expected_kinds"][1]["name"], "ellipse");
+        assert_eq!(summary["expected_kinds"][1]["count"], 1);
+        assert_eq!(summary["expected_kinds"][2]["name"], "rectangle");
+        assert_eq!(summary["expected_kinds"][2]["count"], 2);
+        assert_eq!(
+            summary["recovered_constructions"][0]["name"],
+            "amodal_full_rectangle"
+        );
+        assert_eq!(summary["recovered_constructions"][0]["count"], 2);
+        assert_eq!(
+            summary["recovered_constructions"][1]["name"],
+            "foreground_circle"
+        );
+        assert_eq!(summary["recovered_constructions"][1]["count"], 1);
     }
 
     #[test]
