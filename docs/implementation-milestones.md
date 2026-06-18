@@ -16,13 +16,15 @@ repo/runtime foundation
   -> fixtures and evaluator
   -> raster evidence and LayerMaskBundle
   -> baseline shape vectorizer
-  -> topology and layer reasoning
-  -> strokes, repetition, and lettering groups
+  -> early occlusion slice (de-risk amodal reconstruction)
+  -> topology, layers, strokes, repetition, lettering (interleaved)
   -> optional AI proposal layer
-  -> robustness and product surface
+  -> robustness / deferred materials / product surface
 ```
 
 The first implementation milestone is not "PNG in, SVG out." It is deterministic evaluation: Golden fixtures, renderer-based comparison, metrics, and reports. This keeps later vectorization work measurable and prevents visually plausible but structurally poor output from becoming the baseline.
+
+The second sequencing rule is risk-first within reconstruction. The load-bearing bet is amodal layer reconstruction (ADR 0025), not breadth of single-shape primitive recovery. Following the region-first lesson in the [region-graph roadmap](region-graph-reconstruction-roadmap.md) — region and topology correctness before primitive breadth, because technically green primitive output is worthless if the overall scene does not reconstruct (the predecessor stalled at "0/50" rendered-output acceptance) — a narrow end-to-end occlusion slice (M4a) should be proven before widening M3 primitive families or M5 groups.
 
 ## Milestone M0: Repository and Runtime Foundation
 
@@ -130,15 +132,40 @@ Acceptance:
 
 ## Milestone M4: Topology, Negative Space, and Layer Reasoning
 
-Goal: reconstruct SVG structure, not only visible contours.
-
 Effort: XL. Risk: High. Type: Load-bearing research bet.
+
+This is the core differentiator and the project's biggest risk. It is split so the bet is validated by a narrow vertical slice (M4a) before broad work (M4b), and before widening M3 primitive families or M5 groups.
+
+### M4a: Early Occlusion Slice (vertical, risk-first)
+
+Goal: prove the amodal layer reconstruction bet end-to-end on one case before investing further in breadth.
+
+Implementation:
+
+- Add one occlusion fixture (circle behind rectangle) with amodal-mask and layer-order ground truth.
+- Reconstruct the full hidden circle plus the rectangle as two editable layers, not a remainder contour.
+- Infer layer order and verify the stacked construction against the input raster.
+- Reuse the existing `RegionGraph` and `SceneGraph` paths; do not add a new subsystem.
+
+Acceptance:
+
+- The fixture exports as a full circle plus a rectangle in correct z-order, render-equivalent to the input raster.
+- Amodal-mask IoU and layer-order are reported and gated for this fixture.
+- The fallback is exercised: when amodal confidence is low, visible-remainder output with an uncertainty flag is produced instead of a silent hidden-shape guess.
+
+Rationale:
+
+- The region-first lesson (region-graph roadmap, RGR0) is that technically green primitive output is worthless if the scene does not reconstruct. Validate the hidden-shape path on one case before widening primitives or groups.
+
+### M4b: Topology and Layer Reasoning (breadth)
+
+Goal: reconstruct SVG structure, not only visible contours, across the topology families.
 
 Implementation:
 
 - Add holes, counters, cutouts, compound paths, foreground/background alternatives, latent gap hypotheses, and same-color ambiguity handling.
-- Add simple layer ordering.
-- Add amodal/full-shape candidates for occluded primitives.
+- Add general layer ordering.
+- Add amodal/full-shape candidates for occluded primitives beyond the M4a case.
 - Compare stacked, abutting, and cutout export policies where fixtures define equivalent alternatives.
 - Report why a construction won: render error, topology, editability, or fallback.
 
@@ -157,6 +184,8 @@ Fallback:
 Goal: recover editability beyond filled shapes.
 
 Effort: L. Risk: High. Type: Engineering plus research.
+
+M4b and M5 are interleaved, not strictly sequential. The simpler M5 work — centerline strokes and single-layer repetition — is independent of M4 and is already in progress. Repetition, symbol, and instance recovery that spans layers or occlusion depends on M4b layer reasoning, so those parts should follow M4b.
 
 Implementation:
 
@@ -202,22 +231,32 @@ Fallback:
 
 ## Milestone M7: Robustness, Deferred Materials, and Product Surface
 
-Goal: broaden reliability after high-quality fixtures are stable.
+This phase bundles three concerns with different priorities and dependencies. They are split so they can be prioritized independently; in particular, deferred materials (M7b) likely matter for real logos earlier than degradation robustness (M7a) and can be pulled forward if real-world samples demand it.
 
 Effort: L. Risk: Medium. Type: Productization and robustness.
 
-Implementation:
+### M7a: Robustness and Degradation Tiers
+
+Goal: stay reliable on degraded inputs once high-quality fixtures are stable.
 
 - Add low-resolution, compression, blur/noise, and palette degradation tiers.
+- Degraded fixtures produce reasonable confidence, fallback, or review behavior, while clean high-quality fixtures remain strict quality gates.
+
+### M7b: Deferred Materials
+
+Goal: detect material regions without exploding them into path noise.
+
 - Detect gradients, shadows, transparency-heavy regions, and raster-unsuitable islands as deferred material or raster fallback.
+- Classify and defer rather than reconstructing; full material reconstruction stays a later phase.
+- Likely higher real-logo value than M7a, so it may be sequenced earlier than the degradation tiers.
+
+### M7c: Product Surface
+
+Goal: make the engine usable as a product.
+
 - Expand batch mode, deterministic test mode, and API-ready reports.
 - Add selected export-profile compatibility checks.
 - Add a small browser/editor compatibility sample from the MVP fixture set as an early-warning check, then expand selected checks later.
-
-Acceptance:
-
-- Degraded fixtures produce reasonable confidence, fallback, or review behavior.
-- Clean high-quality fixtures remain strict quality gates.
 - Batch reports are deterministic and suitable for CI artifacts.
 
 ## Public Interfaces and Artifacts
