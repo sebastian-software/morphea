@@ -21,6 +21,13 @@ struct Rect {
     height: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct RoundedRect {
+    rect: Rect,
+    rx: f64,
+    ry: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BaselineVectorization {
     pub svg: String,
@@ -50,6 +57,14 @@ pub fn vectorize_visible_alpha_editable(
     }
     if let Some(ellipse) = detect_solid_axis_aligned_ellipse(&mask, width, height) {
         return Ok(ellipse_vectorization(width, height, fill, ellipse));
+    }
+    if let Some(rounded_rect) = detect_solid_axis_aligned_rounded_rect(&mask, width, height) {
+        return Ok(rounded_rect_vectorization(
+            width,
+            height,
+            fill,
+            rounded_rect,
+        ));
     }
     if let Some(polygon) = detect_simple_polygon(&mask, width, height, 5) {
         return Ok(polygon_vectorization(width, height, fill, &polygon));
@@ -128,6 +143,31 @@ fn rect_vectorization(
     }
 }
 
+fn rounded_rect_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    fill: [u8; 4],
+    rounded_rect: RoundedRect,
+) -> BaselineVectorization {
+    let rect = rounded_rect.rect;
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}"><rect x="{}" y="{}" width="{}" height="{}" rx="{}" ry="{}" fill="{}"/></svg>
+"#,
+        rect.x,
+        rect.y,
+        rect.width,
+        rect.height,
+        format_number(rounded_rect.rx),
+        format_number(rounded_rect.ry),
+        rgba_to_css(fill),
+    );
+    BaselineVectorization {
+        svg,
+        path_count: 1,
+        node_count: 8,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Ellipse {
     cx: f64,
@@ -202,6 +242,58 @@ fn detect_solid_axis_aligned_rectangle(mask: &[u8], width: u32, height: u32) -> 
     }
 
     Some(rect)
+}
+
+fn detect_solid_axis_aligned_rounded_rect(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<RoundedRect> {
+    let (rect, visible) = visible_bounding_rect(mask, width, height)?;
+    if rect.width < 8 || rect.height < 8 {
+        return None;
+    }
+
+    let full_area = f64::from(rect.width) * f64::from(rect.height);
+    let missing_area = full_area - visible as f64;
+    if missing_area <= 0.0 {
+        return None;
+    }
+    let radius = (missing_area / (4.0 - std::f64::consts::PI)).sqrt();
+    let radius = radius.min(f64::from(rect.width.min(rect.height)) / 2.0);
+    if radius < 2.0 {
+        return None;
+    }
+    let rx = radius;
+    let ry = radius;
+
+    let rounded_rect = RoundedRect { rect, rx, ry };
+    let mut mismatches = 0_u64;
+    let mut union = 0_u64;
+    for y in rect.y..(rect.y + rect.height) {
+        for x in rect.x..(rect.x + rect.width) {
+            let actual = is_on(mask, width, height, x, y);
+            let expected = point_inside_rounded_rect(x, y, rounded_rect, 0.08);
+            if actual || expected {
+                union += 1;
+            }
+            if actual != expected {
+                mismatches += 1;
+            }
+        }
+    }
+
+    if union == 0 {
+        return None;
+    }
+
+    let mismatch_ratio = mismatches as f64 / union as f64;
+    let fill_ratio = visible as f64 / (f64::from(rect.width) * f64::from(rect.height));
+    if mismatch_ratio <= 0.035 && fill_ratio >= 0.85 {
+        Some(rounded_rect)
+    } else {
+        None
+    }
 }
 
 fn detect_simple_polygon(
@@ -318,6 +410,40 @@ fn point_inside_ellipse(x: u32, y: u32, ellipse: Ellipse, tolerance: f64) -> boo
     let px = (f64::from(x) + 0.5 - ellipse.cx) / ellipse.rx;
     let py = (f64::from(y) + 0.5 - ellipse.cy) / ellipse.ry;
     px * px + py * py <= 1.0 + tolerance
+}
+
+fn point_inside_rounded_rect(x: u32, y: u32, rounded_rect: RoundedRect, tolerance: f64) -> bool {
+    let rect = rounded_rect.rect;
+    let px = f64::from(x) + 0.5;
+    let py = f64::from(y) + 0.5;
+    let left = f64::from(rect.x);
+    let top = f64::from(rect.y);
+    let right = f64::from(rect.x + rect.width);
+    let bottom = f64::from(rect.y + rect.height);
+    let rx = rounded_rect.rx.min(f64::from(rect.width) / 2.0);
+    let ry = rounded_rect.ry.min(f64::from(rect.height) / 2.0);
+
+    if px < left || px > right || py < top || py > bottom {
+        return false;
+    }
+
+    let center_x = if px < left + rx {
+        left + rx
+    } else if px > right - rx {
+        right - rx
+    } else {
+        px
+    };
+    let center_y = if py < top + ry {
+        top + ry
+    } else if py > bottom - ry {
+        bottom - ry
+    } else {
+        py
+    };
+    let dx = (px - center_x) / rx;
+    let dy = (py - center_y) / ry;
+    dx * dx + dy * dy <= 1.0 + tolerance
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -647,6 +773,22 @@ mod tests {
     #[test]
     fn formats_integer_like_number_without_decimal() {
         assert_eq!(format_number(144.0), "144");
+    }
+
+    #[test]
+    fn rounded_rect_contains_center_and_rejects_corner() {
+        let rounded_rect = RoundedRect {
+            rect: Rect {
+                x: 0,
+                y: 0,
+                width: 20,
+                height: 10,
+            },
+            rx: 5.0,
+            ry: 5.0,
+        };
+        assert!(point_inside_rounded_rect(10, 5, rounded_rect, 0.0));
+        assert!(!point_inside_rounded_rect(0, 0, rounded_rect, 0.0));
     }
 
     #[test]
