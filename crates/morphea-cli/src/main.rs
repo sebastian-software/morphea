@@ -289,6 +289,9 @@ struct VectorizeSmokeArgs {
     /// Minimum expected group recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
     #[arg(long)]
     min_group_recovery: Option<f64>,
+    /// Minimum expected lettering/icon group recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
+    #[arg(long)]
+    min_lettering_group_recovery: Option<f64>,
     /// Minimum expected instance-candidate recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
     #[arg(long)]
     min_instance_recovery: Option<f64>,
@@ -1001,6 +1004,9 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let min_group_recovery = args
         .min_group_recovery
         .unwrap_or_else(|| default_min_group_recovery(args.profile));
+    let min_lettering_group_recovery = args
+        .min_lettering_group_recovery
+        .unwrap_or_else(|| default_min_lettering_group_recovery(args.profile));
     let min_instance_recovery = args
         .min_instance_recovery
         .unwrap_or_else(|| default_min_instance_recovery(args.profile));
@@ -1033,6 +1039,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let mut compatibility_records = Vec::new();
     let mut amodal_records = Vec::new();
     let mut layer_order_records = Vec::new();
+    let mut lettering_records = Vec::new();
     let mut same_color_ambiguity_records = Vec::new();
     let mut export_equivalence_records = Vec::new();
     let mut batch_construction_decisions = Vec::new();
@@ -1059,6 +1066,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 });
                 amodal_records.push(SmokeAmodalRecord::skipped());
                 layer_order_records.push(SmokeLayerOrderRecord::skipped());
+                lettering_records.push(SmokeLetteringRecord::skipped());
                 same_color_ambiguity_records.push(SmokeSameColorAmbiguityRecord::skipped());
                 export_equivalence_records.push(SmokeExportEquivalenceRecord::skipped());
                 timing_records.push(SmokeTimingRecord::skipped());
@@ -1110,6 +1118,23 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 &result.primitive_kinds,
             );
             let group_recovery = group_recovery(&bundle.ground_truth.groups, &result.scene_groups);
+            let lettering_group_recovery =
+                lettering_group_recovery(&bundle.ground_truth.groups, &result.scene_groups);
+            let expected_lettering_groups = expected_lettering_groups(&bundle.ground_truth.groups);
+            let matched_lettering_groups =
+                matched_lettering_groups(&bundle.ground_truth.groups, &result.scene_groups);
+            let expected_lettering_group_records =
+                expected_lettering_group_records(&bundle.ground_truth.groups);
+            let recovered_lettering_group_records =
+                recovered_lettering_group_records(&result.scene_groups);
+            lettering_records.push(SmokeLetteringRecord {
+                skipped: false,
+                expected_group_count: expected_lettering_groups,
+                matched_group_count: matched_lettering_groups,
+                recovery: lettering_group_recovery,
+                expected_groups: expected_lettering_group_records.clone(),
+                recovered_groups: recovered_lettering_group_records.clone(),
+            });
             let instance_recovery =
                 instance_recovery(&bundle.ground_truth.groups, &result.scene_groups);
             let stroke_recovery = stroke_recovery(&bundle.ground_truth, &result.primitive_kinds);
@@ -1213,6 +1238,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 && node_count_passed
                 && primitive_recovery >= min_primitive_recovery
                 && group_recovery >= min_group_recovery
+                && lettering_group_recovery >= min_lettering_group_recovery
                 && instance_recovery >= min_instance_recovery
                 && stroke_recovery >= min_stroke_recovery
                 && cutout_recovery >= min_cutout_recovery
@@ -1240,6 +1266,14 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "expected_groups": bundle.ground_truth.groups.clone(),
                 "recovered_groups": result.scene_groups,
                 "group_recovery": group_recovery,
+            });
+            summary["lettering_metrics"] = serde_json::json!({
+                "expected_lettering_groups": expected_lettering_groups,
+                "matched_lettering_groups": matched_lettering_groups,
+                "expected_group_records": expected_lettering_group_records,
+                "recovered_group_records": recovered_lettering_group_records,
+                "lettering_group_recovery": lettering_group_recovery,
+                "min_lettering_group_recovery": min_lettering_group_recovery,
             });
             summary["instance_metrics"] = serde_json::json!({
                 "expected_instance_candidates": expected_instance_candidates(&bundle.ground_truth.groups),
@@ -1316,6 +1350,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "max_pixel_error": max_pixel_error,
                 "primitive_recovery": primitive_recovery,
                 "group_recovery": group_recovery,
+                "lettering_group_recovery": lettering_group_recovery,
                 "instance_recovery": instance_recovery,
                 "stroke_recovery": stroke_recovery,
                 "cutout_recovery": cutout_recovery,
@@ -1358,6 +1393,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         "max_node_count": max_node_count,
         "min_primitive_recovery": min_primitive_recovery,
         "min_group_recovery": min_group_recovery,
+        "min_lettering_group_recovery": min_lettering_group_recovery,
         "min_instance_recovery": min_instance_recovery,
         "min_stroke_recovery": min_stroke_recovery,
         "min_cutout_recovery": min_cutout_recovery,
@@ -1370,6 +1406,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         "construction_summary": smoke_construction_summary(&batch_construction_decisions),
         "amodal_summary": smoke_amodal_summary(&amodal_records),
         "layer_order_summary": smoke_layer_order_summary(&layer_order_records),
+        "lettering_summary": smoke_lettering_summary(&lettering_records),
         "same_color_ambiguity_summary": smoke_same_color_ambiguity_summary(&same_color_ambiguity_records),
         "export_equivalence_summary": smoke_export_equivalence_summary(&export_equivalence_records),
         "timing_summary": smoke_timing_summary(&timing_records),
@@ -1557,6 +1594,28 @@ impl SmokeLayerOrderRecord {
             recovery: 1.0,
             expected_layers: Vec::new(),
             recovered_layers: Vec::new(),
+        }
+    }
+}
+
+struct SmokeLetteringRecord {
+    skipped: bool,
+    expected_group_count: usize,
+    matched_group_count: usize,
+    recovery: f64,
+    expected_groups: Vec<serde_json::Value>,
+    recovered_groups: Vec<serde_json::Value>,
+}
+
+impl SmokeLetteringRecord {
+    fn skipped() -> Self {
+        Self {
+            skipped: true,
+            expected_group_count: 0,
+            matched_group_count: 0,
+            recovery: 1.0,
+            expected_groups: Vec::new(),
+            recovered_groups: Vec::new(),
         }
     }
 }
@@ -1879,6 +1938,90 @@ fn smoke_layer_order_summary(records: &[SmokeLayerOrderRecord]) -> serde_json::V
         "expected_strategies": summarize_counts(expected_strategies),
         "recovered_kinds": summarize_counts(recovered_kinds),
         "recovered_constructions": summarize_counts(recovered_constructions),
+    })
+}
+
+fn smoke_lettering_summary(records: &[SmokeLetteringRecord]) -> serde_json::Value {
+    let mut expected_case_count = 0;
+    let mut recovered_case_count = 0;
+    let mut expected_group_count = 0;
+    let mut matched_group_count = 0;
+    let mut skipped_count = 0;
+    let mut min_recovery: Option<f64> = None;
+    let mut max_recovery: Option<f64> = None;
+    let mut total_recovery = 0.0;
+    let mut expected_kinds = BTreeMap::<String, usize>::new();
+    let mut recovered_kinds = BTreeMap::<String, usize>::new();
+
+    for record in records {
+        if record.skipped {
+            skipped_count += 1;
+            continue;
+        }
+        if record.expected_group_count == 0 {
+            continue;
+        }
+
+        expected_case_count += 1;
+        expected_group_count += record.expected_group_count;
+        matched_group_count += record.matched_group_count;
+        total_recovery += record.recovery;
+        min_recovery = Some(
+            min_recovery
+                .map(|current| current.min(record.recovery))
+                .unwrap_or(record.recovery),
+        );
+        max_recovery = Some(
+            max_recovery
+                .map(|current| current.max(record.recovery))
+                .unwrap_or(record.recovery),
+        );
+        if record.recovery >= 1.0 {
+            recovered_case_count += 1;
+        }
+
+        for group in &record.expected_groups {
+            if let Some(kind) = group.get("kind").and_then(|value| value.as_str()) {
+                *expected_kinds.entry(kind.to_owned()).or_default() += 1;
+            }
+        }
+        for group in &record.recovered_groups {
+            if let Some(kind) = group.get("kind").and_then(|value| value.as_str()) {
+                *recovered_kinds.entry(kind.to_owned()).or_default() += 1;
+            }
+        }
+    }
+
+    let summarize_counts = |items: BTreeMap<String, usize>| {
+        items
+            .into_iter()
+            .map(|(name, count)| {
+                serde_json::json!({
+                    "name": name,
+                    "count": count,
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    let average_recovery = if expected_case_count == 0 {
+        None
+    } else {
+        Some(total_recovery / expected_case_count as f64)
+    };
+
+    serde_json::json!({
+        "case_count": records.len(),
+        "skipped_count": skipped_count,
+        "expected_case_count": expected_case_count,
+        "recovered_case_count": recovered_case_count,
+        "missed_case_count": expected_case_count - recovered_case_count,
+        "expected_group_count": expected_group_count,
+        "matched_group_count": matched_group_count,
+        "min_recovery": min_recovery,
+        "max_recovery": max_recovery,
+        "average_recovery": average_recovery,
+        "expected_kinds": summarize_counts(expected_kinds),
+        "recovered_kinds": summarize_counts(recovered_kinds),
     })
 }
 
@@ -2487,6 +2630,96 @@ fn group_recovery(expected: &[GroupTruth], recovered: &[SceneGroup]) -> f64 {
     }
 
     matched as f64 / expected.len() as f64
+}
+
+fn lettering_group_recovery(expected: &[GroupTruth], recovered: &[SceneGroup]) -> f64 {
+    let expected = expected
+        .iter()
+        .filter(|group| is_lettering_group_kind(&group.kind))
+        .collect::<Vec<_>>();
+    if expected.is_empty() {
+        return 1.0;
+    }
+
+    matched_groups_by_kind_and_child_count(&expected, recovered) as f64 / expected.len() as f64
+}
+
+fn matched_lettering_groups(expected: &[GroupTruth], recovered: &[SceneGroup]) -> usize {
+    let expected = expected
+        .iter()
+        .filter(|group| is_lettering_group_kind(&group.kind))
+        .collect::<Vec<_>>();
+    matched_groups_by_kind_and_child_count(&expected, recovered)
+}
+
+fn matched_groups_by_kind_and_child_count(
+    expected: &[&GroupTruth],
+    recovered: &[SceneGroup],
+) -> usize {
+    let mut recovered_counts = BTreeMap::<(String, usize), usize>::new();
+    for group in recovered
+        .iter()
+        .filter(|group| is_lettering_group_kind(recovered_group_kind(group)))
+    {
+        let kind = recovered_group_kind(group).to_owned();
+        *recovered_counts
+            .entry((kind, group.children.len()))
+            .or_default() += 1;
+    }
+
+    let mut matched = 0_usize;
+    for group in expected {
+        let key = (group.kind.clone(), group.children.len());
+        if let Some(count) = recovered_counts.get_mut(&key) {
+            if *count > 0 {
+                *count -= 1;
+                matched += 1;
+            }
+        }
+    }
+    matched
+}
+
+fn expected_lettering_groups(expected: &[GroupTruth]) -> usize {
+    expected
+        .iter()
+        .filter(|group| is_lettering_group_kind(&group.kind))
+        .count()
+}
+
+fn expected_lettering_group_records(expected: &[GroupTruth]) -> Vec<serde_json::Value> {
+    expected
+        .iter()
+        .filter(|group| is_lettering_group_kind(&group.kind))
+        .map(|group| {
+            serde_json::json!({
+                "group_id": group.group_id.as_str(),
+                "kind": group.kind.as_str(),
+                "child_count": group.children.len(),
+            })
+        })
+        .collect()
+}
+
+fn recovered_lettering_group_records(recovered: &[SceneGroup]) -> Vec<serde_json::Value> {
+    recovered
+        .iter()
+        .filter(|group| is_lettering_group_kind(recovered_group_kind(group)))
+        .map(|group| {
+            serde_json::json!({
+                "group_id": group.group_id.as_str(),
+                "kind": recovered_group_kind(group),
+                "child_count": group.children.len(),
+                "grouping_confidence": group.metadata.get("grouping_confidence").cloned(),
+                "ocr_text": group.metadata.get("ocr_text").cloned(),
+                "source_components": group.metadata.get("source_components").cloned(),
+            })
+        })
+        .collect()
+}
+
+fn is_lettering_group_kind(kind: &str) -> bool {
+    matches!(kind, "lettering_like_group" | "icon_group")
 }
 
 fn instance_recovery(expected: &[GroupTruth], recovered: &[SceneGroup]) -> f64 {
@@ -3122,6 +3355,13 @@ fn default_min_group_recovery(profile: VectorizeProfile) -> f64 {
     }
 }
 
+fn default_min_lettering_group_recovery(profile: VectorizeProfile) -> f64 {
+    match profile {
+        VectorizeProfile::Faithful => 0.0,
+        VectorizeProfile::Editable => 1.0,
+    }
+}
+
 fn default_min_instance_recovery(profile: VectorizeProfile) -> f64 {
     match profile {
         VectorizeProfile::Faithful => 0.0,
@@ -3503,6 +3743,79 @@ mod tests {
     }
 
     #[test]
+    fn lettering_group_recovery_counts_lettering_and_icon_groups() {
+        let expected = vec![
+            GroupTruth {
+                group_id: "wordmark".to_owned(),
+                children: vec![
+                    "shape_000".to_owned(),
+                    "shape_001".to_owned(),
+                    "shape_002".to_owned(),
+                ],
+                kind: "lettering_like_group".to_owned(),
+                metadata: Default::default(),
+            },
+            GroupTruth {
+                group_id: "icon".to_owned(),
+                children: vec!["shape_003".to_owned()],
+                kind: "icon_group".to_owned(),
+                metadata: Default::default(),
+            },
+        ];
+        let recovered = vec![
+            SceneGroup {
+                group_id: "recovered_icon".to_owned(),
+                children: vec!["node_003".to_owned()],
+                metadata: [("relationship".to_owned(), serde_json::json!("icon_group"))]
+                    .into_iter()
+                    .collect(),
+            },
+            SceneGroup {
+                group_id: "recovered_wordmark".to_owned(),
+                children: vec![
+                    "node_000".to_owned(),
+                    "node_001".to_owned(),
+                    "node_002".to_owned(),
+                ],
+                metadata: [(
+                    "relationship".to_owned(),
+                    serde_json::json!("lettering_like_group"),
+                )]
+                .into_iter()
+                .collect(),
+            },
+        ];
+
+        assert_eq!(lettering_group_recovery(&expected, &recovered), 1.0);
+        assert_eq!(expected_lettering_groups(&expected), 2);
+        assert_eq!(matched_lettering_groups(&expected, &recovered), 2);
+        assert_eq!(expected_lettering_group_records(&expected).len(), 2);
+        assert_eq!(recovered_lettering_group_records(&recovered).len(), 2);
+    }
+
+    #[test]
+    fn lettering_group_recovery_rejects_wrong_group_kind_or_size() {
+        let expected = vec![GroupTruth {
+            group_id: "wordmark".to_owned(),
+            children: vec!["shape_000".to_owned(), "shape_001".to_owned()],
+            kind: "lettering_like_group".to_owned(),
+            metadata: Default::default(),
+        }];
+        let recovered = vec![SceneGroup {
+            group_id: "recovered".to_owned(),
+            children: vec!["node_000".to_owned()],
+            metadata: [(
+                "relationship".to_owned(),
+                serde_json::json!("lettering_like_group"),
+            )]
+            .into_iter()
+            .collect(),
+        }];
+
+        assert_eq!(lettering_group_recovery(&expected, &recovered), 0.0);
+    }
+
+    #[test]
     fn instance_recovery_counts_same_color_instance_candidates() {
         let expected = vec![GroupTruth {
             group_id: "expected".to_owned(),
@@ -3714,6 +4027,22 @@ mod tests {
     #[test]
     fn editable_smoke_defaults_to_full_group_recovery_gate() {
         assert_eq!(default_min_group_recovery(VectorizeProfile::Editable), 1.0);
+    }
+
+    #[test]
+    fn faithful_smoke_defaults_to_reporting_lettering_group_recovery() {
+        assert_eq!(
+            default_min_lettering_group_recovery(VectorizeProfile::Faithful),
+            0.0
+        );
+    }
+
+    #[test]
+    fn editable_smoke_defaults_to_full_lettering_group_recovery_gate() {
+        assert_eq!(
+            default_min_lettering_group_recovery(VectorizeProfile::Editable),
+            1.0
+        );
     }
 
     #[test]
@@ -4012,6 +4341,65 @@ mod tests {
             "foreground_circle"
         );
         assert_eq!(summary["recovered_constructions"][1]["count"], 1);
+    }
+
+    #[test]
+    fn smoke_lettering_summary_counts_expected_and_recovered_groups() {
+        let summary = smoke_lettering_summary(&[
+            SmokeLetteringRecord {
+                skipped: false,
+                expected_group_count: 2,
+                matched_group_count: 2,
+                recovery: 1.0,
+                expected_groups: vec![
+                    serde_json::json!({"kind": "lettering_like_group"}),
+                    serde_json::json!({"kind": "icon_group"}),
+                ],
+                recovered_groups: vec![
+                    serde_json::json!({"kind": "lettering_like_group"}),
+                    serde_json::json!({"kind": "icon_group"}),
+                ],
+            },
+            SmokeLetteringRecord {
+                skipped: false,
+                expected_group_count: 1,
+                matched_group_count: 0,
+                recovery: 0.0,
+                expected_groups: vec![serde_json::json!({"kind": "lettering_like_group"})],
+                recovered_groups: Vec::new(),
+            },
+            SmokeLetteringRecord {
+                skipped: false,
+                expected_group_count: 0,
+                matched_group_count: 0,
+                recovery: 1.0,
+                expected_groups: Vec::new(),
+                recovered_groups: Vec::new(),
+            },
+            SmokeLetteringRecord::skipped(),
+        ]);
+
+        assert_eq!(summary["case_count"], 4);
+        assert_eq!(summary["skipped_count"], 1);
+        assert_eq!(summary["expected_case_count"], 2);
+        assert_eq!(summary["recovered_case_count"], 1);
+        assert_eq!(summary["missed_case_count"], 1);
+        assert_eq!(summary["expected_group_count"], 3);
+        assert_eq!(summary["matched_group_count"], 2);
+        assert_eq!(summary["min_recovery"], 0.0);
+        assert_eq!(summary["max_recovery"], 1.0);
+        assert_eq!(summary["average_recovery"], 0.5);
+        assert_eq!(summary["expected_kinds"][0]["name"], "icon_group");
+        assert_eq!(summary["expected_kinds"][0]["count"], 1);
+        assert_eq!(summary["expected_kinds"][1]["name"], "lettering_like_group");
+        assert_eq!(summary["expected_kinds"][1]["count"], 2);
+        assert_eq!(summary["recovered_kinds"][0]["name"], "icon_group");
+        assert_eq!(summary["recovered_kinds"][0]["count"], 1);
+        assert_eq!(
+            summary["recovered_kinds"][1]["name"],
+            "lettering_like_group"
+        );
+        assert_eq!(summary["recovered_kinds"][1]["count"], 1);
     }
 
     #[test]
