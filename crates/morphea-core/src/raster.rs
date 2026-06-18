@@ -57,6 +57,7 @@ pub struct ImageEvidence {
     pub uncertain_pixels: u64,
     pub artifact_risk_pixels: u64,
     pub antialias: AntialiasEvidence,
+    pub palette_assignment: PaletteAssignmentEvidence,
     pub effective_resolution: EffectiveResolution,
 }
 
@@ -66,6 +67,13 @@ pub struct AntialiasEvidence {
     pub partial_alpha_pixels: u64,
     pub partial_alpha_ratio: f64,
     pub artifact_risk_ratio: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PaletteAssignmentEvidence {
+    pub assigned_visible_pixels: u64,
+    pub unassigned_visible_pixels: u64,
+    pub assigned_visible_ratio: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -157,6 +165,8 @@ pub fn analyze_raster_to_layer_mask_bundle(
     palette.truncate(options.max_palette_entries);
 
     let segment_seeds = segment_palette_seeds(&palette, options.max_palette_entries);
+    let palette_assignment =
+        palette_assignment_evidence(raw, &segment_seeds, options.color_tolerance);
     let artifact_risk_pixels =
         count_artifact_risk_pixels(raw, &segment_seeds, options.color_tolerance);
     let visible_pixels = u64::from(width) * u64::from(height) - transparent_pixels;
@@ -300,6 +310,7 @@ pub fn analyze_raster_to_layer_mask_bundle(
                 partial_alpha_ratio,
                 artifact_risk_ratio,
             },
+            palette_assignment,
             effective_resolution: EffectiveResolution {
                 width,
                 height,
@@ -522,6 +533,37 @@ fn count_artifact_risk_pixels(raw: &[u8], seeds: &[PaletteEntry], tolerance: u8)
     raw.chunks_exact(4)
         .filter(|pixel| is_artifact_risk_pixel(pixel, seeds, tolerance))
         .count() as u64
+}
+
+fn palette_assignment_evidence(
+    raw: &[u8],
+    seeds: &[PaletteEntry],
+    tolerance: u8,
+) -> PaletteAssignmentEvidence {
+    let mut assigned_visible_pixels = 0_u64;
+    let mut unassigned_visible_pixels = 0_u64;
+
+    for pixel in raw.chunks_exact(4) {
+        if pixel[3] == 0 {
+            continue;
+        }
+
+        if seeds
+            .iter()
+            .any(|entry| rgb_within_tolerance(pixel, entry.rgba, tolerance))
+        {
+            assigned_visible_pixels += 1;
+        } else {
+            unassigned_visible_pixels += 1;
+        }
+    }
+
+    let visible_pixels = assigned_visible_pixels + unassigned_visible_pixels;
+    PaletteAssignmentEvidence {
+        assigned_visible_pixels,
+        unassigned_visible_pixels,
+        assigned_visible_ratio: ratio(assigned_visible_pixels, visible_pixels),
+    }
 }
 
 fn is_artifact_risk_pixel(pixel: &[u8], seeds: &[PaletteEntry], tolerance: u8) -> bool {
@@ -790,6 +832,26 @@ mod tests {
     }
 
     #[test]
+    fn palette_assignment_evidence_counts_visible_assignment() {
+        let seeds = vec![PaletteEntry {
+            color: "#1f6febff".to_owned(),
+            rgba: [31, 111, 235, 255],
+            pixel_count: 1,
+        }];
+        let raw = vec![
+            31, 111, 235, 255, // assigned
+            32, 112, 236, 64, // assigned partial alpha
+            180, 10, 10, 255, // unassigned
+            0, 0, 0, 0, // transparent
+        ];
+
+        let evidence = palette_assignment_evidence(&raw, &seeds, 8);
+        assert_eq!(evidence.assigned_visible_pixels, 2);
+        assert_eq!(evidence.unassigned_visible_pixels, 1);
+        assert_eq!(evidence.assigned_visible_ratio, 2.0 / 3.0);
+    }
+
+    #[test]
     fn palette_assignment_normalizes_assigned_pixels_and_marks_unassigned_pixels() {
         let seeds = vec![PaletteEntry {
             color: "#1f6febff".to_owned(),
@@ -872,6 +934,12 @@ mod tests {
         assert_eq!(bundle.image.antialias.partial_alpha_pixels, 1);
         assert_eq!(bundle.image.antialias.partial_alpha_ratio, 1.0 / 3.0);
         assert_eq!(bundle.image.antialias.artifact_risk_ratio, 2.0 / 3.0);
+        assert_eq!(bundle.image.palette_assignment.assigned_visible_pixels, 2);
+        assert_eq!(bundle.image.palette_assignment.unassigned_visible_pixels, 1);
+        assert_eq!(
+            bundle.image.palette_assignment.assigned_visible_ratio,
+            2.0 / 3.0
+        );
         assert_eq!(bundle.correction_operations.len(), 1);
         assert_eq!(
             bundle.correction_operations[0].operation_type,
