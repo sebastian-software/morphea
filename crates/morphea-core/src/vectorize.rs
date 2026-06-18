@@ -342,6 +342,11 @@ pub fn vectorize_visible_alpha_editable_with_options(
                 .with_editability_metadata(),
         );
     }
+    if let Some(stroke) = detect_diagonal_butt_cap_stroke(&mask, width, height) {
+        return Ok(
+            line_stroke_vectorization(width, height, fill, stroke).with_editability_metadata()
+        );
+    }
     if let Some(stroke) = detect_diagonal_round_cap_stroke(&mask, width, height) {
         return Ok(
             line_stroke_vectorization(width, height, fill, stroke).with_editability_metadata()
@@ -2922,6 +2927,76 @@ fn axis_aligned_butt_cap_stroke_from_rect(rect: Rect) -> Option<LineStroke> {
     None
 }
 
+fn detect_diagonal_butt_cap_stroke(mask: &[u8], width: u32, height: u32) -> Option<LineStroke> {
+    let (rect, visible) = visible_bounding_rect(mask, width, height)?;
+    if rect.width < 96 || rect.height < 96 {
+        return None;
+    }
+
+    let rect_width = f64::from(rect.width);
+    let rect_height = f64::from(rect.height);
+    let aspect = rect_width / rect_height;
+    if !(0.85..=1.15).contains(&aspect) {
+        return None;
+    }
+
+    let fill_ratio = visible as f64 / (rect_width * rect_height);
+    if !(0.15..=0.25).contains(&fill_ratio) {
+        return None;
+    }
+
+    let stroke_width = estimate_diagonal_butt_cap_stroke_width(rect_width, rect_height, visible)?;
+    if stroke_width < 8.0 || stroke_width > rect_width.min(rect_height) * 0.35 {
+        return None;
+    }
+
+    let half_axis = stroke_width / (2.0 * std::f64::consts::SQRT_2);
+    let left = f64::from(rect.x);
+    let right = f64::from(rect.x) + rect_width;
+    let top = f64::from(rect.y);
+    let bottom = f64::from(rect.y) + rect_height;
+    let mut best: Option<(LineStroke, f64)> = None;
+
+    for ((x1, y1), (x2, y2)) in [
+        (
+            (left + half_axis, bottom - half_axis),
+            (right - half_axis, top + half_axis),
+        ),
+        (
+            (left + half_axis, top + half_axis),
+            (right - half_axis, bottom - half_axis),
+        ),
+    ] {
+        if x2 <= x1 {
+            continue;
+        }
+        let stroke = LineStroke {
+            x1,
+            y1,
+            x2,
+            y2,
+            width: stroke_width,
+            linecap: StrokeLineCap::Butt,
+        };
+        let mismatch = line_stroke_mismatch_ratio(mask, width, height, rect, stroke);
+        let is_better = match best {
+            Some((_, best_mismatch)) => mismatch < best_mismatch,
+            None => true,
+        };
+        if is_better {
+            best = Some((stroke, mismatch));
+        }
+    }
+
+    best.and_then(|(stroke, mismatch)| {
+        if mismatch <= 0.075 {
+            Some(stroke)
+        } else {
+            None
+        }
+    })
+}
+
 fn detect_diagonal_round_cap_stroke(mask: &[u8], width: u32, height: u32) -> Option<LineStroke> {
     let (rect, visible) = visible_bounding_rect(mask, width, height)?;
     if rect.width < 96 || rect.height < 96 {
@@ -2987,6 +3062,27 @@ fn detect_diagonal_round_cap_stroke(mask: &[u8], width: u32, height: u32) -> Opt
     })
 }
 
+fn estimate_diagonal_butt_cap_stroke_width(
+    rect_width: f64,
+    rect_height: f64,
+    visible_pixels: u64,
+) -> Option<f64> {
+    let bbox_side = (rect_width + rect_height) / 2.0;
+    let diagonal_sum = std::f64::consts::SQRT_2 * bbox_side;
+    let area = visible_pixels as f64;
+    let discriminant = diagonal_sum.mul_add(diagonal_sum, -4.0 * area);
+    if discriminant < 0.0 {
+        return None;
+    }
+
+    let width = ((diagonal_sum - discriminant.sqrt()) / 2.0) * 0.954;
+    if width.is_finite() && width > 0.0 {
+        Some(width)
+    } else {
+        None
+    }
+}
+
 fn estimate_diagonal_round_cap_stroke_width(
     rect_width: f64,
     rect_height: f64,
@@ -3021,12 +3117,8 @@ fn line_stroke_mismatch_ratio(
     for y in rect.y..(rect.y + rect.height) {
         for x in rect.x..(rect.x + rect.width) {
             let actual = is_on(mask, width, height, x, y);
-            let expected = point_segment_distance_f64(
-                f64::from(x) + 0.5,
-                f64::from(y) + 0.5,
-                (stroke.x1, stroke.y1),
-                (stroke.x2, stroke.y2),
-            ) <= stroke.width / 2.0 + 0.9;
+            let expected =
+                point_inside_line_stroke(f64::from(x) + 0.5, f64::from(y) + 0.5, stroke, 0.9);
             if actual || expected {
                 union += 1;
             }
@@ -3041,6 +3133,29 @@ fn line_stroke_mismatch_ratio(
     } else {
         mismatches as f64 / union as f64
     }
+}
+
+fn point_inside_line_stroke(px: f64, py: f64, stroke: LineStroke, tolerance: f64) -> bool {
+    if stroke.linecap == StrokeLineCap::Round {
+        return point_segment_distance_f64(px, py, (stroke.x1, stroke.y1), (stroke.x2, stroke.y2))
+            <= stroke.width / 2.0 + tolerance;
+    }
+
+    let dx = stroke.x2 - stroke.x1;
+    let dy = stroke.y2 - stroke.y1;
+    let length = (dx.mul_add(dx, dy * dy)).sqrt();
+    if length == 0.0 {
+        return false;
+    }
+
+    let unit_x = dx / length;
+    let unit_y = dy / length;
+    let rel_x = px - stroke.x1;
+    let rel_y = py - stroke.y1;
+    let along = rel_x.mul_add(unit_x, rel_y * unit_y);
+    let across = (rel_x * unit_y - rel_y * unit_x).abs();
+
+    along >= -tolerance && along <= length + tolerance && across <= stroke.width / 2.0 + tolerance
 }
 
 fn detect_symmetric_v_polyline_stroke(
@@ -5751,6 +5866,47 @@ mod tests {
             2
         );
         assert!(vectorization.svg.contains(r#"stroke-linecap="round""#));
+    }
+
+    #[test]
+    fn detects_diagonal_butt_cap_stroke() {
+        let width = 512;
+        let height = 512;
+        let source = LineStroke {
+            x1: 144.0,
+            y1: 368.0,
+            x2: 368.0,
+            y2: 144.0,
+            width: 40.0,
+            linecap: StrokeLineCap::Butt,
+        };
+        let mask: Vec<u8> = (0..height)
+            .flat_map(|y| {
+                (0..width).map(move |x| {
+                    if point_inside_line_stroke(f64::from(x) + 0.5, f64::from(y) + 0.5, source, 0.0)
+                    {
+                        255
+                    } else {
+                        0
+                    }
+                })
+            })
+            .collect();
+
+        let detected = detect_diagonal_butt_cap_stroke(&mask, width, height).unwrap();
+        assert_eq!(detected.linecap, StrokeLineCap::Butt);
+        assert!((detected.width - 40.0).abs() < 3.0);
+
+        let vectorization = line_stroke_vectorization(width, height, [9, 105, 218, 255], detected);
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["point_count"],
+            2
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["linecap"],
+            "butt"
+        );
+        assert!(vectorization.svg.contains(r#"stroke-linecap="butt""#));
     }
 
     #[test]
