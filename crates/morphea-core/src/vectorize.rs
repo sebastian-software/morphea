@@ -832,11 +832,17 @@ fn rectangles_vectorization(
     fill: [u8; 4],
     rects: &[Rect],
 ) -> BaselineVectorization {
-    let elements = rects
-        .iter()
-        .map(|rect| rect_element(fill, *rect))
-        .collect::<Vec<_>>()
-        .join("");
+    let symbol_id = "symbol_rect_000";
+    let uses_instance_export = rectangle_instance_exportable(rects);
+    let elements = if uses_instance_export {
+        rectangle_instance_elements(fill, rects, symbol_id)
+    } else {
+        rects
+            .iter()
+            .map(|rect| rect_element(fill, *rect))
+            .collect::<Vec<_>>()
+            .join("")
+    };
     let group_id = "group_000";
     let nodes = rects
         .iter()
@@ -850,6 +856,10 @@ fn rectangles_vectorization(
         nodes.iter().map(|node| node.node_id.clone()).collect(),
         rects,
     );
+    let mut group = group;
+    if uses_instance_export {
+        annotate_instance_export(&mut group, symbol_id);
+    }
     let svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{elements}</svg>
 "#,
@@ -862,25 +872,61 @@ fn rectangles_vectorization(
     }
 }
 
+fn rectangle_instance_exportable(rects: &[Rect]) -> bool {
+    let Some(first) = rects.first() else {
+        return false;
+    };
+    rects.len() > 1
+        && rects
+            .iter()
+            .all(|rect| rect.width == first.width && rect.height == first.height)
+        && uniform_spacing(rects).is_some()
+}
+
+fn rectangle_instance_elements(fill: [u8; 4], rects: &[Rect], symbol_id: &str) -> String {
+    let Some(first) = rects.first() else {
+        return String::new();
+    };
+    let mut elements = format!(
+        r##"<defs><g id="{symbol_id}"><rect width="{}" height="{}" fill="{}"/></g></defs>"##,
+        first.width,
+        first.height,
+        rgba_to_css(fill),
+    );
+    for rect in rects {
+        elements.push_str(&format!(
+            r##"<use href="#{symbol_id}" transform="translate({} {})"/>"##,
+            rect.x, rect.y
+        ));
+    }
+    elements
+}
+
 fn circle_components_vectorization(
     canvas_width: u32,
     canvas_height: u32,
     fill: [u8; 4],
     circles: &[Ellipse],
 ) -> BaselineVectorization {
-    let elements = circles
-        .iter()
-        .map(|circle| {
-            format!(
-                r#"<circle cx="{}" cy="{}" r="{}" fill="{}"/>"#,
-                format_number(circle.cx),
-                format_number(circle.cy),
-                format_number(circle.rx),
-                rgba_to_css(fill),
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("");
+    let symbol_id = "symbol_circle_000";
+    let uses_instance_export = circle_instance_exportable(circles);
+    let elements = if uses_instance_export {
+        circle_instance_elements(fill, circles, symbol_id)
+    } else {
+        circles
+            .iter()
+            .map(|circle| {
+                format!(
+                    r#"<circle cx="{}" cy="{}" r="{}" fill="{}"/>"#,
+                    format_number(circle.cx),
+                    format_number(circle.cy),
+                    format_number(circle.rx),
+                    rgba_to_css(fill),
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("")
+    };
     let group_id = "group_000";
     let nodes = circles
         .iter()
@@ -905,6 +951,9 @@ fn circle_components_vectorization(
         ],
     );
     annotate_circle_repetition_group(&mut group, circles);
+    if uses_instance_export {
+        annotate_instance_export(&mut group, symbol_id);
+    }
     let svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{elements}</svg>
 "#,
@@ -915,6 +964,46 @@ fn circle_components_vectorization(
         node_count: (circles.len() * 4) as u32,
         scene_graph: scene_graph_with_groups("editable_circle_components", nodes, vec![group]),
     }
+}
+
+fn circle_instance_exportable(circles: &[Ellipse]) -> bool {
+    let Some(first) = circles.first() else {
+        return false;
+    };
+    circles.len() > 1
+        && circles.iter().all(|circle| {
+            (circle.rx - first.rx).abs() <= 0.001 && (circle.ry - first.ry).abs() <= 0.001
+        })
+        && uniform_circle_spacing(circles).is_some()
+}
+
+fn circle_instance_elements(fill: [u8; 4], circles: &[Ellipse], symbol_id: &str) -> String {
+    let Some(first) = circles.first() else {
+        return String::new();
+    };
+    let mut elements = format!(
+        r##"<defs><g id="{symbol_id}"><circle cx="0" cy="0" r="{}" fill="{}"/></g></defs>"##,
+        format_number(first.rx),
+        rgba_to_css(fill),
+    );
+    for circle in circles {
+        elements.push_str(&format!(
+            r##"<use href="#{symbol_id}" transform="translate({} {})"/>"##,
+            format_number(circle.cx),
+            format_number(circle.cy),
+        ));
+    }
+    elements
+}
+
+fn annotate_instance_export(group: &mut SceneGroup, symbol_id: &str) {
+    group.metadata.insert(
+        "export_strategy".to_owned(),
+        serde_json::json!("svg_use_instances"),
+    );
+    group
+        .metadata
+        .insert("symbol_id".to_owned(), serde_json::json!(symbol_id));
 }
 
 fn lettering_component_primitives_vectorization(
@@ -3811,6 +3900,13 @@ mod tests {
             vectorization.scene_graph.groups[0].metadata["spacing_dy"],
             0
         );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["export_strategy"],
+            "svg_use_instances"
+        );
+        assert!(vectorization.svg.contains("<defs>"));
+        assert!(vectorization.svg.contains("<use href=\"#symbol_rect_000\""));
+        assert!(!vectorization.svg.contains("<path"));
     }
 
     #[test]
@@ -3873,6 +3969,16 @@ mod tests {
         assert_eq!(
             vectorization.scene_graph.groups[0].metadata["instance_candidate"],
             true
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["export_strategy"],
+            "svg_use_instances"
+        );
+        assert!(vectorization.svg.contains("<defs>"));
+        assert!(
+            vectorization
+                .svg
+                .contains("<use href=\"#symbol_circle_000\"")
         );
     }
 
