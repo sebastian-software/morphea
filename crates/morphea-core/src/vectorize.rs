@@ -3848,6 +3848,7 @@ fn detect_foreground_overlay_polygon(mask: &[u8], width: u32, height: u32) -> Op
     detect_upright_triangle(mask, width, height)
         .or_else(|| detect_upright_pentagon(mask, width, height))
         .or_else(|| detect_upright_hexagon(mask, width, height))
+        .or_else(|| detect_upright_star(mask, width, height))
         .or_else(|| detect_simple_polygon(mask, width, height, 5))
 }
 
@@ -6484,7 +6485,6 @@ mod tests {
             base_fill,
             foreground_fill,
         );
-
         let overlay = detect_rectangle_behind_polygon_overlay(&raw, width, height, 0).unwrap();
         assert_eq!(overlay.base_rect, base_rect);
         assert_eq!(overlay.foreground_polygon.len(), 3);
@@ -6554,7 +6554,6 @@ mod tests {
             base_fill,
             foreground_fill,
         );
-
         let overlay = detect_rectangle_behind_polygon_overlay(&raw, width, height, 0).unwrap();
         assert_eq!(overlay.base_rect, base_rect);
         assert_eq!(overlay.foreground_polygon.len(), 5);
@@ -6607,7 +6606,6 @@ mod tests {
             base_fill,
             foreground_fill,
         );
-
         let overlay = detect_rectangle_behind_polygon_overlay(&raw, width, height, 0).unwrap();
         assert_eq!(overlay.base_rect, base_rect);
         assert_eq!(overlay.foreground_polygon.len(), 6);
@@ -6627,6 +6625,62 @@ mod tests {
         assert_eq!(
             vectorization.scene_graph.nodes[1].metadata["point_count"],
             serde_json::json!(6)
+        );
+        assert!(vectorization.svg.contains("<rect"));
+        assert!(vectorization.svg.contains("<polygon"));
+    }
+
+    #[test]
+    fn detects_rectangle_behind_foreground_star_as_layers() {
+        let width = 512;
+        let height = 512;
+        let base_rect = Rect {
+            x: 96,
+            y: 144,
+            width: 320,
+            height: 224,
+        };
+        let foreground_polygon = vec![
+            Point { x: 256, y: 152 },
+            Point { x: 285, y: 231 },
+            Point { x: 372, y: 232 },
+            Point { x: 302, y: 281 },
+            Point { x: 327, y: 360 },
+            Point { x: 256, y: 313 },
+            Point { x: 185, y: 360 },
+            Point { x: 210, y: 281 },
+            Point { x: 140, y: 232 },
+            Point { x: 227, y: 231 },
+        ];
+        let base_fill = [29, 78, 216, 255];
+        let foreground_fill = [249, 115, 22, 255];
+        let raw = rectangle_polygon_overlay_rgba(
+            width,
+            height,
+            base_rect,
+            &foreground_polygon,
+            base_fill,
+            foreground_fill,
+        );
+        let overlay = detect_rectangle_behind_polygon_overlay(&raw, width, height, 0).unwrap();
+        assert_eq!(overlay.base_rect, base_rect);
+        assert_eq!(overlay.foreground_polygon.len(), 10);
+        assert_eq!(overlay.base_fill, base_fill);
+        assert_eq!(overlay.foreground_fill, foreground_fill);
+        assert!(overlay.confidence > 0.99);
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_rectangle_with_foreground_polygon_layer"
+        );
+        assert_eq!(vectorization.path_count, 2);
+        assert_eq!(vectorization.node_count, 14);
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "rectangle");
+        assert_eq!(vectorization.scene_graph.nodes[1].kind, "polygon");
+        assert_eq!(
+            vectorization.scene_graph.nodes[1].metadata["point_count"],
+            serde_json::json!(10)
         );
         assert!(vectorization.svg.contains("<rect"));
         assert!(vectorization.svg.contains("<polygon"));

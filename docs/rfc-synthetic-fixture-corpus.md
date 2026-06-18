@@ -9,12 +9,12 @@ Morphea should build a deterministic synthetic fixture corpus for icons, logos, 
 
 This RFC defines the scope, shape families, file policy, and first fixture set.
 
-Implementation snapshot: the current committed seed contains 63 Golden fixtures.
+Implementation snapshot: the current committed seed contains 64 Golden fixtures.
 Continue growing beyond the proposed first-batch target in small reviewable
 promotions while M1/M2/M3/M4 gates stabilize. The seed now includes simple
 linear-gradient, radial-gradient, soft-shadow, transparency, and
 raster-unsuitable island material fixtures, foreground-over-rectangle layer
-fixtures including triangle, pentagon, and hexagon polygon layer cases, same-color
+fixtures including triangle, pentagon, hexagon, and star polygon layer cases, same-color
 overlap ambiguity fixtures, abutting same-color export-equivalence fixtures,
 same-color repeated-triangle instance and non-instance fixtures, a
 real-white-shape background distinction fixture, and narrow low-resolution,
