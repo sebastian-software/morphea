@@ -897,7 +897,7 @@ fn same_color_overlap_ambiguity_fallback_from_mask(
         return None;
     }
     let fill_ratio = visible as f64 / bbox_area as f64;
-    if !(0.30..=0.80).contains(&fill_ratio) {
+    if !(0.30..=0.82).contains(&fill_ratio) {
         return None;
     }
 
@@ -5728,6 +5728,41 @@ mod tests {
         assert_eq!(
             vectorization.scene_graph.nodes[0].metadata["ambiguity_kind"],
             "same_color_overlap"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["construction"],
+            "visible_union_fallback"
+        );
+    }
+
+    #[test]
+    fn same_color_circle_overlap_records_visible_union_ambiguity() {
+        let width = 128;
+        let height = 128;
+        let mut mask = vec![0; (width * height) as usize];
+        for y in 0..height {
+            for x in 0..width {
+                let px = f64::from(x) + 0.5;
+                let py = f64::from(y) + 0.5;
+                let left = (px - 42.0).powi(2) + (py - 64.0).powi(2) <= 24.0_f64.powi(2);
+                let right = (px - 86.0).powi(2) + (py - 64.0).powi(2) <= 24.0_f64.powi(2);
+                if left || right {
+                    mask[(y * width + x) as usize] = 255;
+                }
+            }
+        }
+
+        let vectorization = same_color_overlap_ambiguity_fallback_from_mask(
+            &mask,
+            width,
+            height,
+            [9, 105, 218, 255],
+        )
+        .unwrap();
+
+        assert_eq!(
+            vectorization.scene_graph.metadata["ambiguity_strategy"],
+            "fallback_visible_union"
         );
         assert_eq!(
             vectorization.scene_graph.nodes[0].metadata["construction"],

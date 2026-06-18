@@ -1028,6 +1028,16 @@ impl PrimitiveFixtureSpec {
                 ),
             ];
         }
+        if self.primitive_kind == "same_color_circle_overlap_ambiguity" {
+            return vec![
+                self.mask_svg_for_body(
+                    r##"  <circle id="shape_000_visible" cx="162" cy="256" r="96" fill="#ffffff"/>"##,
+                ),
+                self.mask_svg_for_body(
+                    r##"  <circle id="shape_001_visible" cx="350" cy="256" r="96" fill="#ffffff"/>"##,
+                ),
+            ];
+        }
         if self.is_multi_shape() {
             self.svg_body
                 .lines()
@@ -1169,10 +1179,7 @@ impl PrimitiveFixtureSpec {
     }
 
     fn ground_truth(&self) -> GroundTruth {
-        let metadata = if self.primitive_kind == "same_color_overlap_ambiguity"
-            || self.primitive_kind == "same_color_offset_overlap_ambiguity"
-            || self.primitive_kind == "same_color_three_overlap_ambiguity"
-        {
+        let metadata = if self.is_same_color_overlap_ambiguity() {
             [
                 (
                     "expected_same_color_ambiguity".to_owned(),
@@ -2362,6 +2369,51 @@ impl PrimitiveFixtureSpec {
             ];
         }
 
+        if self.primitive_kind == "same_color_circle_overlap_ambiguity" {
+            return vec![
+                ShapeTruth {
+                    shape_id: "shape_000".to_owned(),
+                    kind: "circle".to_owned(),
+                    expected_strategy: "ambiguous-same-color-overlap-source".to_owned(),
+                    params: [
+                        ("cx".to_owned(), serde_json::json!(162.0)),
+                        ("cy".to_owned(), serde_json::json!(256.0)),
+                        ("r".to_owned(), serde_json::json!(96.0)),
+                        (
+                            "ambiguity_kind".to_owned(),
+                            serde_json::json!("same_color_overlap"),
+                        ),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#0969da".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_000.png".to_owned()),
+                    amodal_mask: None,
+                },
+                ShapeTruth {
+                    shape_id: "shape_001".to_owned(),
+                    kind: "circle".to_owned(),
+                    expected_strategy: "ambiguous-same-color-overlap-source".to_owned(),
+                    params: [
+                        ("cx".to_owned(), serde_json::json!(350.0)),
+                        ("cy".to_owned(), serde_json::json!(256.0)),
+                        ("r".to_owned(), serde_json::json!(96.0)),
+                        (
+                            "ambiguity_kind".to_owned(),
+                            serde_json::json!("same_color_overlap"),
+                        ),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#0969da".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_001.png".to_owned()),
+                    amodal_mask: None,
+                },
+            ];
+        }
+
         if self.primitive_kind == "export_equivalent_abutting_rectangles" {
             return vec![ShapeTruth {
                 shape_id: "shape_000".to_owned(),
@@ -2621,10 +2673,7 @@ impl PrimitiveFixtureSpec {
             || self.primitive_kind == "foreground_star_on_rectangle"
         {
             vec!["rectangle".to_owned(), "polygon".to_owned()]
-        } else if self.primitive_kind == "same_color_overlap_ambiguity"
-            || self.primitive_kind == "same_color_offset_overlap_ambiguity"
-            || self.primitive_kind == "same_color_three_overlap_ambiguity"
-        {
+        } else if self.is_same_color_overlap_ambiguity() {
             vec![]
         } else if self.primitive_kind == "export_equivalent_abutting_rectangles" {
             vec!["rectangle".to_owned()]
@@ -2763,6 +2812,16 @@ impl PrimitiveFixtureSpec {
                 | "deferred_raster_island_material"
                 | "deferred_shadow_material"
                 | "deferred_transparency_material"
+        )
+    }
+
+    fn is_same_color_overlap_ambiguity(&self) -> bool {
+        matches!(
+            self.primitive_kind,
+            "same_color_overlap_ambiguity"
+                | "same_color_offset_overlap_ambiguity"
+                | "same_color_three_overlap_ambiguity"
+                | "same_color_circle_overlap_ambiguity"
         )
     }
 
@@ -3443,6 +3502,19 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
   <rect id="shape_001" x="152" y="128" width="80" height="256" fill="#0969da"/>
   <rect id="shape_002" x="304" y="128" width="80" height="256" fill="#0969da"/>"##,
             palette: &["#0969da", "#0969da", "#0969da"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "mark-same-color-circle-overlap-ambiguity",
+            title: "Same-Color Circle Overlap Ambiguity",
+            primitive_kind: "same_color_circle_overlap_ambiguity",
+            family: "mark",
+            svg_body: r##"  <circle id="shape_000" cx="162" cy="256" r="96" fill="#0969da"/>
+  <circle id="shape_001" cx="350" cy="256" r="96" fill="#0969da"/>"##,
+            palette: &["#0969da", "#0969da"],
             fill: None,
             stroke: None,
             connected_components: 1,
@@ -4251,7 +4323,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 75);
+        assert_eq!(summary.fixture_count, 76);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
