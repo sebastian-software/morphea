@@ -905,6 +905,19 @@ impl PrimitiveFixtureSpec {
                 ),
             ];
         }
+        if self.primitive_kind == "same_color_three_overlap_ambiguity" {
+            return vec![
+                self.mask_svg_for_body(
+                    r##"  <rect id="shape_000_visible" x="104" y="208" width="304" height="96" fill="#ffffff"/>"##,
+                ),
+                self.mask_svg_for_body(
+                    r##"  <rect id="shape_001_visible" x="152" y="128" width="80" height="256" fill="#ffffff"/>"##,
+                ),
+                self.mask_svg_for_body(
+                    r##"  <rect id="shape_002_visible" x="304" y="128" width="80" height="256" fill="#ffffff"/>"##,
+                ),
+            ];
+        }
         if self.primitive_kind == "same_color_offset_overlap_ambiguity" {
             return vec![
                 self.mask_svg_for_body(
@@ -1028,6 +1041,7 @@ impl PrimitiveFixtureSpec {
     fn ground_truth(&self) -> GroundTruth {
         let metadata = if self.primitive_kind == "same_color_overlap_ambiguity"
             || self.primitive_kind == "same_color_offset_overlap_ambiguity"
+            || self.primitive_kind == "same_color_three_overlap_ambiguity"
         {
             [
                 (
@@ -1728,6 +1742,74 @@ impl PrimitiveFixtureSpec {
             ];
         }
 
+        if self.primitive_kind == "same_color_three_overlap_ambiguity" {
+            return vec![
+                ShapeTruth {
+                    shape_id: "shape_000".to_owned(),
+                    kind: "rectangle".to_owned(),
+                    expected_strategy: "ambiguous-same-color-overlap-source".to_owned(),
+                    params: [
+                        ("x".to_owned(), serde_json::json!(104.0)),
+                        ("y".to_owned(), serde_json::json!(208.0)),
+                        ("width".to_owned(), serde_json::json!(304.0)),
+                        ("height".to_owned(), serde_json::json!(96.0)),
+                        (
+                            "ambiguity_kind".to_owned(),
+                            serde_json::json!("same_color_overlap"),
+                        ),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#0969da".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_000.png".to_owned()),
+                    amodal_mask: None,
+                },
+                ShapeTruth {
+                    shape_id: "shape_001".to_owned(),
+                    kind: "rectangle".to_owned(),
+                    expected_strategy: "ambiguous-same-color-overlap-source".to_owned(),
+                    params: [
+                        ("x".to_owned(), serde_json::json!(152.0)),
+                        ("y".to_owned(), serde_json::json!(128.0)),
+                        ("width".to_owned(), serde_json::json!(80.0)),
+                        ("height".to_owned(), serde_json::json!(256.0)),
+                        (
+                            "ambiguity_kind".to_owned(),
+                            serde_json::json!("same_color_overlap"),
+                        ),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#0969da".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_001.png".to_owned()),
+                    amodal_mask: None,
+                },
+                ShapeTruth {
+                    shape_id: "shape_002".to_owned(),
+                    kind: "rectangle".to_owned(),
+                    expected_strategy: "ambiguous-same-color-overlap-source".to_owned(),
+                    params: [
+                        ("x".to_owned(), serde_json::json!(304.0)),
+                        ("y".to_owned(), serde_json::json!(128.0)),
+                        ("width".to_owned(), serde_json::json!(80.0)),
+                        ("height".to_owned(), serde_json::json!(256.0)),
+                        (
+                            "ambiguity_kind".to_owned(),
+                            serde_json::json!("same_color_overlap"),
+                        ),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#0969da".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_002.png".to_owned()),
+                    amodal_mask: None,
+                },
+            ];
+        }
+
         if self.primitive_kind == "export_equivalent_abutting_rectangles" {
             return vec![ShapeTruth {
                 shape_id: "shape_000".to_owned(),
@@ -1928,6 +2010,7 @@ impl PrimitiveFixtureSpec {
             vec!["rectangle".to_owned(), "ellipse".to_owned()]
         } else if self.primitive_kind == "same_color_overlap_ambiguity"
             || self.primitive_kind == "same_color_offset_overlap_ambiguity"
+            || self.primitive_kind == "same_color_three_overlap_ambiguity"
         {
             vec![]
         } else if self.primitive_kind == "export_equivalent_abutting_rectangles" {
@@ -2523,6 +2606,20 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             svg_body: r##"  <rect id="shape_000" x="104" y="192" width="272" height="96" fill="#0969da"/>
   <rect id="shape_001" x="248" y="112" width="96" height="256" fill="#0969da"/>"##,
             palette: &["#0969da", "#0969da"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "mark-same-color-three-overlap-ambiguity",
+            title: "Three-Shape Same-Color Overlap Ambiguity",
+            primitive_kind: "same_color_three_overlap_ambiguity",
+            family: "mark",
+            svg_body: r##"  <rect id="shape_000" x="104" y="208" width="304" height="96" fill="#0969da"/>
+  <rect id="shape_001" x="152" y="128" width="80" height="256" fill="#0969da"/>
+  <rect id="shape_002" x="304" y="128" width="80" height="256" fill="#0969da"/>"##,
+            palette: &["#0969da", "#0969da", "#0969da"],
             fill: None,
             stroke: None,
             connected_components: 1,
@@ -3234,7 +3331,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 54);
+        assert_eq!(summary.fixture_count, 55);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
@@ -3275,7 +3372,7 @@ mod tests {
         generate_minimal_golden_set(&dir, false).unwrap();
 
         let discovered = discover_fixture_directories(&dir).unwrap();
-        assert_eq!(discovered.len(), 54);
+        assert_eq!(discovered.len(), 55);
         assert_eq!(discovered[0].fixture_id, "background-ignore-dark-ellipse");
         assert_eq!(discovered[1].fixture_id, "background-ignore-white-circle");
         assert_eq!(
@@ -3366,19 +3463,23 @@ mod tests {
         );
         assert_eq!(discovered[31].fixture_id, "mark-same-color-repeat-dots");
         assert_eq!(discovered[32].fixture_id, "mark-same-color-repeat-ellipses");
-        assert_eq!(discovered[33].fixture_id, "mark-two-color-blocks");
         assert_eq!(
-            discovered[34].fixture_id,
+            discovered[33].fixture_id,
+            "mark-same-color-three-overlap-ambiguity"
+        );
+        assert_eq!(discovered[34].fixture_id, "mark-two-color-blocks");
+        assert_eq!(
+            discovered[35].fixture_id,
             "material-linear-gradient-deferred"
         );
-        assert_eq!(discovered[35].fixture_id, "material-raster-island-deferred");
-        assert_eq!(discovered[36].fixture_id, "material-soft-shadow-deferred");
-        assert_eq!(discovered[37].fixture_id, "material-transparency-deferred");
-        assert_eq!(discovered[49].fixture_id, "stroke-line-butt-cap");
-        assert_eq!(discovered[50].fixture_id, "stroke-line-round-cap");
-        assert_eq!(discovered[51].fixture_id, "stroke-line-vertical-butt-cap");
-        assert_eq!(discovered[52].fixture_id, "stroke-line-vertical-round-cap");
-        assert_eq!(discovered[53].fixture_id, "stroke-polyline-round-join");
+        assert_eq!(discovered[36].fixture_id, "material-raster-island-deferred");
+        assert_eq!(discovered[37].fixture_id, "material-soft-shadow-deferred");
+        assert_eq!(discovered[38].fixture_id, "material-transparency-deferred");
+        assert_eq!(discovered[50].fixture_id, "stroke-line-butt-cap");
+        assert_eq!(discovered[51].fixture_id, "stroke-line-round-cap");
+        assert_eq!(discovered[52].fixture_id, "stroke-line-vertical-butt-cap");
+        assert_eq!(discovered[53].fixture_id, "stroke-line-vertical-round-cap");
+        assert_eq!(discovered[54].fixture_id, "stroke-polyline-round-join");
 
         let blur_bundle = FixtureBundle::load(dir.join("degradation-blur-circle")).unwrap();
         assert!(
