@@ -1,0 +1,37 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "layer-cutout-circle-in-square",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#1d4ed8"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "compound_path",
+      "expected_strategy": "region-graph-compound-path",
+      "params": {
+        "cutout_cx": 256.0,
+        "cutout_cy": 256.0,
+        "cutout_kind": "circle",
+        "cutout_r": 72.0,
+        "height": 288.0,
+        "outer_kind": "rectangle",
+        "width": 288.0,
+        "x": 112.0,
+        "y": 112.0
+      },
+      "fill": "#1d4ed8",
+      "visible_mask": "masks/visible_shape_000.png"
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 1
+  },
+  "metadata": {}
+}

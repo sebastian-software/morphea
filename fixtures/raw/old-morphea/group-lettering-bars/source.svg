@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#ffffff"/>
+  <rect id="glyph-left" x="136" y="208" width="48" height="96" fill="#111827"/>
+  <rect id="glyph-center" x="232" y="208" width="48" height="96" fill="#111827"/>
+  <rect id="glyph-right" x="328" y="208" width="48" height="96" fill="#111827"/>
+</svg>

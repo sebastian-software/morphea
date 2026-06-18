@@ -11,6 +11,7 @@ use morphea_core::{
         LayerMaskBundle, LayerMaskOptions, analyze_raster_to_layer_mask_bundle,
         attach_visible_iou_from_ground_truth, write_layer_mask_bundle,
     },
+    region_graph::{RegionGraphOptions, build_region_graph_from_image},
     schema::{AiProposalBundle, ArtifactKind, ArtifactRef, SceneGroup, SceneNode},
     vectorize::{vectorize_visible_alpha_baseline, vectorize_visible_alpha_editable},
 };
@@ -110,6 +111,9 @@ struct EvalFixtureArgs {
     /// Evaluate the current faithful contour baseline instead of source self-render parity.
     #[arg(long)]
     baseline_vectorize: bool,
+    /// Optional AiProposalBundle JSON artifact to validate and summarize in the report.
+    #[arg(long)]
+    ai_proposals: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]
@@ -140,6 +144,8 @@ struct AnalyzeCommand {
 enum AnalyzeSubcommand {
     /// Run analysis over the Golden smoke fixture set.
     Smoke(AnalyzeSmokeArgs),
+    /// Extract a deterministic region graph from a raster input.
+    RegionGraph(AnalyzeRegionGraphArgs),
 }
 
 #[derive(Debug, Args, Clone)]
@@ -177,6 +183,24 @@ struct AnalyzeSmokeArgs {
     /// Maximum exact RGBA palette entries to keep.
     #[arg(long, default_value_t = 16)]
     max_palette_entries: usize,
+}
+
+#[derive(Debug, Args)]
+struct AnalyzeRegionGraphArgs {
+    /// Input raster path.
+    input: PathBuf,
+    /// Output path for the region graph JSON artifact.
+    #[arg(short, long, default_value = "target/analyze/region_graph.json")]
+    output: PathBuf,
+    /// Optional background RGB color to ignore, e.g. #ffffff.
+    #[arg(long)]
+    background: Option<String>,
+    /// Minimum connected component area in pixels.
+    #[arg(long, default_value_t = 4)]
+    min_area: u64,
+    /// RGB tolerance for palette-family and background matching.
+    #[arg(long, default_value_t = 8)]
+    color_tolerance: u8,
 }
 
 #[derive(Debug, Args)]
@@ -324,6 +348,7 @@ fn eval_fixture(args: EvalFixtureArgs) -> anyhow::Result<()> {
         EvaluationOptions {
             artifacts_dir: args.artifacts,
             baseline_vectorize: args.baseline_vectorize,
+            ai_proposals: args.ai_proposals,
         },
     )
     .with_context(|| format!("failed to evaluate fixture {}", fixture.display()))?;
@@ -364,6 +389,7 @@ fn eval_smoke(args: EvalSmokeArgs) -> anyhow::Result<()> {
             EvaluationOptions {
                 artifacts_dir,
                 baseline_vectorize: args.baseline_vectorize,
+                ai_proposals: None,
             },
         )
         .with_context(|| format!("failed to evaluate fixture {}", fixture.path.display()))?;
@@ -396,8 +422,58 @@ fn eval_smoke(args: EvalSmokeArgs) -> anyhow::Result<()> {
 fn analyze_command(command: AnalyzeCommand) -> anyhow::Result<()> {
     match command.command {
         Some(AnalyzeSubcommand::Smoke(args)) => analyze_smoke(args),
+        Some(AnalyzeSubcommand::RegionGraph(args)) => analyze_region_graph(args),
         None => analyze_input(command.input_args),
     }
+}
+
+fn analyze_region_graph(args: AnalyzeRegionGraphArgs) -> anyhow::Result<()> {
+    let graph = build_region_graph_from_image(
+        args.input.display().to_string(),
+        &args.input,
+        RegionGraphOptions {
+            min_area: args.min_area,
+            color_tolerance: args.color_tolerance,
+            background: args.background.as_deref().map(parse_rgb_hex).transpose()?,
+        },
+    )
+    .with_context(|| {
+        format!(
+            "failed to extract region graph from {}",
+            args.input.display()
+        )
+    })?;
+    if let Some(parent) = args.output.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("failed to create {}", parent.display()))?;
+    }
+    fs::write(&args.output, serde_json::to_string_pretty(&graph)?)
+        .with_context(|| format!("failed to write {}", args.output.display()))?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&serde_json::json!({
+            "region_graph": args.output,
+            "positive_regions": graph.summary.positive_region_count,
+            "negative_regions": graph.summary.negative_region_count,
+            "holes": graph.summary.hole_count,
+            "cutouts": graph.summary.cutout_count,
+        }))?
+    );
+    Ok(())
+}
+
+fn parse_rgb_hex(value: &str) -> anyhow::Result<[u8; 3]> {
+    let value = value.strip_prefix('#').unwrap_or(value);
+    if value.len() != 6 {
+        anyhow::bail!("background must be a 6-digit RGB hex color");
+    }
+    let red = u8::from_str_radix(&value[0..2], 16)
+        .with_context(|| format!("invalid red channel in background color `{value}`"))?;
+    let green = u8::from_str_radix(&value[2..4], 16)
+        .with_context(|| format!("invalid green channel in background color `{value}`"))?;
+    let blue = u8::from_str_radix(&value[4..6], 16)
+        .with_context(|| format!("invalid blue channel in background color `{value}`"))?;
+    Ok([red, green, blue])
 }
 
 fn analyze_input(args: AnalyzeInputArgs) -> anyhow::Result<()> {

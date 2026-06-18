@@ -38,6 +38,12 @@ struct CircleRing {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+struct RectCircleCutout {
+    rect: Rect,
+    circle: Ellipse,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct AxisAlignedStroke {
     x1: f64,
     y1: f64,
@@ -152,6 +158,12 @@ pub fn vectorize_visible_alpha_editable(
             polyline_stroke_vectorization(width, height, fill, &stroke).with_editability_metadata()
         );
     }
+    if let Some(cutout) = detect_rect_with_circle_cutout(&mask, width, height) {
+        return Ok(
+            rect_circle_cutout_vectorization(width, height, fill, cutout)
+                .with_editability_metadata(),
+        );
+    }
     if let Some(ring) = detect_concentric_circle_ring(&mask, width, height) {
         return Ok(circle_ring_vectorization(width, height, fill, ring).with_editability_metadata());
     }
@@ -183,7 +195,7 @@ fn alpha_mask_and_dominant_fill(raw: &[u8]) -> (Vec<u8>, [u8; 4]) {
         .chunks_exact(4)
         .map(|pixel| if pixel[3] == 0 { 0 } else { 255 })
         .collect();
-    let fill = dominant_visible_color(&raw).unwrap_or([0, 0, 0, 255]);
+    let fill = dominant_visible_color(raw).unwrap_or([0, 0, 0, 255]);
     (mask, fill)
 }
 
@@ -330,7 +342,7 @@ fn contour_baseline_from_mask(
     height: u32,
     fill: [u8; 4],
 ) -> BaselineVectorization {
-    let paths = trace_mask_to_svg_paths(&mask, width, height);
+    let paths = trace_mask_to_svg_paths(mask, width, height);
     let path_count = u32::from(!paths.is_empty());
     let node_count = paths.iter().map(|path| path.node_count).sum();
     let mut svg = format!(
@@ -655,6 +667,65 @@ fn circle_ring_vectorization(
                     ("inner_radius", serde_json::json!(ring.inner_r)),
                     ("cutout_count", serde_json::json!(1)),
                     ("construction", serde_json::json!("compound_path_evenodd")),
+                ],
+            )],
+        ),
+    }
+}
+
+fn rect_circle_cutout_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    fill: [u8; 4],
+    cutout: RectCircleCutout,
+) -> BaselineVectorization {
+    let rect = cutout.rect;
+    let circle = cutout.circle;
+    let radius = (circle.rx + circle.ry) / 2.0;
+    let path_data = format!(
+        "M {} {} H {} V {} H {} Z M {} {} A {} {} 0 1 0 {} {} A {} {} 0 1 0 {} {} Z",
+        format_number(f64::from(rect.x)),
+        format_number(f64::from(rect.y)),
+        format_number(f64::from(rect.x + rect.width)),
+        format_number(f64::from(rect.y + rect.height)),
+        format_number(f64::from(rect.x)),
+        format_number(circle.cx + radius),
+        format_number(circle.cy),
+        format_number(radius),
+        format_number(radius),
+        format_number(circle.cx - radius),
+        format_number(circle.cy),
+        format_number(radius),
+        format_number(radius),
+        format_number(circle.cx + radius),
+        format_number(circle.cy),
+    );
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}"><path d="{path_data}" fill="{}" fill-rule="evenodd"/></svg>
+"#,
+        rgba_to_css(fill),
+    );
+    BaselineVectorization {
+        svg,
+        path_count: 1,
+        node_count: 8,
+        scene_graph: scene_graph(
+            "editable_rect_circle_cutout",
+            vec![scene_node_with_metadata(
+                "node_000",
+                "compound_path",
+                [
+                    ("outer_shape", serde_json::json!("rectangle")),
+                    ("negative_shape_hint", serde_json::json!("circle")),
+                    ("cutout_count", serde_json::json!(1)),
+                    ("construction", serde_json::json!("compound_path_evenodd")),
+                    ("x", serde_json::json!(rect.x)),
+                    ("y", serde_json::json!(rect.y)),
+                    ("width", serde_json::json!(rect.width)),
+                    ("height", serde_json::json!(rect.height)),
+                    ("cutout_cx", serde_json::json!(circle.cx)),
+                    ("cutout_cy", serde_json::json!(circle.cy)),
+                    ("cutout_r", serde_json::json!(radius)),
                 ],
             )],
         ),
@@ -1191,6 +1262,178 @@ fn detect_upright_star(mask: &[u8], width: u32, height: u32) -> Option<Vec<Point
     } else {
         None
     }
+}
+
+fn detect_rect_with_circle_cutout(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<RectCircleCutout> {
+    let (rect, visible) = visible_bounding_rect(mask, width, height)?;
+    if rect.width < 16 || rect.height < 16 {
+        return None;
+    }
+    let rect_area = u64::from(rect.width) * u64::from(rect.height);
+    if visible >= rect_area {
+        return None;
+    }
+    let visible_ratio = visible as f64 / rect_area as f64;
+    if visible_ratio < 0.65 {
+        return None;
+    }
+
+    let holes = off_components_in_rect(mask, width, height, rect)
+        .into_iter()
+        .filter(|component| !component.touches_rect_border)
+        .collect::<Vec<_>>();
+    let [hole] = holes.as_slice() else {
+        return None;
+    };
+    let circle = circle_from_off_component(hole)?;
+    let cutout = RectCircleCutout { rect, circle };
+    rect_circle_cutout_matches_mask(mask, width, height, cutout).then_some(cutout)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct OffComponent {
+    rect: Rect,
+    pixel_count: u64,
+    touches_rect_border: bool,
+}
+
+fn off_components_in_rect(mask: &[u8], width: u32, height: u32, rect: Rect) -> Vec<OffComponent> {
+    let width_usize = width as usize;
+    let height_usize = height as usize;
+    let mut visited = vec![false; mask.len()];
+    let mut components = vec![];
+
+    for y in rect.y..(rect.y + rect.height) {
+        for x in rect.x..(rect.x + rect.width) {
+            let start = (y * width + x) as usize;
+            if visited[start] || is_on(mask, width, height, x, y) {
+                continue;
+            }
+            components.push(flood_off_component(
+                mask,
+                width_usize,
+                height_usize,
+                rect,
+                start,
+                &mut visited,
+            ));
+        }
+    }
+
+    components
+}
+
+fn flood_off_component(
+    mask: &[u8],
+    width: usize,
+    height: usize,
+    rect: Rect,
+    start: usize,
+    visited: &mut [bool],
+) -> OffComponent {
+    let mut queue = std::collections::VecDeque::new();
+    let mut min_x = rect.x + rect.width;
+    let mut min_y = rect.y + rect.height;
+    let mut max_x = rect.x;
+    let mut max_y = rect.y;
+    let mut pixel_count = 0_u64;
+    let mut touches_rect_border = false;
+    visited[start] = true;
+    queue.push_back(start);
+
+    while let Some(index) = queue.pop_front() {
+        let x = (index % width) as u32;
+        let y = (index / width) as u32;
+        pixel_count += 1;
+        min_x = min_x.min(x);
+        min_y = min_y.min(y);
+        max_x = max_x.max(x);
+        max_y = max_y.max(y);
+        touches_rect_border |= x == rect.x
+            || y == rect.y
+            || x + 1 == rect.x + rect.width
+            || y + 1 == rect.y + rect.height;
+
+        let neighbors = [
+            x.checked_sub(1).map(|nx| (nx, y)),
+            (x + 1 < width as u32).then_some((x + 1, y)),
+            y.checked_sub(1).map(|ny| (x, ny)),
+            (y + 1 < height as u32).then_some((x, y + 1)),
+        ];
+        for (nx, ny) in neighbors.into_iter().flatten() {
+            if nx < rect.x || ny < rect.y || nx >= rect.x + rect.width || ny >= rect.y + rect.height
+            {
+                continue;
+            }
+            let neighbor = (ny * width as u32 + nx) as usize;
+            if !visited[neighbor] && !is_on(mask, width as u32, height as u32, nx, ny) {
+                visited[neighbor] = true;
+                queue.push_back(neighbor);
+            }
+        }
+    }
+
+    OffComponent {
+        rect: Rect {
+            x: min_x,
+            y: min_y,
+            width: max_x - min_x + 1,
+            height: max_y - min_y + 1,
+        },
+        pixel_count,
+        touches_rect_border,
+    }
+}
+
+fn circle_from_off_component(component: &OffComponent) -> Option<Ellipse> {
+    let rect = component.rect;
+    if rect.width < 4 || rect.height < 4 {
+        return None;
+    }
+    let aspect = f64::from(rect.width) / f64::from(rect.height);
+    let fill_ratio = component.pixel_count as f64 / f64::from(rect.width * rect.height);
+    if !(0.85..=1.15).contains(&aspect) || !(0.60..=0.88).contains(&fill_ratio) {
+        return None;
+    }
+    Some(Ellipse {
+        cx: f64::from(rect.x) + f64::from(rect.width) / 2.0,
+        cy: f64::from(rect.y) + f64::from(rect.height) / 2.0,
+        rx: f64::from(rect.width) / 2.0,
+        ry: f64::from(rect.height) / 2.0,
+    })
+}
+
+fn rect_circle_cutout_matches_mask(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    cutout: RectCircleCutout,
+) -> bool {
+    let mut mismatches = 0_u64;
+    let mut union = 0_u64;
+    for y in 0..height {
+        for x in 0..width {
+            let actual = is_on(mask, width, height, x, y);
+            let inside_rect = x >= cutout.rect.x
+                && y >= cutout.rect.y
+                && x < cutout.rect.x + cutout.rect.width
+                && y < cutout.rect.y + cutout.rect.height;
+            let inside_circle = point_inside_ellipse(x, y, cutout.circle, 0.08);
+            let expected = inside_rect && !inside_circle;
+            if actual || expected {
+                union += 1;
+            }
+            if actual != expected {
+                mismatches += 1;
+            }
+        }
+    }
+
+    union > 0 && mismatches as f64 / union as f64 <= 0.04
 }
 
 fn point_from_f64(x: f64, y: f64) -> Point {
@@ -2265,6 +2508,57 @@ mod tests {
             vectorization.scene_graph.nodes[0].metadata["construction"],
             serde_json::json!("compound_path_evenodd")
         );
+    }
+
+    #[test]
+    fn detects_rectangle_with_circle_cutout_as_compound_path() {
+        let width = 96;
+        let height = 96;
+        let rect = Rect {
+            x: 16,
+            y: 18,
+            width: 64,
+            height: 60,
+        };
+        let circle = Ellipse {
+            cx: 48.0,
+            cy: 48.0,
+            rx: 14.0,
+            ry: 14.0,
+        };
+        let mask: Vec<u8> = (0..height)
+            .flat_map(|y| {
+                (0..width).map(move |x| {
+                    let inside_rect = x >= rect.x
+                        && y >= rect.y
+                        && x < rect.x + rect.width
+                        && y < rect.y + rect.height;
+                    let inside_circle = point_inside_ellipse(x, y, circle, 0.0);
+                    if inside_rect && !inside_circle {
+                        255
+                    } else {
+                        0
+                    }
+                })
+            })
+            .collect();
+
+        let detected = detect_rect_with_circle_cutout(&mask, width, height).unwrap();
+        assert_eq!(detected.rect, rect);
+        assert!((detected.circle.rx - 14.0).abs() <= 1.0);
+
+        let vectorization =
+            rect_circle_cutout_vectorization(width, height, [29, 78, 216, 255], detected);
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "compound_path");
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["negative_shape_hint"],
+            "circle"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["cutout_count"],
+            serde_json::json!(1)
+        );
+        assert!(vectorization.svg.contains("fill-rule=\"evenodd\""));
     }
 
     #[test]

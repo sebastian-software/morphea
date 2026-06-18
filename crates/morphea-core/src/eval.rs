@@ -1,9 +1,12 @@
 use crate::{
     fixtures::{
         ExpectedMetrics, FixtureBundle, FixtureError, GroundTruth, MetricDirection, MetricGate,
-        render_svg_to_rgba,
+        read_json, render_svg_to_rgba,
     },
-    schema::{ArtifactRef, ExportProfile, Metadata, ProducerInfo, Warning, default_schema_version},
+    schema::{
+        AiProposalBundle, ArtifactKind, ArtifactRef, ExportProfile, Metadata, ProducerInfo,
+        Warning, default_schema_version,
+    },
     vectorize::vectorize_visible_alpha_baseline,
 };
 use serde::{Deserialize, Serialize};
@@ -87,6 +90,7 @@ pub enum MetricGateStatus {
 pub struct EvaluationOptions {
     pub artifacts_dir: Option<PathBuf>,
     pub baseline_vectorize: bool,
+    pub ai_proposals: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -129,22 +133,12 @@ pub struct AiProposalMetrics {
     pub harmful: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct TimingMetrics {
     pub elapsed_ms: u128,
     pub render_calls: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget_exhausted: Option<bool>,
-}
-
-impl Default for TimingMetrics {
-    fn default() -> Self {
-        Self {
-            elapsed_ms: 0,
-            render_calls: 0,
-            budget_exhausted: None,
-        }
-    }
 }
 
 impl EvaluationReport {
@@ -231,9 +225,43 @@ impl EvaluationReport {
                 .iter()
                 .any(|gate| gate.blocking && matches!(gate.status, MetricGateStatus::Failed));
         }
+        if let Some(ai_proposals) = &options.ai_proposals {
+            apply_ai_proposal_bundle(&mut report, ai_proposals)?;
+        }
         report.timing.elapsed_ms = started.elapsed().as_millis();
         Ok(report)
     }
+}
+
+fn apply_ai_proposal_bundle(
+    report: &mut EvaluationReport,
+    path: &Path,
+) -> Result<(), FixtureError> {
+    let bundle: AiProposalBundle = read_json(path)?;
+    bundle.validate()?;
+    report.ai_proposal_metrics = AiProposalMetrics {
+        enabled: true,
+        accepted: 0,
+        rejected: bundle.proposals.len() as u32,
+        harmful: 0,
+    };
+    report.artifacts.push(ArtifactRef {
+        kind: ArtifactKind::AiProposalBundle,
+        path: path.display().to_string(),
+        width: None,
+        height: None,
+        sha256: None,
+    });
+    report.metadata.insert(
+        "ai_proposal_provider".to_owned(),
+        serde_json::json!({
+            "name": bundle.provider.name,
+            "version": bundle.provider.version,
+            "model": bundle.provider.model,
+            "model_revision": bundle.provider.model_revision,
+        }),
+    );
+    Ok(())
 }
 
 fn not_vectorized_warning() -> Warning {
@@ -873,6 +901,55 @@ mod tests {
             value["primitive_metrics"]["expected_primitives"][0],
             "circle"
         );
+    }
+
+    #[test]
+    fn imports_ai_proposal_bundle_as_report_only_metrics() {
+        let dir = std::env::temp_dir().join(format!(
+            "morphea-ai-proposal-eval-test-{}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            fs::remove_dir_all(&dir).unwrap();
+        }
+        fs::create_dir_all(&dir).unwrap();
+        let bundle_path = dir.join("ai_proposals.json");
+        let bundle = crate::schema::AiProposalBundle {
+            schema_version: default_schema_version(),
+            input_id: "input-512.png".to_owned(),
+            provider: crate::schema::AiProposalProvider {
+                name: "deterministic-test-provider".to_owned(),
+                version: "0.1.0".to_owned(),
+                model: None,
+                model_revision: None,
+            },
+            proposals: vec![crate::schema::AiProposal {
+                proposal_id: "proposal_000".to_owned(),
+                proposal_type: crate::schema::AiProposalType::Grouping,
+                source: crate::schema::AiProposalSource::Deterministic,
+                confidence: Some(0.8),
+                targets: vec![],
+                artifacts: vec![],
+                metadata: Metadata::new(),
+            }],
+            artifacts: vec![],
+            metadata: Metadata::new(),
+        };
+        fs::write(&bundle_path, serde_json::to_string_pretty(&bundle).unwrap()).unwrap();
+
+        let mut report = EvaluationReport::empty_for_fixture(&test_bundle(), Duration::ZERO);
+        apply_ai_proposal_bundle(&mut report, &bundle_path).unwrap();
+
+        assert!(report.ai_proposal_metrics.enabled);
+        assert_eq!(report.ai_proposal_metrics.accepted, 0);
+        assert_eq!(report.ai_proposal_metrics.rejected, 1);
+        assert_eq!(report.artifacts[0].kind, ArtifactKind::AiProposalBundle);
+        assert_eq!(
+            report.metadata["ai_proposal_provider"]["name"],
+            "deterministic-test-provider"
+        );
+
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

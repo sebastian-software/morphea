@@ -27,6 +27,10 @@ pub enum SchemaError {
     UnknownSceneGroupChild { group_id: String, node_id: String },
     #[error("scene graph node `{node_id}` references unknown parent group `{group_id}`")]
     UnknownSceneNodeParentGroup { node_id: String, group_id: String },
+    #[error("duplicate region graph region id `{region_id}`")]
+    DuplicateRegionGraphRegionId { region_id: String },
+    #[error("region graph relationship references unknown region `{region_id}`")]
+    UnknownRegionGraphRelationshipRegion { region_id: String },
     #[error("AI proposal `{proposal_id}` confidence must be a finite ratio in [0, 1]")]
     InvalidAiProposalConfidence { proposal_id: String },
     #[error("expected metric gate `{metric}` value must be finite and non-negative")]
@@ -101,6 +105,7 @@ pub enum ArtifactKind {
     VectorizedSvg,
     LayerMaskBundle,
     SceneGraph,
+    RegionGraph,
     AiProposalBundle,
     Heatmap,
     EdgeDiff,
@@ -221,6 +226,123 @@ pub struct SceneGroup {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RegionGraph {
+    #[serde(default = "default_schema_version")]
+    pub schema_version: String,
+    pub input_id: String,
+    pub image: RegionGraphImage,
+    #[serde(default)]
+    pub positive_regions: Vec<Region>,
+    #[serde(default)]
+    pub negative_regions: Vec<Region>,
+    #[serde(default)]
+    pub relationships: Vec<RegionRelationship>,
+    #[serde(default)]
+    pub packaging_decisions: Vec<RegionPackagingDecision>,
+    pub summary: RegionGraphSummary,
+    #[serde(default)]
+    pub metadata: Metadata,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RegionGraphImage {
+    pub width: u32,
+    pub height: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Region {
+    pub region_id: String,
+    pub kind: RegionKind,
+    pub bbox: BoundingBox,
+    pub pixel_count: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape_hint: Option<String>,
+    pub source: RegionSource,
+    #[serde(default)]
+    pub metadata: Metadata,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BoundingBox {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RegionKind {
+    PositiveRegion,
+    Hole,
+    Cutout,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RegionSource {
+    Deterministic,
+    AiProposal,
+    HumanReviewed,
+    GeneratedGroundTruth,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RegionRelationship {
+    pub relationship_type: RegionRelationshipType,
+    pub from_region_id: String,
+    pub to_region_id: String,
+    pub source: RegionSource,
+    #[serde(default)]
+    pub metadata: Metadata,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RegionRelationshipType {
+    Contains,
+    Cuts,
+    Touches,
+    Overlaps,
+    Occludes,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RegionPackagingDecision {
+    pub region_id: String,
+    pub selected: RegionPackaging,
+    #[serde(default)]
+    pub reasons: Vec<String>,
+    #[serde(default)]
+    pub rejected: Vec<RegionPackaging>,
+    #[serde(default)]
+    pub metadata: Metadata,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RegionPackaging {
+    CompoundPath,
+    Mask,
+    ClipPath,
+    PathGroup,
+    Primitive,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct RegionGraphSummary {
+    pub positive_region_count: u32,
+    pub negative_region_count: u32,
+    pub hole_count: u32,
+    pub cutout_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AiProposalBundle {
     #[serde(default = "default_schema_version")]
     pub schema_version: String,
@@ -301,6 +423,47 @@ impl SceneGraph {
                 });
             }
         }
+        Ok(())
+    }
+}
+
+impl RegionGraph {
+    pub fn validate(&self) -> Result<(), SchemaError> {
+        validate_schema_version(&self.schema_version)?;
+        let mut region_ids = BTreeSet::new();
+        for region in self
+            .positive_regions
+            .iter()
+            .chain(self.negative_regions.iter())
+        {
+            if !region_ids.insert(region.region_id.clone()) {
+                return Err(SchemaError::DuplicateRegionGraphRegionId {
+                    region_id: region.region_id.clone(),
+                });
+            }
+        }
+
+        for relationship in &self.relationships {
+            if !region_ids.contains(&relationship.from_region_id) {
+                return Err(SchemaError::UnknownRegionGraphRelationshipRegion {
+                    region_id: relationship.from_region_id.clone(),
+                });
+            }
+            if !region_ids.contains(&relationship.to_region_id) {
+                return Err(SchemaError::UnknownRegionGraphRelationshipRegion {
+                    region_id: relationship.to_region_id.clone(),
+                });
+            }
+        }
+
+        for decision in &self.packaging_decisions {
+            if !region_ids.contains(&decision.region_id) {
+                return Err(SchemaError::UnknownRegionGraphRelationshipRegion {
+                    region_id: decision.region_id.clone(),
+                });
+            }
+        }
+
         Ok(())
     }
 }
@@ -632,6 +795,147 @@ mod tests {
             err,
             SchemaError::UnknownSceneNodeParentGroup { node_id, group_id }
                 if node_id == "node_000" && group_id == "missing_group"
+        ));
+    }
+
+    #[test]
+    fn region_graph_serializes_versioned_regions_and_relationships() {
+        let graph = RegionGraph {
+            schema_version: default_schema_version(),
+            input_id: "input-512.png".to_owned(),
+            image: RegionGraphImage {
+                width: 512,
+                height: 512,
+                background: None,
+            },
+            positive_regions: vec![Region {
+                region_id: "positive_00_0000".to_owned(),
+                kind: RegionKind::PositiveRegion,
+                bbox: BoundingBox {
+                    x: 112,
+                    y: 112,
+                    width: 288,
+                    height: 288,
+                },
+                pixel_count: 65_536,
+                color: Some("#1d4ed8".to_owned()),
+                shape_hint: Some("rectangle".to_owned()),
+                source: RegionSource::Deterministic,
+                metadata: Metadata::new(),
+            }],
+            negative_regions: vec![Region {
+                region_id: "negative_00_0000".to_owned(),
+                kind: RegionKind::Hole,
+                bbox: BoundingBox {
+                    x: 184,
+                    y: 184,
+                    width: 144,
+                    height: 144,
+                },
+                pixel_count: 16_384,
+                color: None,
+                shape_hint: Some("circle".to_owned()),
+                source: RegionSource::Deterministic,
+                metadata: Metadata::new(),
+            }],
+            relationships: vec![RegionRelationship {
+                relationship_type: RegionRelationshipType::Contains,
+                from_region_id: "positive_00_0000".to_owned(),
+                to_region_id: "negative_00_0000".to_owned(),
+                source: RegionSource::Deterministic,
+                metadata: Metadata::new(),
+            }],
+            packaging_decisions: vec![RegionPackagingDecision {
+                region_id: "positive_00_0000".to_owned(),
+                selected: RegionPackaging::CompoundPath,
+                reasons: vec!["enclosed_hole".to_owned()],
+                rejected: vec![],
+                metadata: Metadata::new(),
+            }],
+            summary: RegionGraphSummary {
+                positive_region_count: 1,
+                negative_region_count: 1,
+                hole_count: 1,
+                cutout_count: 0,
+            },
+            metadata: Metadata::new(),
+        };
+
+        graph.validate().unwrap();
+        let value = serde_json::to_value(graph).unwrap();
+        assert_eq!(value["schema_version"], SCHEMA_VERSION);
+        assert_eq!(value["negative_regions"][0]["kind"], "hole");
+        assert_eq!(value["relationships"][0]["relationship_type"], "contains");
+        assert_eq!(value["packaging_decisions"][0]["selected"], "compound_path");
+    }
+
+    #[test]
+    fn region_graph_rejects_duplicate_regions_and_unknown_relationships() {
+        let region = Region {
+            region_id: "region_000".to_owned(),
+            kind: RegionKind::PositiveRegion,
+            bbox: BoundingBox {
+                x: 0,
+                y: 0,
+                width: 10,
+                height: 10,
+            },
+            pixel_count: 100,
+            color: Some("#000000".to_owned()),
+            shape_hint: None,
+            source: RegionSource::Deterministic,
+            metadata: Metadata::new(),
+        };
+        let graph = RegionGraph {
+            schema_version: default_schema_version(),
+            input_id: "input.png".to_owned(),
+            image: RegionGraphImage {
+                width: 10,
+                height: 10,
+                background: None,
+            },
+            positive_regions: vec![region.clone(), region],
+            negative_regions: vec![],
+            relationships: vec![],
+            packaging_decisions: vec![],
+            summary: RegionGraphSummary::default(),
+            metadata: Metadata::new(),
+        };
+
+        let err = graph.validate().unwrap_err();
+        assert!(matches!(
+            err,
+            SchemaError::DuplicateRegionGraphRegionId { region_id }
+                if region_id == "region_000"
+        ));
+
+        let graph = RegionGraph {
+            schema_version: default_schema_version(),
+            input_id: "input.png".to_owned(),
+            image: RegionGraphImage {
+                width: 10,
+                height: 10,
+                background: None,
+            },
+            positive_regions: vec![],
+            negative_regions: vec![],
+            relationships: vec![RegionRelationship {
+                relationship_type: RegionRelationshipType::Contains,
+                from_region_id: "missing".to_owned(),
+                to_region_id: "also_missing".to_owned(),
+                source: RegionSource::Deterministic,
+                metadata: Metadata::new(),
+            }],
+            packaging_decisions: vec![],
+            summary: RegionGraphSummary::default(),
+            metadata: Metadata::new(),
+        };
+
+        let err = graph.validate().unwrap_err();
+        assert!(matches!(
+            err,
+            SchemaError::UnknownRegionGraphRelationshipRegion { region_id }
+                if region_id == "missing"
         ));
     }
 

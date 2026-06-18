@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#ffffff"/>
+  <line id="primary-vertical-stroke" x1="256" y1="112" x2="256" y2="400" stroke="#0f766e" stroke-width="48" stroke-linecap="butt"/>
+</svg>

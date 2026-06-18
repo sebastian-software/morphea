@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#ffffff"/>
+  <path id="square-with-circle-cutout" fill="#1d4ed8" fill-rule="evenodd" d="M112 112 H400 V400 H112 Z M256 184 A72 72 0 1 0 256 328 A72 72 0 1 0 256 184 Z"/>
+</svg>

@@ -247,6 +247,7 @@ fn artifact_kind_extension(kind: &ArtifactKind) -> (&'static str, &'static str) 
         ArtifactKind::VectorizedSvg => ("vectorized_svg", ".svg"),
         ArtifactKind::LayerMaskBundle => ("layer_mask_bundle", ".json"),
         ArtifactKind::SceneGraph => ("scene_graph", ".json"),
+        ArtifactKind::RegionGraph => ("region_graph", ".json"),
         ArtifactKind::AiProposalBundle => ("ai_proposal_bundle", ".json"),
         ArtifactKind::Heatmap => ("heatmap", ".png"),
         ArtifactKind::EdgeDiff => ("edge_diff", ".png"),
@@ -856,11 +857,34 @@ impl PrimitiveFixtureSpec {
                 .collect();
         }
 
+        let params = if self.fixture_id == "layer-cutout-circle-in-square" {
+            [
+                ("outer_kind".to_owned(), serde_json::json!("rectangle")),
+                ("x".to_owned(), serde_json::json!(112.0)),
+                ("y".to_owned(), serde_json::json!(112.0)),
+                ("width".to_owned(), serde_json::json!(288.0)),
+                ("height".to_owned(), serde_json::json!(288.0)),
+                ("cutout_kind".to_owned(), serde_json::json!("circle")),
+                ("cutout_cx".to_owned(), serde_json::json!(256.0)),
+                ("cutout_cy".to_owned(), serde_json::json!(256.0)),
+                ("cutout_r".to_owned(), serde_json::json!(72.0)),
+            ]
+            .into_iter()
+            .collect()
+        } else {
+            Metadata::new()
+        };
+        let expected_strategy = if self.primitive_kind == "compound_path" {
+            "region-graph-compound-path".to_owned()
+        } else {
+            format!("primitive-{}", self.primitive_kind)
+        };
+
         vec![ShapeTruth {
             shape_id: "shape_000".to_owned(),
             kind: self.primitive_kind.to_owned(),
-            expected_strategy: format!("primitive-{}", self.primitive_kind),
-            params: Metadata::new(),
+            expected_strategy,
+            params,
             fill: self.fill.map(|color| color.to_owned()),
             stroke: self.stroke.map(|color| color.to_owned()),
             visible_mask: Some("masks/visible_shape_000.png".to_owned()),
@@ -913,6 +937,18 @@ impl PrimitiveFixtureSpec {
 
 fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
     vec![
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-cutout-circle-in-square",
+            title: "Circle Cutout in Square",
+            primitive_kind: "compound_path",
+            family: "region_graph_basic",
+            svg_body: r##"  <path id="shape_000" fill="#1d4ed8" fill-rule="evenodd" d="M112 112 H400 V400 H112 Z M256 184 A72 72 0 1 0 256 328 A72 72 0 1 0 256 184 Z"/>"##,
+            palette: &["#1d4ed8"],
+            fill: Some("#1d4ed8"),
+            stroke: None,
+            connected_components: 1,
+            holes: 1,
+        },
         &PrimitiveFixtureSpec {
             fixture_id: "mark-two-color-blocks",
             title: "Two-Color Block Mark",
@@ -1336,7 +1372,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 14);
+        assert_eq!(summary.fixture_count, 15);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
@@ -1360,9 +1396,9 @@ mod tests {
         generate_minimal_golden_set(&dir, false).unwrap();
 
         let discovered = discover_fixture_directories(&dir).unwrap();
-        assert_eq!(discovered.len(), 14);
-        assert_eq!(discovered[0].fixture_id, "mark-same-color-repeat-blocks");
-        assert_eq!(discovered[13].fixture_id, "stroke-polyline-round-join");
+        assert_eq!(discovered.len(), 15);
+        assert_eq!(discovered[0].fixture_id, "layer-cutout-circle-in-square");
+        assert_eq!(discovered[14].fixture_id, "stroke-polyline-round-join");
 
         fs::remove_dir_all(dir).unwrap();
     }

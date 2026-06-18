@@ -469,13 +469,7 @@ fn read_mask_luma_at_size(
     Ok(image
         .as_raw()
         .chunks_exact(4)
-        .map(|pixel| {
-            if pixel[0] > 0 || pixel[3] > 0 && pixel[0] > 0 {
-                255
-            } else {
-                0
-            }
-        })
+        .map(|pixel| if pixel[0] > 0 { 255 } else { 0 })
         .collect())
 }
 

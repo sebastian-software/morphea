@@ -10,13 +10,13 @@ This document records implementation progress against [Implementation Milestones
 | Milestone | Status | Evidence |
 | --- | --- | --- |
 | M0 Repository and Runtime Foundation | In progress, runnable | Rust workspace, CLI skeleton, shared schemas, fixture validation, empty `EvaluationReport`, and tests exist. |
-| M1a Fixture generator and schemas | Started | `morphea fixtures generate` creates fourteen Golden fixture bundles with SVG, PNGs, per-shape visible masks where applicable, ground truth, and expected metrics, including centerline-stroke fixtures, topology gates, a two-color mark fixture, and a same-color repeated-block fixture. |
+| M1a Fixture generator and schemas | Started | `morphea fixtures generate` creates fifteen Golden fixture bundles with SVG, PNGs, per-shape visible masks where applicable, ground truth, and expected metrics, including centerline-stroke fixtures, topology gates, a two-color mark fixture, a same-color repeated-block fixture, and the first `region_graph_basic` compound-path cutout fixture. |
 | M1b Evaluation harness | Started | `eval` renders `source.svg` with `resvg`, compares it against the first fixture raster, reports pixel/local max/tolerant-edge error, topology actuals, emits gate results, and can emit rendered-source, heatmap, and edge-diff artifacts. `eval --baseline-vectorize` records current vectorizer render/editability/topology metrics and enforces baseline-specific render/editability/topology gates. |
 | M2 Raster evidence and LayerMaskBundle baseline | Started | `analyze` emits exact palette evidence, dominant color-family segments, antialias/coverage evidence, palette-assignment evidence, segment masks, segment/background/palette-assignment/uncertainty/artifact-risk overlays, reviewable uncertainty correction operations, and visible segment IoU when fixture ground truth is provided. `analyze smoke` runs the pass across every committed Golden fixture input with best-visible-IoU and palette-assignment gates. |
-| M3 Baseline Shape Vectorizer | Started | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks or per-color masks and reports path/node counts plus render, topology, primitive-recovery, group-recovery, stroke-recovery, and cutout-recovery metrics against the input raster. `--profile editable` currently recovers exact solid axis-aligned rectangles, disconnected same-color rectangle components, per-color rectangles, rounded rectangles, pills, circles, ellipses, concentric ring cutouts, axis-aligned round-cap strokes, simple symmetric polyline strokes, triangles, upright pentagons, upright stars, and transformed quadrilaterals, and otherwise falls back to faithful contours or color segments. Each vectorize run writes an initial `scene_graph.json` artifact that mirrors the chosen construction, including the first simple repetition group for disconnected same-color rectangles. Editable smoke now gates path/node counts to catch path explosion regressions. |
-| M4 Topology, Negative Space, and Layer Reasoning | Started | Evaluation reports now include actual visible connected-component and hole counts computed from the rendered candidate alpha mask, so ring/cutout fixtures can be checked beyond pixel parity. SceneGraph ring nodes also record basic cutout metadata, and vectorized SceneGraphs now expose simple SVG paint-order layer metadata. |
+| M3 Baseline Shape Vectorizer | Started | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks or per-color masks and reports path/node counts plus render, topology, primitive-recovery, group-recovery, stroke-recovery, and cutout-recovery metrics against the input raster. `--profile editable` currently recovers exact solid axis-aligned rectangles, disconnected same-color rectangle components, per-color rectangles, rounded rectangles, pills, circles, ellipses, concentric ring cutouts, rectangle-with-circle compound cutouts, axis-aligned round-cap strokes, simple symmetric polyline strokes, triangles, upright pentagons, upright stars, and transformed quadrilaterals, and otherwise falls back to faithful contours or color segments. Each vectorize run writes an initial `scene_graph.json` artifact that mirrors the chosen construction, including the first simple repetition group for disconnected same-color rectangles. Editable smoke now gates path/node counts to catch path explosion regressions. |
+| M4 Topology, Negative Space, and Layer Reasoning | Started | Evaluation reports now include actual visible connected-component and hole counts computed from the rendered candidate alpha mask, so ring/cutout fixtures can be checked beyond pixel parity. SceneGraph ring and compound-path nodes record basic cutout metadata, vectorized SceneGraphs expose simple SVG paint-order layer metadata, and `morphea analyze region-graph` now emits a deterministic `RegionGraph` with positive regions, negative holes/cutouts, relationships, and packaging decisions. |
 | M5 Strokes, Repetition, and Lettering Groups | Started | Centerline stroke fixtures and editable stroke recovery exist for narrow clean cases. Same-color repeated rectangle groups now carry an initial instance-candidate hypothesis with prototype, count, uniform-size, and uniform-spacing metadata. |
-| M6 AI Proposal Layer | Prepared | The shared schema now includes a versioned `AiProposalBundle` with provider metadata, proposal types, provenance source, validated optional confidence, targets, artifacts, and metadata. `morphea ai validate-proposals` validates provider bundle artifacts, and `research/python/empty_proposal_provider.py` proves the Python-to-Rust file boundary without model execution. No AI execution is enabled yet. |
+| M6 AI Proposal Layer | Prepared | The shared schema now includes a versioned `AiProposalBundle` with provider metadata, proposal types, provenance source, validated optional confidence, targets, artifacts, and metadata. `morphea ai validate-proposals` validates provider bundle artifacts, `research/python/empty_proposal_provider.py` proves the Python-to-Rust file boundary without model execution, and `morphea eval --ai-proposals` imports proposal bundles as report-only rejected evidence. No AI execution is enabled yet. |
 
 ## Implemented Artifacts
 
@@ -32,6 +32,7 @@ This document records implementation progress against [Implementation Milestones
   - `morphea eval`
   - `morphea eval smoke`
   - `morphea analyze`
+  - `morphea analyze region-graph`
   - `morphea analyze smoke`
   - `morphea vectorize`
   - `morphea vectorize smoke`
@@ -42,6 +43,7 @@ This document records implementation progress against [Implementation Milestones
   - `ExpectedMetrics`
   - `EvaluationReport`
   - `LayerMaskBundle`
+  - `RegionGraph`
   - `SceneGraph`
   - `CorrectionOperation`
   - `ExportProfile`
@@ -72,6 +74,11 @@ misdeclared silently.
 Current status update: fixture discovery now rejects duplicate `fixture_id`
 values before smoke commands write per-fixture outputs, preventing ambiguous
 reports and accidental artifact overwrite.
+
+Current status update: `layer-cutout-circle-in-square` has been promoted from
+old workspace reference material into a valid `region_graph_basic` Golden
+fixture. The target fixture uses current `manifest.json`, `ground_truth.json`,
+and `expected_metrics.json` files; old `fixture.json` metadata was not imported.
 
 ### Should expected metric values be numeric now?
 
@@ -300,6 +307,19 @@ execution part of deterministic smoke tests.
 Current status update: `research/python/empty_proposal_provider.py` now emits a
 valid empty proposal bundle that the Rust CLI can validate. This proves the
 file-based provider boundary before adding model dependencies.
+
+Current status update: `morphea eval --ai-proposals <bundle.json>` now imports a
+validated proposal bundle into `EvaluationReport.ai_proposal_metrics`. Proposals
+are counted as rejected report-only evidence until renderer-verified scoring can
+accept or reject them for a specific reconstruction.
+
+### Does the salvaged region-graph roadmap replace M0-M7?
+
+No. `docs/region-graph-reconstruction-roadmap.md` is a salvaged reference for
+M4/M7-aligned evidence work. The `morphea2` M0-M7 milestone sequence remains the
+implementation authority. RegionGraph work should enter through current schemas,
+Golden fixtures, `analyze`, and renderer-verified vectorization gates rather
+than by porting the old Python CLI or old metadata shape.
 
 ## Next Implementation Steps
 
