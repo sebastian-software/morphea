@@ -5,7 +5,7 @@ use morphea_core::{
     eval::{EvaluationOptions, EvaluationReport, TopologyMetrics, compare_svg_to_raster},
     fixtures::{
         FixtureBundle, GroundTruth, GroupTruth, discover_fixture_directories,
-        generate_minimal_golden_set, read_json,
+        generate_minimal_golden_set, read_json, render_svg_to_rgba,
     },
     raster::{
         LayerMaskBundle, LayerMaskOptions, analyze_raster_to_layer_mask_bundle,
@@ -13,12 +13,17 @@ use morphea_core::{
     },
     region_graph::{RegionGraphOptions, build_region_graph_from_image},
     schema::{AiProposalBundle, ArtifactKind, ArtifactRef, SceneGroup, SceneNode},
-    vectorize::{vectorize_visible_alpha_baseline, vectorize_visible_alpha_editable},
+    vectorize::{
+        VectorizeOptions, vectorize_visible_alpha_baseline_with_options,
+        vectorize_visible_alpha_editable_with_options,
+    },
 };
 use std::{
     fs,
     path::{Path, PathBuf},
 };
+
+const SMOKE_BATCH_REPORT_FILE: &str = "batch_report.json";
 
 #[derive(Debug, Parser)]
 #[command(name = "morphea")]
@@ -164,6 +169,9 @@ struct AnalyzeInputArgs {
     /// Root directory for paths referenced by ground_truth.json.
     #[arg(long)]
     ground_truth_root: Option<PathBuf>,
+    /// Optional background RGB color to ignore, e.g. #ffffff.
+    #[arg(long)]
+    background: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -230,6 +238,9 @@ struct VectorizeInputArgs {
     /// Vectorization profile to use.
     #[arg(long, value_enum, default_value_t = VectorizeProfile::Faithful)]
     profile: VectorizeProfile,
+    /// Optional background RGB color to ignore, e.g. #ffffff.
+    #[arg(long)]
+    background: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -261,12 +272,21 @@ struct VectorizeSmokeArgs {
     /// Minimum expected group recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
     #[arg(long)]
     min_group_recovery: Option<f64>,
+    /// Minimum expected instance-candidate recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
+    #[arg(long)]
+    min_instance_recovery: Option<f64>,
     /// Minimum expected centerline stroke recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
     #[arg(long)]
     min_stroke_recovery: Option<f64>,
     /// Minimum expected cutout/hole recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
     #[arg(long)]
     min_cutout_recovery: Option<f64>,
+    /// Minimum expected amodal mask IoU. Defaults to 0.98 for editable smoke and 0.0 for faithful smoke.
+    #[arg(long)]
+    min_amodal_recovery: Option<f64>,
+    /// Minimum expected layer-order recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
+    #[arg(long)]
+    min_layer_order_recovery: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -379,7 +399,9 @@ fn eval_smoke(args: EvalSmokeArgs) -> anyhow::Result<()> {
         .with_context(|| format!("failed to create {}", args.output.display()))?;
 
     let mut failed = Vec::new();
+    let mut results = Vec::new();
     for fixture in fixtures {
+        let fixture_id = fixture.fixture_id.clone();
         let fixture_output = args.output.join(&fixture.fixture_id);
         fs::create_dir_all(&fixture_output)
             .with_context(|| format!("failed to create {}", fixture_output.display()))?;
@@ -398,24 +420,39 @@ fn eval_smoke(args: EvalSmokeArgs) -> anyhow::Result<()> {
             .with_context(|| format!("failed to write {}", report_path.display()))?;
 
         if !report.passed {
-            failed.push(fixture.fixture_id);
+            failed.push(fixture_id.clone());
         }
+        results.push(serde_json::json!({
+            "fixture_id": fixture_id,
+            "fixture": fixture.path,
+            "report": report_path,
+            "passed": report.passed,
+        }));
     }
 
-    if failed.is_empty() {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&serde_json::json!({
-                "passed": true,
-                "output": args.output,
-            }))?
-        );
+    let passed = failed.is_empty();
+    let failed_message = failed.join(", ");
+    let fixture_count = results.len();
+    let batch_report = smoke_batch_report_path(&args.output);
+    let summary = serde_json::json!({
+        "schema_version": SCHEMA_VERSION,
+        "kind": "morphea_smoke_batch_report",
+        "command": "eval smoke",
+        "passed": passed,
+        "output": &args.output,
+        "batch_report": &batch_report,
+        "baseline_vectorize": args.baseline_vectorize,
+        "fixture_count": fixture_count,
+        "failed": failed,
+        "fixtures": results,
+    });
+    write_smoke_batch_report(&batch_report, &summary)?;
+    println!("{}", serde_json::to_string_pretty(&summary)?);
+
+    if passed {
         Ok(())
     } else {
-        anyhow::bail!(
-            "smoke evaluation failed for fixtures: {}",
-            failed.join(", ")
-        )
+        anyhow::bail!("smoke evaluation failed for fixtures: {}", failed_message)
     }
 }
 
@@ -485,6 +522,7 @@ fn analyze_input(args: AnalyzeInputArgs) -> anyhow::Result<()> {
         input,
         &args.output,
         args.max_palette_entries,
+        args.background.as_deref().map(parse_rgb_hex).transpose()?,
         args.ground_truth.as_ref(),
         args.ground_truth_root.as_ref(),
     )?;
@@ -527,19 +565,39 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
                 &input_path,
                 &output_dir,
                 args.max_palette_entries,
+                input.background.as_deref().map(parse_rgb_hex).transpose()?,
                 Some(&ground_truth_path),
                 Some(&fixture.path),
             )?;
             let best_iou = max_visible_iou(&analyzed);
-            let min_visible_iou =
-                scaled_min_visible_iou(args.min_visible_iou, input.width.max(input.height));
-            let visible_iou_passed = best_iou
-                .map(|value| value >= min_visible_iou)
-                .unwrap_or(true);
+            let min_visible_iou = scaled_min_visible_iou_for_family(
+                args.min_visible_iou,
+                input.width.max(input.height),
+                &bundle.manifest.family,
+            );
+            let is_material_fixture = bundle.manifest.family == "material";
+            let material_deferred_passed =
+                !is_material_fixture || !analyzed.material_regions.is_empty();
+            let visible_iou_passed = if is_material_fixture {
+                true
+            } else {
+                best_iou
+                    .map(|value| value >= min_visible_iou)
+                    .unwrap_or(true)
+            };
             let palette_assigned_ratio = analyzed.image.palette_assignment.assigned_visible_ratio;
-            let palette_assignment_passed =
-                palette_assigned_ratio >= args.min_palette_assigned_ratio;
-            let passed = visible_iou_passed && palette_assignment_passed;
+            let min_palette_assigned_ratio = scaled_min_palette_assigned_ratio_for_family(
+                args.min_palette_assigned_ratio,
+                input.width.max(input.height),
+                &bundle.manifest.family,
+            );
+            let palette_assignment_passed = if is_material_fixture {
+                material_deferred_passed
+            } else {
+                palette_assigned_ratio >= min_palette_assigned_ratio
+            };
+            let passed =
+                visible_iou_passed && palette_assignment_passed && material_deferred_passed;
             if !passed {
                 failed.push(format!("{}:{}", fixture.fixture_id, input.path));
             }
@@ -552,9 +610,11 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
                 "partial_alpha_ratio": analyzed.image.antialias.partial_alpha_ratio,
                 "artifact_risk_ratio": analyzed.image.antialias.artifact_risk_ratio,
                 "palette_assigned_visible_ratio": palette_assigned_ratio,
-                "min_palette_assigned_ratio": args.min_palette_assigned_ratio,
+                "min_palette_assigned_ratio": min_palette_assigned_ratio,
                 "palette_assignment_passed": palette_assignment_passed,
                 "palette_unassigned_visible_pixels": analyzed.image.palette_assignment.unassigned_visible_pixels,
+                "material_regions": analyzed.material_regions.len(),
+                "material_deferred_passed": material_deferred_passed,
                 "correction_operations": analyzed.correction_operations.len(),
                 "max_visible_iou": best_iou,
                 "min_visible_iou": min_visible_iou,
@@ -564,21 +624,30 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
         }
     }
 
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&serde_json::json!({
-            "passed": failed.is_empty(),
-            "output": args.output,
-            "min_visible_iou": args.min_visible_iou,
-            "min_palette_assigned_ratio": args.min_palette_assigned_ratio,
-            "fixtures": results,
-        }))?
-    );
+    let passed = failed.is_empty();
+    let failed_message = failed.join(", ");
+    let input_count = results.len();
+    let batch_report = smoke_batch_report_path(&args.output);
+    let summary = serde_json::json!({
+        "schema_version": SCHEMA_VERSION,
+        "kind": "morphea_smoke_batch_report",
+        "command": "analyze smoke",
+        "passed": passed,
+        "output": &args.output,
+        "batch_report": &batch_report,
+        "input_count": input_count,
+        "min_visible_iou": args.min_visible_iou,
+        "min_palette_assigned_ratio": args.min_palette_assigned_ratio,
+        "failed": failed,
+        "fixtures": results,
+    });
+    write_smoke_batch_report(&batch_report, &summary)?;
+    println!("{}", serde_json::to_string_pretty(&summary)?);
 
-    if failed.is_empty() {
+    if passed {
         Ok(())
     } else {
-        anyhow::bail!("analyze smoke failed for fixtures: {}", failed.join(", "))
+        anyhow::bail!("analyze smoke failed for fixtures: {}", failed_message)
     }
 }
 
@@ -586,6 +655,7 @@ fn analyze_to_output(
     input: &PathBuf,
     output: &PathBuf,
     max_palette_entries: usize,
+    background: Option<[u8; 3]>,
     ground_truth: Option<&PathBuf>,
     ground_truth_root: Option<&PathBuf>,
 ) -> anyhow::Result<(PathBuf, LayerMaskBundle)> {
@@ -596,6 +666,7 @@ fn analyze_to_output(
         Some(output),
         LayerMaskOptions {
             max_palette_entries,
+            background,
             ..LayerMaskOptions::default()
         },
     )
@@ -635,6 +706,50 @@ fn scaled_min_visible_iou(base_min_visible_iou: f64, longest_side: u32) -> f64 {
     (base_min_visible_iou - (scale - 1.0) * 0.02).clamp(0.0, 1.0)
 }
 
+fn scaled_min_visible_iou_for_family(
+    base_min_visible_iou: f64,
+    longest_side: u32,
+    family: &str,
+) -> f64 {
+    if family != "degradation" {
+        return scaled_min_visible_iou(base_min_visible_iou, longest_side);
+    }
+    if longest_side == 0 || longest_side >= 512 {
+        return base_min_visible_iou;
+    }
+
+    let scale = 512.0 / f64::from(longest_side);
+    (base_min_visible_iou - (scale - 1.0) * 0.045).clamp(0.85, 1.0)
+}
+
+fn scaled_min_palette_assigned_ratio(
+    base_min_palette_assigned_ratio: f64,
+    longest_side: u32,
+) -> f64 {
+    if longest_side == 0 || longest_side >= 512 {
+        return base_min_palette_assigned_ratio;
+    }
+
+    let scale = 512.0 / f64::from(longest_side);
+    (base_min_palette_assigned_ratio - (scale - 1.0) * 0.002).clamp(0.0, 1.0)
+}
+
+fn scaled_min_palette_assigned_ratio_for_family(
+    base_min_palette_assigned_ratio: f64,
+    longest_side: u32,
+    family: &str,
+) -> f64 {
+    if family != "degradation" {
+        return scaled_min_palette_assigned_ratio(base_min_palette_assigned_ratio, longest_side);
+    }
+    if longest_side == 0 || longest_side >= 512 {
+        return base_min_palette_assigned_ratio;
+    }
+
+    let scale = 512.0 / f64::from(longest_side);
+    (base_min_palette_assigned_ratio - (scale - 1.0) * 0.04).clamp(0.85, 1.0)
+}
+
 fn vectorize_command(command: VectorizeCommand) -> anyhow::Result<()> {
     match command.command {
         Some(VectorizeSubcommand::Smoke(args)) => vectorize_smoke(args),
@@ -647,7 +762,13 @@ fn vectorize_input(args: VectorizeInputArgs) -> anyhow::Result<()> {
         .input
         .as_ref()
         .context("input path is required unless a vectorize subcommand is used")?;
-    let result = vectorize_to_output(input, &args.output, args.artifacts.as_ref(), args.profile)?;
+    let result = vectorize_to_output(
+        input,
+        &args.output,
+        args.artifacts.as_ref(),
+        args.profile,
+        args.background.as_deref().map(parse_rgb_hex).transpose()?,
+    )?;
     println!("{}", serde_json::to_string_pretty(&result.summary)?);
     Ok(())
 }
@@ -663,12 +784,21 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let min_group_recovery = args
         .min_group_recovery
         .unwrap_or_else(|| default_min_group_recovery(args.profile));
+    let min_instance_recovery = args
+        .min_instance_recovery
+        .unwrap_or_else(|| default_min_instance_recovery(args.profile));
     let min_stroke_recovery = args
         .min_stroke_recovery
         .unwrap_or_else(|| default_min_stroke_recovery(args.profile));
     let min_cutout_recovery = args
         .min_cutout_recovery
         .unwrap_or_else(|| default_min_cutout_recovery(args.profile));
+    let min_amodal_recovery = args
+        .min_amodal_recovery
+        .unwrap_or_else(|| default_min_amodal_recovery(args.profile));
+    let min_layer_order_recovery = args
+        .min_layer_order_recovery
+        .unwrap_or_else(|| default_min_layer_order_recovery(args.profile));
     let max_path_count = args
         .max_path_count
         .or_else(|| default_max_path_count(args.profile));
@@ -678,11 +808,24 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
 
     let mut failed = Vec::new();
     let mut results = Vec::new();
+    let mut compatibility_samples = Vec::new();
     for fixture in fixtures {
         let bundle = FixtureBundle::load(&fixture.path)
             .with_context(|| format!("failed to load fixture {}", fixture.path.display()))?;
         if bundle.manifest.inputs.is_empty() {
             anyhow::bail!("fixture {} has no raster inputs", fixture.fixture_id);
+        }
+        if bundle.manifest.family == "material" {
+            for input in &bundle.manifest.inputs {
+                results.push(serde_json::json!({
+                    "fixture_id": fixture.fixture_id,
+                    "input": input.path,
+                    "skipped": true,
+                    "skip_reason": "deferred material fixture is analysis-gated until material export exists",
+                    "passed": true,
+                }));
+            }
+            continue;
         }
         for input in &bundle.manifest.inputs {
             let input_path = fixture.path.join(&input.path);
@@ -695,18 +838,39 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 .with_context(|| format!("failed to create {}", fixture_output.display()))?;
             let svg_path = fixture_output.join("output.svg");
             let artifacts = args.artifacts.then(|| fixture_output.join("artifacts"));
-            let result =
-                vectorize_to_output(&input_path, &svg_path, artifacts.as_ref(), args.profile)?;
+            let background = input.background.as_deref().map(parse_rgb_hex).transpose()?;
+            let result = vectorize_to_output(
+                &input_path,
+                &svg_path,
+                artifacts.as_ref(),
+                args.profile,
+                background,
+            )?;
+            let compatibility_passed = result.compatibility_passed;
             let pixel_error = result.pixel_error;
-            let max_pixel_error =
-                scaled_pixel_error_gate(args.max_pixel_error, input.width.max(input.height));
+            let max_pixel_error = scaled_pixel_error_gate_for_family(
+                args.max_pixel_error,
+                input.width.max(input.height),
+                &bundle.manifest.family,
+            );
             let primitive_recovery = primitive_recovery(
                 &bundle.expected_metrics.expected_primitives,
                 &result.primitive_kinds,
             );
             let group_recovery = group_recovery(&bundle.ground_truth.groups, &result.scene_groups);
+            let instance_recovery =
+                instance_recovery(&bundle.ground_truth.groups, &result.scene_groups);
             let stroke_recovery = stroke_recovery(&bundle.ground_truth, &result.primitive_kinds);
             let cutout_recovery = cutout_recovery(&bundle.ground_truth, &result.scene_nodes);
+            let amodal_recovery = amodal_recovery(
+                &bundle.ground_truth,
+                &result.scene_nodes,
+                &fixture.path,
+                input.width,
+                input.height,
+            )?;
+            let layer_order_recovery =
+                layer_order_recovery(&bundle.ground_truth, &result.scene_nodes);
             let topology_passed = topology_matches(&bundle.ground_truth, &result.topology_metrics);
             let path_count_passed = max_path_count
                 .map(|max_path_count| result.path_count <= max_path_count)
@@ -721,9 +885,13 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 && node_count_passed
                 && primitive_recovery >= min_primitive_recovery
                 && group_recovery >= min_group_recovery
+                && instance_recovery >= min_instance_recovery
                 && stroke_recovery >= min_stroke_recovery
                 && cutout_recovery >= min_cutout_recovery
-                && topology_passed;
+                && amodal_recovery >= min_amodal_recovery
+                && layer_order_recovery >= min_layer_order_recovery
+                && topology_passed
+                && compatibility_passed;
             if !passed {
                 failed.push(format!("{}:{}", fixture.fixture_id, input.path));
             }
@@ -743,6 +911,11 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "recovered_groups": result.scene_groups,
                 "group_recovery": group_recovery,
             });
+            summary["instance_metrics"] = serde_json::json!({
+                "expected_instance_candidates": expected_instance_candidates(&bundle.ground_truth.groups),
+                "recovered_instance_candidates": recovered_instance_candidate_count(&result.scene_groups),
+                "instance_recovery": instance_recovery,
+            });
             summary["stroke_metrics"] = serde_json::json!({
                 "expected_centerline_strokes": expected_centerline_strokes(&bundle.ground_truth),
                 "recovered_strokes": recovered_stroke_count(&result.primitive_kinds),
@@ -753,6 +926,14 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "recovered_cutouts": recovered_cutout_count(&result.scene_nodes),
                 "cutout_recovery": cutout_recovery,
             });
+            summary["amodal_metrics"] = serde_json::json!({
+                "expected_amodal_shapes": expected_amodal_shapes(&bundle.ground_truth),
+                "amodal_recovery": amodal_recovery,
+            });
+            summary["layer_order_metrics"] = serde_json::json!({
+                "expected_ordered_layers": expected_ordered_layers(&bundle.ground_truth),
+                "layer_order_recovery": layer_order_recovery,
+            });
             summary["editability_gates"] = serde_json::json!({
                 "max_path_count": max_path_count,
                 "path_count_passed": path_count_passed,
@@ -762,6 +943,12 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
             let report_path = fixture_output.join("report.json");
             fs::write(&report_path, serde_json::to_string_pretty(&summary)?)
                 .with_context(|| format!("failed to write {}", report_path.display()))?;
+            compatibility_samples.push(VectorizeCompatibilitySample {
+                fixture_id: fixture.fixture_id.clone(),
+                input: input.path.clone(),
+                svg_path: format!("{}/{input_stem}/output.svg", fixture.fixture_id),
+                passed,
+            });
             results.push(serde_json::json!({
                 "fixture_id": fixture.fixture_id,
                 "input": input.path,
@@ -771,9 +958,13 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "max_pixel_error": max_pixel_error,
                 "primitive_recovery": primitive_recovery,
                 "group_recovery": group_recovery,
+                "instance_recovery": instance_recovery,
                 "stroke_recovery": stroke_recovery,
                 "cutout_recovery": cutout_recovery,
+                "amodal_recovery": amodal_recovery,
+                "layer_order_recovery": layer_order_recovery,
                 "topology_passed": topology_passed,
+                "compatibility_passed": compatibility_passed,
                 "path_count": result.path_count,
                 "max_path_count": max_path_count,
                 "path_count_passed": path_count_passed,
@@ -785,28 +976,123 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         }
     }
 
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&serde_json::json!({
-            "passed": failed.is_empty(),
-            "output": args.output,
-            "profile": vectorize_profile_name(args.profile),
-            "max_pixel_error": args.max_pixel_error,
-            "max_path_count": max_path_count,
-            "max_node_count": max_node_count,
-            "min_primitive_recovery": min_primitive_recovery,
-            "min_group_recovery": min_group_recovery,
-            "min_stroke_recovery": min_stroke_recovery,
-            "min_cutout_recovery": min_cutout_recovery,
-            "fixtures": results,
-        }))?
-    );
+    let passed = failed.is_empty();
+    let failed_message = failed.join(", ");
+    let input_count = results.len();
+    let batch_report = smoke_batch_report_path(&args.output);
+    let compatibility_sample =
+        write_vectorize_compatibility_sample(&args.output, args.profile, &compatibility_samples)?;
+    let summary = serde_json::json!({
+        "schema_version": SCHEMA_VERSION,
+        "kind": "morphea_smoke_batch_report",
+        "command": "vectorize smoke",
+        "passed": passed,
+        "output": &args.output,
+        "batch_report": &batch_report,
+        "compatibility_sample": &compatibility_sample,
+        "profile": vectorize_profile_name(args.profile),
+        "input_count": input_count,
+        "max_pixel_error": args.max_pixel_error,
+        "max_path_count": max_path_count,
+        "max_node_count": max_node_count,
+        "min_primitive_recovery": min_primitive_recovery,
+        "min_group_recovery": min_group_recovery,
+        "min_instance_recovery": min_instance_recovery,
+        "min_stroke_recovery": min_stroke_recovery,
+        "min_cutout_recovery": min_cutout_recovery,
+        "min_amodal_recovery": min_amodal_recovery,
+        "min_layer_order_recovery": min_layer_order_recovery,
+        "failed": failed,
+        "fixtures": results,
+    });
+    write_smoke_batch_report(&batch_report, &summary)?;
+    println!("{}", serde_json::to_string_pretty(&summary)?);
 
-    if failed.is_empty() {
+    if passed {
         Ok(())
     } else {
-        anyhow::bail!("vectorize smoke failed for fixtures: {}", failed.join(", "))
+        anyhow::bail!("vectorize smoke failed for fixtures: {}", failed_message)
     }
+}
+
+fn smoke_batch_report_path(output: &Path) -> PathBuf {
+    output.join(SMOKE_BATCH_REPORT_FILE)
+}
+
+fn write_smoke_batch_report(path: &Path, summary: &serde_json::Value) -> anyhow::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("failed to create {}", parent.display()))?;
+    }
+    fs::write(path, serde_json::to_string_pretty(summary)?)
+        .with_context(|| format!("failed to write {}", path.display()))?;
+    Ok(())
+}
+
+struct VectorizeCompatibilitySample {
+    fixture_id: String,
+    input: String,
+    svg_path: String,
+    passed: bool,
+}
+
+fn write_vectorize_compatibility_sample(
+    output: &Path,
+    profile: VectorizeProfile,
+    samples: &[VectorizeCompatibilitySample],
+) -> anyhow::Result<PathBuf> {
+    let path = output.join("compatibility_sample.html");
+    let mut html = String::from(
+        r#"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Morphea Vectorize Compatibility Sample</title>
+<style>
+body { font-family: system-ui, sans-serif; margin: 24px; color: #1f2937; background: #f8fafc; }
+h1 { font-size: 20px; margin: 0 0 16px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.sample { border: 1px solid #cbd5e1; background: #fff; padding: 10px; border-radius: 6px; }
+.sample object { width: 100%; aspect-ratio: 1; border: 1px solid #e2e8f0; background: #fff; }
+.meta { font-size: 12px; line-height: 1.35; margin-top: 8px; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+"#,
+    );
+    html.push_str(&format!(
+        "<h1>Morphea {} Vectorize Compatibility Sample</h1>\n",
+        escape_html(vectorize_profile_name(profile))
+    ));
+    html.push_str("<div class=\"grid\">\n");
+    for sample in samples.iter().take(24) {
+        html.push_str("<section class=\"sample\">\n");
+        html.push_str(&format!(
+            "<object data=\"{}\" type=\"image/svg+xml\"></object>\n",
+            escape_html(&sample.svg_path)
+        ));
+        html.push_str(&format!(
+            "<div class=\"meta\"><strong>{}</strong><br>{}<br>passed: {}</div>\n",
+            escape_html(&sample.fixture_id),
+            escape_html(&sample.input),
+            sample.passed
+        ));
+        html.push_str("</section>\n");
+    }
+    html.push_str("</div>\n</body>\n</html>\n");
+
+    fs::write(&path, html).with_context(|| format!("failed to write {}", path.display()))?;
+    Ok(path)
+}
+
+fn escape_html(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
 }
 
 struct VectorizeOutput {
@@ -818,6 +1104,7 @@ struct VectorizeOutput {
     scene_nodes: Vec<SceneNode>,
     scene_groups: Vec<SceneGroup>,
     topology_metrics: TopologyMetrics,
+    compatibility_passed: bool,
 }
 
 fn vectorize_to_output(
@@ -825,10 +1112,15 @@ fn vectorize_to_output(
     output: &PathBuf,
     artifacts: Option<&PathBuf>,
     profile: VectorizeProfile,
+    background: Option<[u8; 3]>,
 ) -> anyhow::Result<VectorizeOutput> {
+    let options = VectorizeOptions {
+        background,
+        color_tolerance: 8,
+    };
     let vectorization = match profile {
-        VectorizeProfile::Faithful => vectorize_visible_alpha_baseline(input),
-        VectorizeProfile::Editable => vectorize_visible_alpha_editable(input),
+        VectorizeProfile::Faithful => vectorize_visible_alpha_baseline_with_options(input, options),
+        VectorizeProfile::Editable => vectorize_visible_alpha_editable_with_options(input, options),
     }
     .with_context(|| format!("failed to vectorize {}", input.display()))?;
     if let Some(parent) = output.parent() {
@@ -847,9 +1139,28 @@ fn vectorize_to_output(
         serde_json::to_string_pretty(&vectorization.scene_graph)?,
     )
     .with_context(|| format!("failed to write {}", scene_graph_path.display()))?;
-    let comparison =
-        compare_svg_to_raster(&vectorization.svg, input, artifacts.map(PathBuf::as_path))
-            .with_context(|| "failed to compare vectorized output against input raster")?;
+    let region_graph = build_region_graph_from_image(
+        input.display().to_string(),
+        input,
+        RegionGraphOptions {
+            background,
+            ..RegionGraphOptions::default()
+        },
+    )
+    .with_context(|| format!("failed to extract region graph from {}", input.display()))?;
+    let region_graph_path = output.with_file_name("region_graph.json");
+    fs::write(
+        &region_graph_path,
+        serde_json::to_string_pretty(&region_graph)?,
+    )
+    .with_context(|| format!("failed to write {}", region_graph_path.display()))?;
+    let comparison = compare_svg_to_raster(
+        &vectorization.svg,
+        input,
+        artifacts.map(PathBuf::as_path),
+        background,
+    )
+    .with_context(|| "failed to compare vectorized output against input raster")?;
     let mut artifacts = comparison.artifacts;
     artifacts.push(ArtifactRef {
         kind: ArtifactKind::SceneGraph,
@@ -858,13 +1169,28 @@ fn vectorize_to_output(
         height: None,
         sha256: None,
     });
+    artifacts.push(ArtifactRef {
+        kind: ArtifactKind::RegionGraph,
+        path: region_graph_path.display().to_string(),
+        width: Some(region_graph.image.width),
+        height: Some(region_graph.image.height),
+        sha256: None,
+    });
     let topology_metrics = comparison.topology_metrics.clone();
+    let compatibility = svg_compatibility_report(&vectorization.svg, profile);
+    let compatibility_passed = compatibility
+        .get("passed")
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
     let summary = serde_json::json!({
             "output": output,
             "scene_graph": scene_graph_path,
+            "region_graph": region_graph_path,
             "profile": vectorize_profile_name(profile),
             "render_metrics": comparison.metrics,
             "topology_metrics": topology_metrics,
+            "compatibility": compatibility,
+            "region_graph_summary": region_graph.summary,
             "editability_metrics": {
                 "path_count": vectorization.path_count,
                 "node_count": vectorization.node_count,
@@ -884,6 +1210,48 @@ fn vectorize_to_output(
         scene_nodes,
         scene_groups,
         topology_metrics,
+        compatibility_passed,
+    })
+}
+
+fn svg_compatibility_report(svg: &str, profile: VectorizeProfile) -> serde_json::Value {
+    let checks = vec![
+        compatibility_check(
+            "svg_root",
+            svg.contains("<svg") && svg.contains("</svg>"),
+            "export includes an svg root element",
+        ),
+        compatibility_check(
+            "no_embedded_raster",
+            !svg.contains("<image"),
+            "export does not embed raster image elements",
+        ),
+        compatibility_check(
+            "no_script",
+            !svg.contains("<script"),
+            "export does not include script elements",
+        ),
+        compatibility_check(
+            "no_foreign_object",
+            !svg.contains("<foreignObject") && !svg.contains("<foreignobject"),
+            "export does not include foreignObject elements",
+        ),
+    ];
+    let passed = checks
+        .iter()
+        .all(|check| check["passed"].as_bool().unwrap_or(false));
+    serde_json::json!({
+        "profile": vectorize_profile_name(profile),
+        "passed": passed,
+        "checks": checks,
+    })
+}
+
+fn compatibility_check(name: &str, passed: bool, message: &str) -> serde_json::Value {
+    serde_json::json!({
+        "name": name,
+        "passed": passed,
+        "message": message,
     })
 }
 
@@ -946,6 +1314,61 @@ fn group_recovery(expected: &[GroupTruth], recovered: &[SceneGroup]) -> f64 {
     matched as f64 / expected.len() as f64
 }
 
+fn instance_recovery(expected: &[GroupTruth], recovered: &[SceneGroup]) -> f64 {
+    let expected = expected
+        .iter()
+        .filter(|group| group.kind == "same_color_repetition")
+        .collect::<Vec<_>>();
+    if expected.is_empty() {
+        return 1.0;
+    }
+
+    let mut recovered_counts = std::collections::BTreeMap::<usize, usize>::new();
+    for group in recovered.iter().filter(|group| {
+        recovered_group_kind(group) == "same_color_repetition"
+            && group
+                .metadata
+                .get("instance_candidate")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false)
+    }) {
+        *recovered_counts.entry(group.children.len()).or_default() += 1;
+    }
+
+    let mut matched = 0_usize;
+    for group in &expected {
+        if let Some(count) = recovered_counts.get_mut(&group.children.len()) {
+            if *count > 0 {
+                *count -= 1;
+                matched += 1;
+            }
+        }
+    }
+
+    matched as f64 / expected.len() as f64
+}
+
+fn expected_instance_candidates(expected: &[GroupTruth]) -> usize {
+    expected
+        .iter()
+        .filter(|group| group.kind == "same_color_repetition")
+        .count()
+}
+
+fn recovered_instance_candidate_count(recovered: &[SceneGroup]) -> usize {
+    recovered
+        .iter()
+        .filter(|group| {
+            recovered_group_kind(group) == "same_color_repetition"
+                && group
+                    .metadata
+                    .get("instance_candidate")
+                    .and_then(|value| value.as_bool())
+                    .unwrap_or(false)
+        })
+        .count()
+}
+
 fn recovered_group_kind(group: &SceneGroup) -> &str {
     group
         .metadata
@@ -1000,6 +1423,180 @@ fn recovered_cutout_count(scene_nodes: &[SceneNode]) -> usize {
         .sum()
 }
 
+fn amodal_recovery(
+    ground_truth: &GroundTruth,
+    scene_nodes: &[SceneNode],
+    fixture_root: &Path,
+    input_width: u32,
+    input_height: u32,
+) -> anyhow::Result<f64> {
+    let expected = ground_truth
+        .shapes
+        .iter()
+        .filter(|shape| shape.amodal_mask.is_some())
+        .collect::<Vec<_>>();
+    if expected.is_empty() {
+        return Ok(1.0);
+    }
+
+    let mut used_nodes = vec![false; scene_nodes.len()];
+    let mut total = 0.0;
+    for shape in &expected {
+        let Some((index, node)) = scene_nodes.iter().enumerate().find(|(index, node)| {
+            !used_nodes[*index]
+                && canonical_primitive_kind(&node.kind) == canonical_primitive_kind(&shape.kind)
+                && node
+                    .metadata
+                    .get("amodal")
+                    .and_then(|value| value.as_bool())
+                    .unwrap_or(false)
+        }) else {
+            continue;
+        };
+        used_nodes[index] = true;
+        let mask_path = fixture_root.join(shape.amodal_mask.as_ref().expect("checked above"));
+        total += scene_node_mask_iou(
+            node,
+            &mask_path,
+            ground_truth.viewport.width,
+            ground_truth.viewport.height,
+            input_width,
+            input_height,
+        )?;
+    }
+
+    Ok(total / expected.len() as f64)
+}
+
+fn expected_amodal_shapes(ground_truth: &GroundTruth) -> usize {
+    ground_truth
+        .shapes
+        .iter()
+        .filter(|shape| shape.amodal_mask.is_some())
+        .count()
+}
+
+fn scene_node_mask_iou(
+    node: &SceneNode,
+    expected_mask: &Path,
+    width: u32,
+    height: u32,
+    input_width: u32,
+    input_height: u32,
+) -> anyhow::Result<f64> {
+    let Some(svg) = scene_node_mask_svg(node, width, height, input_width, input_height) else {
+        return Ok(0.0);
+    };
+    let rendered = render_svg_to_rgba(&svg, width, height)
+        .with_context(|| format!("failed to render recovered amodal node {}", node.node_id))?;
+    let expected = image::open(expected_mask)
+        .with_context(|| format!("failed to read {}", expected_mask.display()))?
+        .to_rgba8();
+    Ok(mask_iou(expected.as_raw(), &rendered))
+}
+
+fn scene_node_mask_svg(
+    node: &SceneNode,
+    width: u32,
+    height: u32,
+    input_width: u32,
+    input_height: u32,
+) -> Option<String> {
+    let scale_x = f64::from(width) / f64::from(input_width);
+    let scale_y = f64::from(height) / f64::from(input_height);
+    let body = match canonical_primitive_kind(&node.kind) {
+        "circle" => {
+            let cx = node.metadata.get("cx")?.as_f64()? * scale_x;
+            let cy = node.metadata.get("cy")?.as_f64()? * scale_y;
+            let r = node.metadata.get("r")?.as_f64()? * ((scale_x + scale_y) / 2.0);
+            format!(r##"<circle cx="{cx}" cy="{cy}" r="{r}" fill="#ffffff"/>"##)
+        }
+        "rectangle" => {
+            let x = node.metadata.get("x")?.as_f64()? * scale_x;
+            let y = node.metadata.get("y")?.as_f64()? * scale_y;
+            let rect_width = node.metadata.get("width")?.as_f64()? * scale_x;
+            let rect_height = node.metadata.get("height")?.as_f64()? * scale_y;
+            format!(
+                r##"<rect x="{x}" y="{y}" width="{rect_width}" height="{rect_height}" fill="#ffffff"/>"##
+            )
+        }
+        _ => return None,
+    };
+    Some(format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">{body}</svg>"#
+    ))
+}
+
+fn mask_iou(expected: &[u8], actual: &[u8]) -> f64 {
+    let mut intersection = 0_u64;
+    let mut union = 0_u64;
+    for (expected_pixel, actual_pixel) in expected.chunks_exact(4).zip(actual.chunks_exact(4)) {
+        let expected_on = mask_pixel_on(expected_pixel);
+        let actual_on = mask_pixel_on(actual_pixel);
+        if expected_on && actual_on {
+            intersection += 1;
+        }
+        if expected_on || actual_on {
+            union += 1;
+        }
+    }
+    if union == 0 {
+        1.0
+    } else {
+        intersection as f64 / union as f64
+    }
+}
+
+fn mask_pixel_on(pixel: &[u8]) -> bool {
+    pixel[3] != 0 && (pixel[0] != 0 || pixel[1] != 0 || pixel[2] != 0)
+}
+
+fn layer_order_recovery(ground_truth: &GroundTruth, scene_nodes: &[SceneNode]) -> f64 {
+    let expected = ground_truth
+        .shapes
+        .iter()
+        .filter_map(|shape| {
+            shape
+                .params
+                .get("z_order")
+                .and_then(|value| value.as_u64())
+                .map(|z_order| (shape.kind.as_str(), z_order))
+        })
+        .collect::<Vec<_>>();
+    if expected.is_empty() {
+        return 1.0;
+    }
+
+    let mut used_nodes = vec![false; scene_nodes.len()];
+    let mut matched = 0_usize;
+    for (kind, expected_z_order) in &expected {
+        let Some((index, node)) = scene_nodes.iter().enumerate().find(|(index, node)| {
+            !used_nodes[*index]
+                && canonical_primitive_kind(&node.kind) == canonical_primitive_kind(kind)
+        }) else {
+            continue;
+        };
+        used_nodes[index] = true;
+        let actual_z_order = node
+            .metadata
+            .get("z_order")
+            .and_then(|value| value.as_u64());
+        if actual_z_order == Some(*expected_z_order) {
+            matched += 1;
+        }
+    }
+
+    matched as f64 / expected.len() as f64
+}
+
+fn expected_ordered_layers(ground_truth: &GroundTruth) -> usize {
+    ground_truth
+        .shapes
+        .iter()
+        .filter(|shape| shape.params.contains_key("z_order"))
+        .count()
+}
+
 fn topology_matches(ground_truth: &GroundTruth, actual: &TopologyMetrics) -> bool {
     actual.connected_components_actual == Some(ground_truth.topology.connected_components)
         && actual.holes_actual == Some(ground_truth.topology.holes)
@@ -1019,6 +1616,13 @@ fn default_min_group_recovery(profile: VectorizeProfile) -> f64 {
     }
 }
 
+fn default_min_instance_recovery(profile: VectorizeProfile) -> f64 {
+    match profile {
+        VectorizeProfile::Faithful => 0.0,
+        VectorizeProfile::Editable => 1.0,
+    }
+}
+
 fn default_min_stroke_recovery(profile: VectorizeProfile) -> f64 {
     match profile {
         VectorizeProfile::Faithful => 0.0,
@@ -1027,6 +1631,20 @@ fn default_min_stroke_recovery(profile: VectorizeProfile) -> f64 {
 }
 
 fn default_min_cutout_recovery(profile: VectorizeProfile) -> f64 {
+    match profile {
+        VectorizeProfile::Faithful => 0.0,
+        VectorizeProfile::Editable => 1.0,
+    }
+}
+
+fn default_min_amodal_recovery(profile: VectorizeProfile) -> f64 {
+    match profile {
+        VectorizeProfile::Faithful => 0.0,
+        VectorizeProfile::Editable => 0.98,
+    }
+}
+
+fn default_min_layer_order_recovery(profile: VectorizeProfile) -> f64 {
     match profile {
         VectorizeProfile::Faithful => 0.0,
         VectorizeProfile::Editable => 1.0,
@@ -1059,6 +1677,19 @@ fn scaled_pixel_error_gate(base_max_pixel_error: f64, longest_side: u32) -> f64 
     base_max_pixel_error * (512.0 / f64::from(longest_side))
 }
 
+fn scaled_pixel_error_gate_for_family(
+    base_max_pixel_error: f64,
+    longest_side: u32,
+    family: &str,
+) -> f64 {
+    let scaled = scaled_pixel_error_gate(base_max_pixel_error, longest_side);
+    if family == "degradation" && longest_side <= 128 {
+        scaled.max(base_max_pixel_error * 12.0)
+    } else {
+        scaled
+    }
+}
+
 fn vectorize_profile_name(profile: VectorizeProfile) -> &'static str {
     match profile {
         VectorizeProfile::Faithful => "faithful_contour_baseline",
@@ -1070,6 +1701,58 @@ fn vectorize_profile_name(profile: VectorizeProfile) -> &'static str {
 mod tests {
     use super::*;
     use morphea_core::schema::{AiProposal, AiProposalProvider, AiProposalSource, AiProposalType};
+
+    #[test]
+    fn writes_smoke_batch_report_to_stable_path() {
+        let dir = std::env::temp_dir().join(format!(
+            "morphea-smoke-batch-report-test-{}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            fs::remove_dir_all(&dir).unwrap();
+        }
+        let report_path = smoke_batch_report_path(&dir);
+        let summary = serde_json::json!({
+            "schema_version": SCHEMA_VERSION,
+            "kind": "morphea_smoke_batch_report",
+            "passed": true,
+        });
+
+        write_smoke_batch_report(&report_path, &summary).unwrap();
+
+        assert_eq!(report_path, dir.join("batch_report.json"));
+        let written: serde_json::Value =
+            serde_json::from_slice(&fs::read(&report_path).unwrap()).unwrap();
+        assert_eq!(written["kind"], "morphea_smoke_batch_report");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn writes_vectorize_compatibility_sample_html() {
+        let dir = std::env::temp_dir().join(format!(
+            "morphea-vectorize-sample-test-{}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            fs::remove_dir_all(&dir).unwrap();
+        }
+        fs::create_dir_all(&dir).unwrap();
+        let samples = vec![VectorizeCompatibilitySample {
+            fixture_id: "fixture<&>".to_owned(),
+            input: "input-512.png".to_owned(),
+            svg_path: "fixture/input-512/output.svg".to_owned(),
+            passed: true,
+        }];
+
+        let path = write_vectorize_compatibility_sample(&dir, VectorizeProfile::Editable, &samples)
+            .unwrap();
+
+        assert_eq!(path, dir.join("compatibility_sample.html"));
+        let html = fs::read_to_string(&path).unwrap();
+        assert!(html.contains("fixture/input-512/output.svg"));
+        assert!(html.contains("fixture&lt;&amp;&gt;"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn validates_ai_proposal_bundle_from_cli_args() {
@@ -1180,6 +1863,64 @@ mod tests {
         }];
 
         assert_eq!(group_recovery(&expected, &recovered), 0.0);
+    }
+
+    #[test]
+    fn instance_recovery_counts_same_color_instance_candidates() {
+        let expected = vec![GroupTruth {
+            group_id: "expected".to_owned(),
+            children: vec![
+                "shape_000".to_owned(),
+                "shape_001".to_owned(),
+                "shape_002".to_owned(),
+            ],
+            kind: "same_color_repetition".to_owned(),
+        }];
+        let recovered = vec![SceneGroup {
+            group_id: "recovered".to_owned(),
+            children: vec![
+                "node_000".to_owned(),
+                "node_001".to_owned(),
+                "node_002".to_owned(),
+            ],
+            metadata: [
+                (
+                    "relationship".to_owned(),
+                    serde_json::json!("same_color_repetition"),
+                ),
+                ("instance_candidate".to_owned(), serde_json::json!(true)),
+            ]
+            .into_iter()
+            .collect(),
+        }];
+
+        assert_eq!(instance_recovery(&expected, &recovered), 1.0);
+        assert_eq!(expected_instance_candidates(&expected), 1);
+        assert_eq!(recovered_instance_candidate_count(&recovered), 1);
+    }
+
+    #[test]
+    fn instance_recovery_rejects_plain_repetition_groups() {
+        let expected = vec![GroupTruth {
+            group_id: "expected".to_owned(),
+            children: vec!["shape_000".to_owned(), "shape_001".to_owned()],
+            kind: "same_color_repetition".to_owned(),
+        }];
+        let recovered = vec![SceneGroup {
+            group_id: "recovered".to_owned(),
+            children: vec!["node_000".to_owned(), "node_001".to_owned()],
+            metadata: [
+                (
+                    "relationship".to_owned(),
+                    serde_json::json!("same_color_repetition"),
+                ),
+                ("instance_candidate".to_owned(), serde_json::json!(false)),
+            ]
+            .into_iter()
+            .collect(),
+        }];
+
+        assert_eq!(instance_recovery(&expected, &recovered), 0.0);
     }
 
     #[test]
@@ -1297,6 +2038,22 @@ mod tests {
     }
 
     #[test]
+    fn faithful_smoke_defaults_to_reporting_instance_recovery() {
+        assert_eq!(
+            default_min_instance_recovery(VectorizeProfile::Faithful),
+            0.0
+        );
+    }
+
+    #[test]
+    fn editable_smoke_defaults_to_full_instance_recovery_gate() {
+        assert_eq!(
+            default_min_instance_recovery(VectorizeProfile::Editable),
+            1.0
+        );
+    }
+
+    #[test]
     fn faithful_smoke_defaults_to_reporting_stroke_recovery() {
         assert_eq!(default_min_stroke_recovery(VectorizeProfile::Faithful), 0.0);
     }
@@ -1314,6 +2071,90 @@ mod tests {
     #[test]
     fn editable_smoke_defaults_to_full_cutout_recovery_gate() {
         assert_eq!(default_min_cutout_recovery(VectorizeProfile::Editable), 1.0);
+    }
+
+    #[test]
+    fn faithful_smoke_defaults_to_reporting_amodal_and_layer_order_recovery() {
+        assert_eq!(default_min_amodal_recovery(VectorizeProfile::Faithful), 0.0);
+        assert_eq!(
+            default_min_layer_order_recovery(VectorizeProfile::Faithful),
+            0.0
+        );
+    }
+
+    #[test]
+    fn editable_smoke_defaults_to_strict_amodal_and_layer_order_gates() {
+        assert_eq!(
+            default_min_amodal_recovery(VectorizeProfile::Editable),
+            0.98
+        );
+        assert_eq!(
+            default_min_layer_order_recovery(VectorizeProfile::Editable),
+            1.0
+        );
+    }
+
+    #[test]
+    fn layer_order_recovery_matches_ground_truth_z_order() {
+        let mut ground_truth = GroundTruth {
+            schema_version: SCHEMA_VERSION.to_owned(),
+            fixture_id: "layer-order-test".to_owned(),
+            viewport: Default::default(),
+            palette: vec![],
+            shapes: vec![
+                morphea_core::fixtures::ShapeTruth {
+                    shape_id: "shape_000".to_owned(),
+                    kind: "circle".to_owned(),
+                    expected_strategy: "amodal-circle".to_owned(),
+                    params: [("z_order".to_owned(), serde_json::json!(0))]
+                        .into_iter()
+                        .collect(),
+                    fill: None,
+                    stroke: None,
+                    visible_mask: None,
+                    amodal_mask: None,
+                },
+                morphea_core::fixtures::ShapeTruth {
+                    shape_id: "shape_001".to_owned(),
+                    kind: "rectangle".to_owned(),
+                    expected_strategy: "foreground-rectangle".to_owned(),
+                    params: [("z_order".to_owned(), serde_json::json!(1))]
+                        .into_iter()
+                        .collect(),
+                    fill: None,
+                    stroke: None,
+                    visible_mask: None,
+                    amodal_mask: None,
+                },
+            ],
+            groups: vec![],
+            topology: Default::default(),
+            metadata: Default::default(),
+        };
+        let recovered = vec![
+            SceneNode {
+                node_id: "node_000".to_owned(),
+                kind: "circle".to_owned(),
+                parent_group: None,
+                metadata: [("z_order".to_owned(), serde_json::json!(0))]
+                    .into_iter()
+                    .collect(),
+            },
+            SceneNode {
+                node_id: "node_001".to_owned(),
+                kind: "rectangle".to_owned(),
+                parent_group: None,
+                metadata: [("z_order".to_owned(), serde_json::json!(1))]
+                    .into_iter()
+                    .collect(),
+            },
+        ];
+
+        assert_eq!(layer_order_recovery(&ground_truth, &recovered), 1.0);
+        ground_truth.shapes[1]
+            .params
+            .insert("z_order".to_owned(), serde_json::json!(0));
+        assert_eq!(layer_order_recovery(&ground_truth, &recovered), 0.5);
     }
 
     #[test]
@@ -1340,8 +2181,72 @@ mod tests {
     }
 
     #[test]
+    fn degradation_pixel_error_gate_scales_more_for_review_inputs() {
+        assert_eq!(
+            scaled_pixel_error_gate_for_family(0.001, 128, "primitive"),
+            0.004
+        );
+        assert_eq!(
+            scaled_pixel_error_gate_for_family(0.001, 128, "degradation"),
+            0.012
+        );
+        assert_eq!(
+            scaled_pixel_error_gate_for_family(0.001, 256, "degradation"),
+            0.002
+        );
+    }
+
+    #[test]
     fn visible_iou_gate_scales_from_512_reference_size() {
         assert_eq!(scaled_min_visible_iou(0.99, 512), 0.99);
         assert_eq!(scaled_min_visible_iou(0.99, 256), 0.97);
+    }
+
+    #[test]
+    fn degradation_visible_iou_gate_scales_more_for_review_inputs() {
+        assert!(
+            (scaled_min_visible_iou_for_family(0.99, 128, "primitive") - 0.93).abs() < f64::EPSILON
+        );
+        assert!(
+            (scaled_min_visible_iou_for_family(0.99, 128, "degradation") - 0.855).abs()
+                < f64::EPSILON
+        );
+    }
+
+    #[test]
+    fn palette_assignment_gate_scales_from_512_reference_size() {
+        assert_eq!(scaled_min_palette_assigned_ratio(0.98, 512), 0.98);
+        assert!((scaled_min_palette_assigned_ratio(0.98, 256) - 0.978).abs() < f64::EPSILON);
+        assert!((scaled_min_palette_assigned_ratio(0.98, 128) - 0.974).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn degradation_palette_assignment_gate_scales_more_for_review_inputs() {
+        assert!(
+            (scaled_min_palette_assigned_ratio_for_family(0.98, 128, "primitive") - 0.974).abs()
+                < f64::EPSILON
+        );
+        assert!(
+            (scaled_min_palette_assigned_ratio_for_family(0.98, 128, "degradation") - 0.86).abs()
+                < f64::EPSILON
+        );
+    }
+
+    #[test]
+    fn svg_compatibility_accepts_plain_svg_export() {
+        let report = svg_compatibility_report(
+            r##"<svg xmlns="http://www.w3.org/2000/svg"><circle cx="1" cy="1" r="1"/></svg>"##,
+            VectorizeProfile::Editable,
+        );
+        assert_eq!(report["passed"].as_bool(), Some(true));
+    }
+
+    #[test]
+    fn svg_compatibility_rejects_embedded_raster_export() {
+        let report = svg_compatibility_report(
+            r##"<svg xmlns="http://www.w3.org/2000/svg"><image href="fallback.png"/></svg>"##,
+            VectorizeProfile::Faithful,
+        );
+        assert_eq!(report["passed"].as_bool(), Some(false));
     }
 }

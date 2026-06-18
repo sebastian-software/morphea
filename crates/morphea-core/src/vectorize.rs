@@ -44,6 +44,39 @@ struct RectCircleCutout {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+enum ComponentPrimitive {
+    Rectangle(Rect),
+    RectCircleCutout(RectCircleCutout),
+}
+
+impl ComponentPrimitive {
+    fn bounds(self) -> Rect {
+        match self {
+            ComponentPrimitive::Rectangle(rect) => rect,
+            ComponentPrimitive::RectCircleCutout(cutout) => cutout.rect,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct CircleBehindRectOcclusion {
+    circle: Ellipse,
+    circle_fill: [u8; 4],
+    occluder: Rect,
+    occluder_fill: [u8; 4],
+    confidence: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct RectangleBehindCircleOverlay {
+    base_rect: Rect,
+    base_fill: [u8; 4],
+    foreground_circle: Ellipse,
+    foreground_fill: [u8; 4],
+    confidence: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct AxisAlignedStroke {
     x1: f64,
     y1: f64,
@@ -87,6 +120,21 @@ impl BaselineVectorization {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VectorizeOptions {
+    pub background: Option<[u8; 3]>,
+    pub color_tolerance: u8,
+}
+
+impl Default for VectorizeOptions {
+    fn default() -> Self {
+        Self {
+            background: None,
+            color_tolerance: 8,
+        }
+    }
+}
+
 fn annotate_scene_graph_layer_order(scene_graph: &mut SceneGraph) {
     scene_graph.metadata.insert(
         "layer_ordering".to_owned(),
@@ -116,17 +164,43 @@ pub fn vectorize_visible_alpha_to_svg(
 pub fn vectorize_visible_alpha_baseline(
     input_path: impl AsRef<Path>,
 ) -> Result<BaselineVectorization, VectorizeError> {
+    vectorize_visible_alpha_baseline_with_options(input_path, VectorizeOptions::default())
+}
+
+pub fn vectorize_visible_alpha_baseline_with_options(
+    input_path: impl AsRef<Path>,
+    options: VectorizeOptions,
+) -> Result<BaselineVectorization, VectorizeError> {
     let (width, height, raw) = load_rgba_input(input_path)?;
-    Ok(faithful_baseline_from_rgba(&raw, width, height, 8).with_editability_metadata())
+    let raw = normalize_vectorize_input(raw, options);
+    Ok(
+        faithful_baseline_from_rgba(&raw, width, height, options.color_tolerance)
+            .with_editability_metadata(),
+    )
 }
 
 pub fn vectorize_visible_alpha_editable(
     input_path: impl AsRef<Path>,
 ) -> Result<BaselineVectorization, VectorizeError> {
+    vectorize_visible_alpha_editable_with_options(input_path, VectorizeOptions::default())
+}
+
+pub fn vectorize_visible_alpha_editable_with_options(
+    input_path: impl AsRef<Path>,
+    options: VectorizeOptions,
+) -> Result<BaselineVectorization, VectorizeError> {
     let (width, height, raw) = load_rgba_input(input_path)?;
-    if dominant_opaque_color_seeds(&raw).len() > 1 {
+    let raw = normalize_vectorize_input(raw, options);
+    let color_seed_count = dominant_opaque_color_seeds(&raw).len();
+    if let Some(vectorization) =
+        degraded_alpha_primitive_from_rgba(&raw, width, height, color_seed_count)
+    {
+        return Ok(vectorization.with_editability_metadata());
+    }
+    if color_seed_count > 1 {
         return Ok(
-            color_segment_editable_from_rgba(&raw, width, height, 8).with_editability_metadata()
+            color_segment_editable_from_rgba(&raw, width, height, options.color_tolerance)
+                .with_editability_metadata(),
         );
     }
     let (mask, fill) = alpha_mask_and_dominant_fill(&raw);
@@ -136,6 +210,18 @@ pub fn vectorize_visible_alpha_editable(
     if let Some(rects) = detect_axis_aligned_rectangle_components(&mask, width, height) {
         return Ok(
             rectangles_vectorization(width, height, fill, &rects).with_editability_metadata()
+        );
+    }
+    if let Some(circles) = detect_axis_aligned_circle_components(&mask, width, height) {
+        return Ok(
+            circle_components_vectorization(width, height, fill, &circles)
+                .with_editability_metadata(),
+        );
+    }
+    if let Some(components) = detect_lettering_counter_components(&mask, width, height) {
+        return Ok(
+            lettering_component_primitives_vectorization(width, height, fill, &components)
+                .with_editability_metadata(),
         );
     }
     if let Some(ellipse) = detect_solid_axis_aligned_ellipse(&mask, width, height) {
@@ -178,16 +264,44 @@ pub fn vectorize_visible_alpha_editable(
         )
         .with_editability_metadata());
     }
+    if let Some(hexagon) = detect_upright_hexagon(&mask, width, height) {
+        return Ok(polygon_vectorization(width, height, fill, &hexagon).with_editability_metadata());
+    }
     if let Some(pentagon) = detect_upright_pentagon(&mask, width, height) {
         return Ok(
             polygon_vectorization(width, height, fill, &pentagon).with_editability_metadata()
         );
     }
-    if let Some(polygon) = detect_simple_polygon(&mask, width, height, 4) {
+    if let Some(polygon) = detect_simple_polygon(&mask, width, height, 6) {
         return Ok(polygon_vectorization(width, height, fill, &polygon).with_editability_metadata());
     }
 
     Ok(contour_baseline_from_mask(&mask, width, height, fill).with_editability_metadata())
+}
+
+fn degraded_alpha_primitive_from_rgba(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    color_seed_count: usize,
+) -> Option<BaselineVectorization> {
+    if color_seed_count <= 8 {
+        return None;
+    }
+
+    let (mask, fill) = alpha_mask_and_dominant_fill(raw);
+    let ellipse = detect_solid_axis_aligned_ellipse(&mask, width, height)?;
+    let mut vectorization = ellipse_vectorization(width, height, fill, ellipse);
+    vectorization.scene_graph.scene_id = "editable_degraded_alpha_primitive".to_owned();
+    vectorization.scene_graph.metadata.insert(
+        "degradation_fallback".to_owned(),
+        serde_json::json!("alpha_geometry_from_fragmented_color"),
+    );
+    vectorization.scene_graph.metadata.insert(
+        "color_seed_count".to_owned(),
+        serde_json::json!(color_seed_count),
+    );
+    Some(vectorization)
 }
 
 fn alpha_mask_and_dominant_fill(raw: &[u8]) -> (Vec<u8>, [u8; 4]) {
@@ -205,6 +319,94 @@ fn load_rgba_input(input_path: impl AsRef<Path>) -> Result<(u32, u32, Vec<u8>), 
         .to_rgba8();
     let (width, height) = image.dimensions();
     Ok((width, height, image.into_raw()))
+}
+
+fn normalize_vectorize_input(mut raw: Vec<u8>, options: VectorizeOptions) -> Vec<u8> {
+    if let Some(background) = options.background {
+        apply_background_as_transparent(&mut raw, background, options.color_tolerance);
+        recover_background_composited_alpha(&mut raw, background, options.color_tolerance);
+    }
+    raw
+}
+
+fn apply_background_as_transparent(raw: &mut [u8], background: [u8; 3], tolerance: u8) {
+    for pixel in raw.chunks_exact_mut(4) {
+        if pixel[3] != 0 && rgb_matches_background(pixel, background, tolerance) {
+            pixel[3] = 0;
+        }
+    }
+}
+
+fn rgb_matches_background(pixel: &[u8], background: [u8; 3], tolerance: u8) -> bool {
+    pixel[0].abs_diff(background[0]) <= tolerance
+        && pixel[1].abs_diff(background[1]) <= tolerance
+        && pixel[2].abs_diff(background[2]) <= tolerance
+}
+
+fn recover_background_composited_alpha(raw: &mut [u8], background: [u8; 3], tolerance: u8) {
+    let Some(foreground) = dominant_visible_color(raw) else {
+        return;
+    };
+    for pixel in raw.chunks_exact_mut(4) {
+        if pixel[3] == 0 {
+            continue;
+        }
+        if rgb_close_to(pixel, foreground, tolerance) {
+            pixel[0] = foreground[0];
+            pixel[1] = foreground[1];
+            pixel[2] = foreground[2];
+            pixel[3] = 255;
+            continue;
+        }
+        let Some(alpha) = estimate_background_composite_alpha(pixel, foreground, background) else {
+            continue;
+        };
+        pixel[0] = foreground[0];
+        pixel[1] = foreground[1];
+        pixel[2] = foreground[2];
+        pixel[3] = alpha;
+    }
+}
+
+fn rgb_close_to(pixel: &[u8], rgba: [u8; 4], tolerance: u8) -> bool {
+    pixel[0].abs_diff(rgba[0]) <= tolerance
+        && pixel[1].abs_diff(rgba[1]) <= tolerance
+        && pixel[2].abs_diff(rgba[2]) <= tolerance
+}
+
+fn estimate_background_composite_alpha(
+    pixel: &[u8],
+    foreground: [u8; 4],
+    background: [u8; 3],
+) -> Option<u8> {
+    let mut alphas = vec![];
+    for channel in 0..3 {
+        let foreground_delta = f64::from(foreground[channel]) - f64::from(background[channel]);
+        if foreground_delta.abs() < 16.0 {
+            if pixel[channel].abs_diff(background[channel]) > 16
+                && pixel[channel].abs_diff(foreground[channel]) > 16
+            {
+                return None;
+            }
+            continue;
+        }
+        let composite_delta = f64::from(pixel[channel]) - f64::from(background[channel]);
+        let alpha = composite_delta / foreground_delta;
+        if !(-0.02..=1.02).contains(&alpha) {
+            return None;
+        }
+        alphas.push(alpha.clamp(0.0, 1.0));
+    }
+    if alphas.is_empty() {
+        return None;
+    }
+
+    let mean = alphas.iter().sum::<f64>() / alphas.len() as f64;
+    if alphas.iter().any(|alpha| (alpha - mean).abs() > 0.08) {
+        return None;
+    }
+    let alpha = (mean * 255.0).round().clamp(1.0, 255.0) as u8;
+    Some(alpha)
 }
 
 fn color_segment_baseline_from_rgba(
@@ -272,6 +474,39 @@ fn color_segment_editable_from_rgba(
     height: u32,
     color_tolerance: u8,
 ) -> BaselineVectorization {
+    if let Some(overlay) =
+        detect_rectangle_behind_circle_overlay(raw, width, height, color_tolerance)
+    {
+        return rectangle_behind_circle_overlay_vectorization(width, height, overlay);
+    }
+    if let Some(occlusion) =
+        detect_circle_behind_rectangle_occlusion(raw, width, height, color_tolerance)
+    {
+        return circle_behind_rectangle_occlusion_vectorization(width, height, occlusion);
+    }
+    if let Some(occlusion) =
+        best_circle_behind_rectangle_occlusion(raw, width, height, color_tolerance)
+    {
+        if occlusion.confidence >= 0.8 {
+            return visible_remainder_occlusion_fallback_from_rgba(
+                raw,
+                width,
+                height,
+                color_tolerance,
+                occlusion.confidence,
+            );
+        }
+    }
+
+    color_segment_editable_visible_regions_from_rgba(raw, width, height, color_tolerance)
+}
+
+fn color_segment_editable_visible_regions_from_rgba(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    color_tolerance: u8,
+) -> BaselineVectorization {
     let seeds = dominant_opaque_color_seeds(raw);
     if seeds.is_empty() {
         return color_segment_baseline_from_rgba(raw, width, height, color_tolerance);
@@ -279,13 +514,83 @@ fn color_segment_editable_from_rgba(
 
     let mut elements = vec![];
     let mut nodes = vec![];
+    let mut groups = vec![];
     let mut path_count = 0_u32;
     let mut node_count = 0_u32;
+    let mut node_index = 0_u32;
     for seed in seeds {
         let mask = color_family_mask(raw, seed, color_tolerance);
+        if let Some(components) = detect_lettering_counter_components(&mask, width, height) {
+            let group_id = format!("group_{:03}", groups.len());
+            let mut child_ids = vec![];
+            for component in &components {
+                elements.push(component_primitive_element(seed, *component));
+                let node_id = format!("node_{node_index:03}");
+                child_ids.push(node_id.clone());
+                nodes.push(component_primitive_scene_node(
+                    &node_id,
+                    *component,
+                    Some(&group_id),
+                ));
+                node_index += 1;
+                path_count += 1;
+                node_count += component_primitive_node_count(*component);
+            }
+            groups.push(lettering_component_group(&group_id, child_ids, &components));
+            continue;
+        }
+        if let Some(rects) = detect_axis_aligned_rectangle_components(&mask, width, height) {
+            let group_id = format!("group_{:03}", groups.len());
+            let mut child_ids = vec![];
+            for rect in &rects {
+                elements.push(rect_element(seed, *rect));
+                let node_id = format!("node_{node_index:03}");
+                child_ids.push(node_id.clone());
+                nodes.push(scene_node_in_group(&node_id, "rectangle", &group_id));
+                node_index += 1;
+                path_count += 1;
+                node_count += 4;
+            }
+            groups.push(rectangle_component_group(&group_id, child_ids, &rects));
+            continue;
+        }
+        if let Some(circles) = detect_axis_aligned_circle_components(&mask, width, height) {
+            let group_id = format!("group_{:03}", groups.len());
+            let mut child_ids = vec![];
+            for circle in &circles {
+                elements.push(ellipse_element(seed, *circle));
+                let node_id = format!("node_{node_index:03}");
+                child_ids.push(node_id.clone());
+                nodes.push(ellipse_scene_node(&node_id, *circle, Some(&group_id)));
+                node_index += 1;
+                path_count += 1;
+                node_count += 4;
+            }
+            groups.push(circle_component_group(&group_id, child_ids, &circles));
+            continue;
+        }
         if let Some(rect) = detect_solid_axis_aligned_rectangle(&mask, width, height) {
             elements.push(rect_element(seed, rect));
-            nodes.push(scene_node(&format!("node_{path_count:03}"), "rectangle"));
+            nodes.push(scene_node(&format!("node_{node_index:03}"), "rectangle"));
+            node_index += 1;
+            path_count += 1;
+            node_count += 4;
+            continue;
+        }
+        if let Some(ellipse) = detect_solid_axis_aligned_ellipse(&mask, width, height) {
+            let group_id = format!("group_{:03}", groups.len());
+            let node_id = format!("node_{node_index:03}");
+            elements.push(ellipse_element(seed, ellipse));
+            nodes.push(ellipse_scene_node(&node_id, ellipse, Some(&group_id)));
+            groups.push(scene_group_with_metadata(
+                &group_id,
+                vec![node_id],
+                [
+                    ("relationship", serde_json::json!("icon_group")),
+                    ("grouping_confidence", serde_json::json!(0.7)),
+                ],
+            ));
+            node_index += 1;
             path_count += 1;
             node_count += 4;
             continue;
@@ -304,7 +609,8 @@ fn color_segment_editable_from_rgba(
             r#"<path d="{path_data}" fill="{}" fill-rule="evenodd"/>"#,
             rgba_to_css(seed)
         ));
-        nodes.push(scene_node(&format!("node_{path_count:03}"), "path"));
+        nodes.push(scene_node(&format!("node_{node_index:03}"), "path"));
+        node_index += 1;
         path_count += 1;
         node_count += paths.iter().map(|path| path.node_count).sum::<u32>();
     }
@@ -318,8 +624,33 @@ fn color_segment_editable_from_rgba(
         svg,
         path_count,
         node_count,
-        scene_graph: scene_graph("editable_color_segments", nodes),
+        scene_graph: scene_graph_with_groups("editable_color_segments", nodes, groups),
     }
+}
+
+fn visible_remainder_occlusion_fallback_from_rgba(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    color_tolerance: u8,
+    confidence: f64,
+) -> BaselineVectorization {
+    let mut fallback =
+        color_segment_editable_visible_regions_from_rgba(raw, width, height, color_tolerance);
+    fallback.scene_graph.scene_id = "visible_remainder_occlusion_fallback".to_owned();
+    fallback.scene_graph.metadata.insert(
+        "amodal_reconstruction".to_owned(),
+        serde_json::json!("fallback_visible_remainder"),
+    );
+    fallback
+        .scene_graph
+        .metadata
+        .insert("amodal_uncertainty".to_owned(), serde_json::json!(true));
+    fallback.scene_graph.metadata.insert(
+        "amodal_confidence".to_owned(),
+        serde_json::json!(confidence),
+    );
+    fallback
 }
 
 fn faithful_baseline_from_rgba(
@@ -328,7 +659,13 @@ fn faithful_baseline_from_rgba(
     height: u32,
     color_tolerance: u8,
 ) -> BaselineVectorization {
-    if dominant_opaque_color_seeds(raw).len() <= 1 {
+    let color_seed_count = dominant_opaque_color_seeds(raw).len();
+    if let Some(vectorization) =
+        degraded_alpha_primitive_from_rgba(raw, width, height, color_seed_count)
+    {
+        return vectorization;
+    }
+    if color_seed_count <= 1 {
         let (mask, fill) = alpha_mask_and_dominant_fill(raw);
         contour_baseline_from_mask(&mask, width, height, fill)
     } else {
@@ -416,15 +753,11 @@ fn rectangles_vectorization(
             scene_node_in_group(&format!("node_{index:03}"), "rectangle", group_id)
         })
         .collect::<Vec<_>>();
-    let mut group = scene_group_with_metadata(
+    let group = rectangle_component_group(
         group_id,
         nodes.iter().map(|node| node.node_id.clone()).collect(),
-        [
-            ("relationship", serde_json::json!("same_color_repetition")),
-            ("repeat_count", serde_json::json!(rects.len())),
-        ],
+        rects,
     );
-    annotate_rectangle_repetition_group(&mut group, rects);
     let svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{elements}</svg>
 "#,
@@ -437,6 +770,103 @@ fn rectangles_vectorization(
     }
 }
 
+fn circle_components_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    fill: [u8; 4],
+    circles: &[Ellipse],
+) -> BaselineVectorization {
+    let elements = circles
+        .iter()
+        .map(|circle| {
+            format!(
+                r#"<circle cx="{}" cy="{}" r="{}" fill="{}"/>"#,
+                format_number(circle.cx),
+                format_number(circle.cy),
+                format_number(circle.rx),
+                rgba_to_css(fill),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("");
+    let group_id = "group_000";
+    let nodes = circles
+        .iter()
+        .enumerate()
+        .map(|(index, circle)| {
+            let mut node = scene_node_in_group(&format!("node_{index:03}"), "circle", group_id);
+            node.metadata
+                .insert("center_x".to_owned(), serde_json::json!(circle.cx));
+            node.metadata
+                .insert("center_y".to_owned(), serde_json::json!(circle.cy));
+            node.metadata
+                .insert("radius".to_owned(), serde_json::json!(circle.rx));
+            node
+        })
+        .collect::<Vec<_>>();
+    let mut group = scene_group_with_metadata(
+        group_id,
+        nodes.iter().map(|node| node.node_id.clone()).collect(),
+        [
+            ("relationship", serde_json::json!("same_color_repetition")),
+            ("repeat_count", serde_json::json!(circles.len())),
+        ],
+    );
+    annotate_circle_repetition_group(&mut group, circles);
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{elements}</svg>
+"#,
+    );
+    BaselineVectorization {
+        svg,
+        path_count: circles.len() as u32,
+        node_count: (circles.len() * 4) as u32,
+        scene_graph: scene_graph_with_groups("editable_circle_components", nodes, vec![group]),
+    }
+}
+
+fn lettering_component_primitives_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    fill: [u8; 4],
+    components: &[ComponentPrimitive],
+) -> BaselineVectorization {
+    let group_id = "group_000";
+    let mut elements = vec![];
+    let mut nodes = vec![];
+    let mut child_ids = vec![];
+    let mut node_count = 0_u32;
+
+    for (index, component) in components.iter().enumerate() {
+        let node_id = format!("node_{index:03}");
+        elements.push(component_primitive_element(fill, *component));
+        nodes.push(component_primitive_scene_node(
+            &node_id,
+            *component,
+            Some(group_id),
+        ));
+        child_ids.push(node_id);
+        node_count += component_primitive_node_count(*component);
+    }
+
+    let mut svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">"#
+    );
+    svg.push_str(&elements.join(""));
+    svg.push_str("</svg>\n");
+
+    BaselineVectorization {
+        svg,
+        path_count: components.len() as u32,
+        node_count,
+        scene_graph: scene_graph_with_groups(
+            "editable_lettering_counter_components",
+            nodes,
+            vec![lettering_component_group(group_id, child_ids, components)],
+        ),
+    }
+}
+
 fn rect_element(fill: [u8; 4], rect: Rect) -> String {
     format!(
         r#"<rect x="{}" y="{}" width="{}" height="{}" fill="{}"/>"#,
@@ -446,6 +876,89 @@ fn rect_element(fill: [u8; 4], rect: Rect) -> String {
         rect.height,
         rgba_to_css(fill),
     )
+}
+
+fn component_primitive_element(fill: [u8; 4], component: ComponentPrimitive) -> String {
+    match component {
+        ComponentPrimitive::Rectangle(rect) => rect_element(fill, rect),
+        ComponentPrimitive::RectCircleCutout(cutout) => rect_circle_cutout_element(fill, cutout),
+    }
+}
+
+fn component_primitive_scene_node(
+    node_id: &str,
+    component: ComponentPrimitive,
+    parent_group: Option<&str>,
+) -> SceneNode {
+    match component {
+        ComponentPrimitive::Rectangle(_) => {
+            if let Some(parent_group) = parent_group {
+                scene_node_in_group(node_id, "rectangle", parent_group)
+            } else {
+                scene_node(node_id, "rectangle")
+            }
+        }
+        ComponentPrimitive::RectCircleCutout(cutout) => {
+            rect_circle_cutout_scene_node(node_id, cutout, parent_group)
+        }
+    }
+}
+
+fn component_primitive_node_count(component: ComponentPrimitive) -> u32 {
+    match component {
+        ComponentPrimitive::Rectangle(_) => 4,
+        ComponentPrimitive::RectCircleCutout(_) => 8,
+    }
+}
+
+fn ellipse_element(fill: [u8; 4], ellipse: Ellipse) -> String {
+    if (ellipse.rx - ellipse.ry).abs() <= 0.001 {
+        format!(
+            r#"<circle cx="{}" cy="{}" r="{}" fill="{}"/>"#,
+            format_number(ellipse.cx),
+            format_number(ellipse.cy),
+            format_number(ellipse.rx),
+            rgba_to_css(fill),
+        )
+    } else {
+        format!(
+            r#"<ellipse cx="{}" cy="{}" rx="{}" ry="{}" fill="{}"/>"#,
+            format_number(ellipse.cx),
+            format_number(ellipse.cy),
+            format_number(ellipse.rx),
+            format_number(ellipse.ry),
+            rgba_to_css(fill),
+        )
+    }
+}
+
+fn ellipse_scene_node(node_id: &str, ellipse: Ellipse, parent_group: Option<&str>) -> SceneNode {
+    let mut node = if (ellipse.rx - ellipse.ry).abs() <= 0.001 {
+        scene_node_with_metadata(
+            node_id,
+            "circle",
+            [
+                ("center_x", serde_json::json!(ellipse.cx)),
+                ("center_y", serde_json::json!(ellipse.cy)),
+                ("radius", serde_json::json!(ellipse.rx)),
+            ],
+        )
+    } else {
+        scene_node_with_metadata(
+            node_id,
+            "ellipse",
+            [
+                ("center_x", serde_json::json!(ellipse.cx)),
+                ("center_y", serde_json::json!(ellipse.cy)),
+                ("radius_x", serde_json::json!(ellipse.rx)),
+                ("radius_y", serde_json::json!(ellipse.ry)),
+            ],
+        )
+    };
+    if let Some(parent_group) = parent_group {
+        node.parent_group = Some(parent_group.to_owned());
+    }
+    node
 }
 
 fn rounded_rect_vectorization(
@@ -679,10 +1192,35 @@ fn rect_circle_cutout_vectorization(
     fill: [u8; 4],
     cutout: RectCircleCutout,
 ) -> BaselineVectorization {
+    let element = rect_circle_cutout_element(fill, cutout);
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{element}</svg>
+"#,
+    );
+    BaselineVectorization {
+        svg,
+        path_count: 1,
+        node_count: 8,
+        scene_graph: scene_graph(
+            "editable_rect_circle_cutout",
+            vec![rect_circle_cutout_scene_node("node_000", cutout, None)],
+        ),
+    }
+}
+
+fn rect_circle_cutout_element(fill: [u8; 4], cutout: RectCircleCutout) -> String {
+    format!(
+        r#"<path d="{}" fill="{}" fill-rule="evenodd"/>"#,
+        rect_circle_cutout_path_data(cutout),
+        rgba_to_css(fill),
+    )
+}
+
+fn rect_circle_cutout_path_data(cutout: RectCircleCutout) -> String {
     let rect = cutout.rect;
     let circle = cutout.circle;
     let radius = (circle.rx + circle.ry) / 2.0;
-    let path_data = format!(
+    format!(
         "M {} {} H {} V {} H {} Z M {} {} A {} {} 0 1 0 {} {} A {} {} 0 1 0 {} {} Z",
         format_number(f64::from(rect.x)),
         format_number(f64::from(rect.y)),
@@ -699,36 +1237,165 @@ fn rect_circle_cutout_vectorization(
         format_number(radius),
         format_number(circle.cx + radius),
         format_number(circle.cy),
+    )
+}
+
+fn rect_circle_cutout_scene_node(
+    node_id: &str,
+    cutout: RectCircleCutout,
+    parent_group: Option<&str>,
+) -> SceneNode {
+    let rect = cutout.rect;
+    let circle = cutout.circle;
+    let radius = (circle.rx + circle.ry) / 2.0;
+    let mut node = scene_node_with_metadata(
+        node_id,
+        "compound_path",
+        [
+            ("outer_shape", serde_json::json!("rectangle")),
+            ("negative_shape_hint", serde_json::json!("circle")),
+            ("cutout_count", serde_json::json!(1)),
+            ("construction", serde_json::json!("compound_path_evenodd")),
+            ("x", serde_json::json!(rect.x)),
+            ("y", serde_json::json!(rect.y)),
+            ("width", serde_json::json!(rect.width)),
+            ("height", serde_json::json!(rect.height)),
+            ("cutout_cx", serde_json::json!(circle.cx)),
+            ("cutout_cy", serde_json::json!(circle.cy)),
+            ("cutout_r", serde_json::json!(radius)),
+        ],
     );
+    if let Some(parent_group) = parent_group {
+        node.parent_group = Some(parent_group.to_owned());
+    }
+    node
+}
+
+fn circle_behind_rectangle_occlusion_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    occlusion: CircleBehindRectOcclusion,
+) -> BaselineVectorization {
+    let circle = occlusion.circle;
+    let radius = (circle.rx + circle.ry) / 2.0;
+    let rect = occlusion.occluder;
+    let circle_element = format!(
+        r#"<circle cx="{}" cy="{}" r="{}" fill="{}"/>"#,
+        format_number(circle.cx),
+        format_number(circle.cy),
+        format_number(radius),
+        rgba_to_css(occlusion.circle_fill),
+    );
+    let rect_element = rect_element(occlusion.occluder_fill, rect);
     let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}"><path d="{path_data}" fill="{}" fill-rule="evenodd"/></svg>
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{circle_element}{rect_element}</svg>
 "#,
-        rgba_to_css(fill),
     );
-    BaselineVectorization {
-        svg,
-        path_count: 1,
-        node_count: 8,
-        scene_graph: scene_graph(
-            "editable_rect_circle_cutout",
-            vec![scene_node_with_metadata(
+    let scene_graph = scene_graph(
+        "editable_occluded_circle_layers",
+        vec![
+            scene_node_with_metadata(
                 "node_000",
-                "compound_path",
+                "circle",
                 [
-                    ("outer_shape", serde_json::json!("rectangle")),
-                    ("negative_shape_hint", serde_json::json!("circle")),
-                    ("cutout_count", serde_json::json!(1)),
-                    ("construction", serde_json::json!("compound_path_evenodd")),
+                    ("cx", serde_json::json!(circle.cx)),
+                    ("cy", serde_json::json!(circle.cy)),
+                    ("r", serde_json::json!(radius)),
+                    ("amodal", serde_json::json!(true)),
+                    ("amodal_confidence", serde_json::json!(occlusion.confidence)),
+                    ("occluded_by", serde_json::json!("node_001")),
+                    ("layer_index", serde_json::json!(0)),
+                    ("z_order", serde_json::json!(0)),
+                    ("construction", serde_json::json!("amodal_full_circle")),
+                ],
+            ),
+            scene_node_with_metadata(
+                "node_001",
+                "rectangle",
+                [
                     ("x", serde_json::json!(rect.x)),
                     ("y", serde_json::json!(rect.y)),
                     ("width", serde_json::json!(rect.width)),
                     ("height", serde_json::json!(rect.height)),
-                    ("cutout_cx", serde_json::json!(circle.cx)),
-                    ("cutout_cy", serde_json::json!(circle.cy)),
-                    ("cutout_r", serde_json::json!(radius)),
+                    ("occludes", serde_json::json!(["node_000"])),
+                    ("layer_index", serde_json::json!(1)),
+                    ("z_order", serde_json::json!(1)),
+                    ("construction", serde_json::json!("foreground_rectangle")),
                 ],
-            )],
-        ),
+            ),
+        ],
+    );
+    BaselineVectorization {
+        svg,
+        path_count: 2,
+        node_count: 8,
+        scene_graph,
+    }
+}
+
+fn rectangle_behind_circle_overlay_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    overlay: RectangleBehindCircleOverlay,
+) -> BaselineVectorization {
+    let rect = overlay.base_rect;
+    let circle = overlay.foreground_circle;
+    let radius = (circle.rx + circle.ry) / 2.0;
+    let rect_element = rect_element(overlay.base_fill, rect);
+    let circle_element = format!(
+        r#"<circle cx="{}" cy="{}" r="{}" fill="{}"/>"#,
+        format_number(circle.cx),
+        format_number(circle.cy),
+        format_number(radius),
+        rgba_to_css(overlay.foreground_fill),
+    );
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{rect_element}{circle_element}</svg>
+"#,
+    );
+    let scene_graph = scene_graph(
+        "editable_rectangle_with_foreground_circle_layer",
+        vec![
+            scene_node_with_metadata(
+                "node_000",
+                "rectangle",
+                [
+                    ("x", serde_json::json!(rect.x)),
+                    ("y", serde_json::json!(rect.y)),
+                    ("width", serde_json::json!(rect.width)),
+                    ("height", serde_json::json!(rect.height)),
+                    ("amodal", serde_json::json!(true)),
+                    ("amodal_confidence", serde_json::json!(overlay.confidence)),
+                    ("occluded_by", serde_json::json!("node_001")),
+                    ("layer_index", serde_json::json!(0)),
+                    ("z_order", serde_json::json!(0)),
+                    ("construction", serde_json::json!("amodal_full_rectangle")),
+                    (
+                        "rejected_alternative",
+                        serde_json::json!("compound_cutout_base_region"),
+                    ),
+                ],
+            ),
+            scene_node_with_metadata(
+                "node_001",
+                "circle",
+                [
+                    ("cx", serde_json::json!(circle.cx)),
+                    ("cy", serde_json::json!(circle.cy)),
+                    ("r", serde_json::json!(radius)),
+                    ("occludes", serde_json::json!(["node_000"])),
+                    ("layer_index", serde_json::json!(1)),
+                    ("z_order", serde_json::json!(1)),
+                    ("construction", serde_json::json!("foreground_circle")),
+                ],
+            ),
+        ],
+    );
+    BaselineVectorization {
+        svg,
+        path_count: 2,
+        node_count: 8,
+        scene_graph,
     }
 }
 
@@ -900,6 +1567,212 @@ fn annotate_rectangle_repetition_group(group: &mut SceneGroup, rects: &[Rect]) {
     }
 }
 
+fn rectangle_component_group(group_id: &str, children: Vec<String>, rects: &[Rect]) -> SceneGroup {
+    let mut group = if is_lettering_like_rectangle_group(rects) {
+        let mut group = scene_group_with_metadata(
+            group_id,
+            children,
+            [
+                ("relationship", serde_json::json!("lettering_like_group")),
+                ("glyph_component_count", serde_json::json!(rects.len())),
+            ],
+        );
+        annotate_lettering_like_group(&mut group, rects);
+        group
+    } else {
+        let mut group = scene_group_with_metadata(
+            group_id,
+            children,
+            [
+                ("relationship", serde_json::json!("same_color_repetition")),
+                ("repeat_count", serde_json::json!(rects.len())),
+            ],
+        );
+        annotate_rectangle_repetition_group(&mut group, rects);
+        group
+    };
+    group.metadata.insert(
+        "source_components".to_owned(),
+        serde_json::json!("axis_aligned_rectangles"),
+    );
+    group
+}
+
+fn lettering_component_group(
+    group_id: &str,
+    children: Vec<String>,
+    components: &[ComponentPrimitive],
+) -> SceneGroup {
+    let bounds = components
+        .iter()
+        .map(|component| component.bounds())
+        .collect::<Vec<_>>();
+    let counter_count = components
+        .iter()
+        .filter(|component| matches!(component, ComponentPrimitive::RectCircleCutout(_)))
+        .count();
+    let mut group = scene_group_with_metadata(
+        group_id,
+        children,
+        [
+            ("relationship", serde_json::json!("lettering_like_group")),
+            ("glyph_component_count", serde_json::json!(components.len())),
+            ("counter_count", serde_json::json!(counter_count)),
+        ],
+    );
+    annotate_lettering_like_group(&mut group, &bounds);
+    group.metadata.insert(
+        "source_components".to_owned(),
+        serde_json::json!("axis_aligned_lettering_components"),
+    );
+    group
+}
+
+fn circle_component_group(
+    group_id: &str,
+    children: Vec<String>,
+    circles: &[Ellipse],
+) -> SceneGroup {
+    let mut group = scene_group_with_metadata(
+        group_id,
+        children,
+        [
+            ("relationship", serde_json::json!("same_color_repetition")),
+            ("repeat_count", serde_json::json!(circles.len())),
+        ],
+    );
+    annotate_circle_repetition_group(&mut group, circles);
+    group.metadata.insert(
+        "source_components".to_owned(),
+        serde_json::json!("axis_aligned_circles"),
+    );
+    group
+}
+
+fn annotate_lettering_like_group(group: &mut SceneGroup, rects: &[Rect]) {
+    let ordered = rects_ordered_by_x(rects);
+    let Some(first_rect) = ordered.first() else {
+        return;
+    };
+    let baseline_y = ordered
+        .iter()
+        .map(|rect| rect.y + rect.height)
+        .max()
+        .unwrap_or(first_rect.y + first_rect.height);
+    let min_gap = ordered
+        .windows(2)
+        .map(|pair| i64::from(pair[1].x) - i64::from(pair[0].x + pair[0].width))
+        .min()
+        .unwrap_or(0);
+    let max_gap = ordered
+        .windows(2)
+        .map(|pair| i64::from(pair[1].x) - i64::from(pair[0].x + pair[0].width))
+        .max()
+        .unwrap_or(0);
+
+    group
+        .metadata
+        .insert("baseline_y".to_owned(), serde_json::json!(baseline_y));
+    group.metadata.insert(
+        "baseline_aligned".to_owned(),
+        serde_json::json!(rects_share_baseline(&ordered, 4)),
+    );
+    group
+        .metadata
+        .insert("min_gap".to_owned(), serde_json::json!(min_gap));
+    group
+        .metadata
+        .insert("max_gap".to_owned(), serde_json::json!(max_gap));
+    group
+        .metadata
+        .insert("grouping_confidence".to_owned(), serde_json::json!(0.72));
+    group
+        .metadata
+        .insert("ocr_text".to_owned(), serde_json::Value::Null);
+}
+
+fn is_lettering_like_rectangle_group(rects: &[Rect]) -> bool {
+    if rects.len() < 4 {
+        return false;
+    }
+    let ordered = rects_ordered_by_x(rects);
+    if !rects_share_baseline(&ordered, 4) {
+        return false;
+    }
+    if ordered.windows(2).any(|pair| pair[0].x >= pair[1].x) {
+        return false;
+    }
+
+    let first = ordered[0];
+    let uniform_size = ordered
+        .iter()
+        .all(|rect| rect.width == first.width && rect.height == first.height);
+    let uniform_spacing = uniform_spacing(&ordered).is_some();
+    !uniform_size || !uniform_spacing
+}
+
+fn rects_ordered_by_x(rects: &[Rect]) -> Vec<Rect> {
+    let mut ordered = rects.to_vec();
+    ordered.sort_by_key(|rect| (rect.x, rect.y));
+    ordered
+}
+
+fn rects_share_baseline(rects: &[Rect], tolerance: u32) -> bool {
+    let Some(first) = rects.first() else {
+        return false;
+    };
+    let baseline = first.y + first.height;
+    rects
+        .iter()
+        .all(|rect| (rect.y + rect.height).abs_diff(baseline) <= tolerance)
+}
+
+fn annotate_circle_repetition_group(group: &mut SceneGroup, circles: &[Ellipse]) {
+    let Some(first_circle) = circles.first() else {
+        return;
+    };
+    let Some(first_child) = group.children.first() else {
+        return;
+    };
+
+    let uniform_size = circles.iter().all(|circle| {
+        (circle.rx - first_circle.rx).abs() <= 0.001 && (circle.ry - first_circle.ry).abs() <= 0.001
+    });
+    let spacing = uniform_circle_spacing(circles);
+    let instance_candidate = uniform_size && spacing.is_some() && circles.len() > 1;
+
+    group.metadata.insert(
+        "instance_candidate".to_owned(),
+        serde_json::json!(instance_candidate),
+    );
+    group
+        .metadata
+        .insert("prototype_node".to_owned(), serde_json::json!(first_child));
+    group.metadata.insert(
+        "instance_count".to_owned(),
+        serde_json::json!(circles.len()),
+    );
+    group
+        .metadata
+        .insert("uniform_size".to_owned(), serde_json::json!(uniform_size));
+
+    if let Some((dx, dy)) = spacing {
+        group
+            .metadata
+            .insert("uniform_spacing".to_owned(), serde_json::json!(true));
+        group
+            .metadata
+            .insert("spacing_dx".to_owned(), serde_json::json!(dx));
+        group
+            .metadata
+            .insert("spacing_dy".to_owned(), serde_json::json!(dy));
+    } else {
+        group
+            .metadata
+            .insert("uniform_spacing".to_owned(), serde_json::json!(false));
+    }
+}
+
 fn uniform_spacing(rects: &[Rect]) -> Option<(i64, i64)> {
     if rects.len() < 2 {
         return None;
@@ -915,6 +1788,23 @@ fn uniform_spacing(rects: &[Rect]) -> Option<(i64, i64)> {
         .all(|pair| {
             i64::from(pair[1].x) - i64::from(pair[0].x) == dx
                 && i64::from(pair[1].y) - i64::from(pair[0].y) == dy
+        })
+        .then_some((dx, dy))
+}
+
+fn uniform_circle_spacing(circles: &[Ellipse]) -> Option<(i64, i64)> {
+    if circles.len() < 2 {
+        return None;
+    }
+
+    let dx = (circles[1].cx - circles[0].cx).round() as i64;
+    let dy = (circles[1].cy - circles[0].cy).round() as i64;
+
+    circles
+        .windows(2)
+        .all(|pair| {
+            (pair[1].cx - pair[0].cx - dx as f64).abs() <= 0.001
+                && (pair[1].cy - pair[0].cy - dy as f64).abs() <= 0.001
         })
         .then_some((dx, dy))
 }
@@ -948,6 +1838,80 @@ fn detect_axis_aligned_rectangle_components(
     }
     rects.sort_by_key(|rect| (rect.y, rect.x));
     Some(rects)
+}
+
+fn detect_axis_aligned_circle_components(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<Vec<Ellipse>> {
+    let components = mask_components(mask, width, height);
+    if components.len() <= 1 {
+        return None;
+    }
+
+    let mut circles = Vec::with_capacity(components.len());
+    for (rect, _visible) in components {
+        let component_mask = mask_for_rect(mask, width, height, rect);
+        let circle = detect_solid_axis_aligned_ellipse(&component_mask, width, height)?;
+        if (circle.rx - circle.ry).abs() > 0.001 {
+            return None;
+        }
+        circles.push(circle);
+    }
+    circles.sort_by(|a, b| a.cy.total_cmp(&b.cy).then_with(|| a.cx.total_cmp(&b.cx)));
+    Some(circles)
+}
+
+fn detect_lettering_counter_components(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<Vec<ComponentPrimitive>> {
+    let components = mask_components(mask, width, height);
+    if components.len() < 4 {
+        return None;
+    }
+
+    let mut primitives = Vec::with_capacity(components.len());
+    let mut has_counter = false;
+    for (rect, visible) in components {
+        if visible == u64::from(rect.width) * u64::from(rect.height) {
+            primitives.push(ComponentPrimitive::Rectangle(rect));
+            continue;
+        }
+
+        let component_mask = mask_for_rect(mask, width, height, rect);
+        let cutout = detect_rect_with_circle_cutout(&component_mask, width, height)?;
+        has_counter = true;
+        primitives.push(ComponentPrimitive::RectCircleCutout(cutout));
+    }
+
+    if !has_counter {
+        return None;
+    }
+
+    primitives.sort_by_key(|component| {
+        let rect = component.bounds();
+        (rect.x, rect.y)
+    });
+    let bounds = primitives
+        .iter()
+        .map(|component| component.bounds())
+        .collect::<Vec<_>>();
+    is_lettering_like_rectangle_group(&bounds).then_some(primitives)
+}
+
+fn mask_for_rect(mask: &[u8], width: u32, height: u32, rect: Rect) -> Vec<u8> {
+    let mut component = vec![0; mask.len()];
+    for y in rect.y..(rect.y + rect.height) {
+        for x in rect.x..(rect.x + rect.width) {
+            let index = (y * width + x) as usize;
+            component[index] = mask[index];
+        }
+    }
+    debug_assert_eq!(component.len(), (width * height) as usize);
+    component
 }
 
 fn mask_components(mask: &[u8], width: u32, height: u32) -> Vec<(Rect, u64)> {
@@ -1264,6 +2228,38 @@ fn detect_upright_star(mask: &[u8], width: u32, height: u32) -> Option<Vec<Point
     }
 }
 
+fn detect_upright_hexagon(mask: &[u8], width: u32, height: u32) -> Option<Vec<Point>> {
+    let (rect, visible) = visible_bounding_rect(mask, width, height)?;
+    if rect.width < 32 || rect.height < 32 {
+        return None;
+    }
+
+    let aspect = f64::from(rect.width) / f64::from(rect.height);
+    let fill_ratio = visible as f64 / (f64::from(rect.width) * f64::from(rect.height));
+    if !(0.82..=0.90).contains(&aspect) || !(0.70..=0.80).contains(&fill_ratio) {
+        return None;
+    }
+
+    let x = f64::from(rect.x);
+    let y = f64::from(rect.y);
+    let w = f64::from(rect.width);
+    let h = f64::from(rect.height);
+    let points = vec![
+        point_from_f64(x + w / 2.0, y),
+        point_from_f64(x + w, y + h * 0.25),
+        point_from_f64(x + w, y + h * 0.75),
+        point_from_f64(x + w / 2.0, y + h),
+        point_from_f64(x, y + h * 0.75),
+        point_from_f64(x, y + h * 0.25),
+    ];
+
+    if polygon_matches_mask(mask, width, height, &points, 0.25, 0.01) {
+        Some(points)
+    } else {
+        None
+    }
+}
+
 fn detect_rect_with_circle_cutout(
     mask: &[u8],
     width: u32,
@@ -1433,7 +2429,233 @@ fn rect_circle_cutout_matches_mask(
         }
     }
 
-    union > 0 && mismatches as f64 / union as f64 <= 0.04
+    union > 0 && mismatches as f64 / union as f64 <= 0.09
+}
+
+fn detect_rectangle_behind_circle_overlay(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    color_tolerance: u8,
+) -> Option<RectangleBehindCircleOverlay> {
+    let seeds = dominant_opaque_color_seeds(raw)
+        .into_iter()
+        .take(2)
+        .collect::<Vec<_>>();
+    if seeds.len() < 2 {
+        return None;
+    }
+
+    let masks = seeds
+        .iter()
+        .map(|seed| color_family_mask(raw, *seed, color_tolerance))
+        .collect::<Vec<_>>();
+    let mut best: Option<RectangleBehindCircleOverlay> = None;
+
+    for base_index in 0..seeds.len() {
+        let Some(base_cutout) = detect_rect_with_circle_cutout(&masks[base_index], width, height)
+        else {
+            continue;
+        };
+        for foreground_index in 0..seeds.len() {
+            if foreground_index == base_index {
+                continue;
+            }
+            let Some(foreground_circle) =
+                detect_solid_axis_aligned_ellipse(&masks[foreground_index], width, height)
+            else {
+                continue;
+            };
+            if circle_axis_mismatch(foreground_circle) > 0.02 {
+                continue;
+            }
+            let Some(confidence) = overlay_circle_match_confidence(
+                base_cutout.circle,
+                foreground_circle,
+                base_cutout.rect,
+            ) else {
+                continue;
+            };
+            let candidate = RectangleBehindCircleOverlay {
+                base_rect: base_cutout.rect,
+                base_fill: seeds[base_index],
+                foreground_circle,
+                foreground_fill: seeds[foreground_index],
+                confidence,
+            };
+            if best
+                .as_ref()
+                .map(|current| candidate.confidence > current.confidence)
+                .unwrap_or(true)
+            {
+                best = Some(candidate);
+            }
+        }
+    }
+
+    best
+}
+
+fn overlay_circle_match_confidence(
+    cutout_circle: Ellipse,
+    foreground_circle: Ellipse,
+    base_rect: Rect,
+) -> Option<f64> {
+    let radius = (foreground_circle.rx + foreground_circle.ry) / 2.0;
+    let center_delta = ((cutout_circle.cx - foreground_circle.cx).powi(2)
+        + (cutout_circle.cy - foreground_circle.cy).powi(2))
+    .sqrt();
+    let radius_delta = ((cutout_circle.rx + cutout_circle.ry) / 2.0 - radius).abs();
+    if center_delta > 2.0 || radius_delta > 2.0 {
+        return None;
+    }
+    if foreground_circle.cx - radius < f64::from(base_rect.x) + 1.0
+        || foreground_circle.cy - radius < f64::from(base_rect.y) + 1.0
+        || foreground_circle.cx + radius > f64::from(base_rect.x + base_rect.width) - 1.0
+        || foreground_circle.cy + radius > f64::from(base_rect.y + base_rect.height) - 1.0
+    {
+        return None;
+    }
+
+    Some((1.0 - (center_delta + radius_delta) / 8.0).clamp(0.0, 1.0))
+}
+
+fn detect_circle_behind_rectangle_occlusion(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    color_tolerance: u8,
+) -> Option<CircleBehindRectOcclusion> {
+    best_circle_behind_rectangle_occlusion(raw, width, height, color_tolerance)
+        .filter(|occlusion| occlusion.confidence >= 0.985)
+}
+
+fn best_circle_behind_rectangle_occlusion(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    color_tolerance: u8,
+) -> Option<CircleBehindRectOcclusion> {
+    let seeds = dominant_opaque_color_seeds(raw);
+    if seeds.len() != 2 {
+        return None;
+    }
+
+    let masks = seeds
+        .iter()
+        .map(|seed| color_family_mask(raw, *seed, color_tolerance))
+        .collect::<Vec<_>>();
+    let mut best: Option<CircleBehindRectOcclusion> = None;
+
+    for rect_index in 0..seeds.len() {
+        let Some(occluder) = detect_solid_axis_aligned_rectangle(&masks[rect_index], width, height)
+        else {
+            continue;
+        };
+        for circle_index in 0..seeds.len() {
+            if circle_index == rect_index {
+                continue;
+            }
+            let Some(circle) =
+                infer_circle_occluded_by_rectangle(&masks[circle_index], width, height, occluder)
+            else {
+                continue;
+            };
+            let confidence = occluded_circle_visible_confidence(
+                &masks[circle_index],
+                width,
+                height,
+                circle,
+                occluder,
+            )?;
+            let candidate = CircleBehindRectOcclusion {
+                circle,
+                circle_fill: seeds[circle_index],
+                occluder,
+                occluder_fill: seeds[rect_index],
+                confidence,
+            };
+            if best
+                .as_ref()
+                .map(|current| candidate.confidence > current.confidence)
+                .unwrap_or(true)
+            {
+                best = Some(candidate);
+            }
+        }
+    }
+
+    best
+}
+
+fn infer_circle_occluded_by_rectangle(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    occluder: Rect,
+) -> Option<Ellipse> {
+    let (visible, visible_pixels) = visible_bounding_rect(mask, width, height)?;
+    if visible.width < 16 || visible.height < 16 {
+        return None;
+    }
+
+    let visible_right = visible.x + visible.width;
+    if visible_right.abs_diff(occluder.x) > 2 {
+        return None;
+    }
+    if visible.y < occluder.y.saturating_sub(2)
+        || visible.y + visible.height > occluder.y + occluder.height + 2
+    {
+        return None;
+    }
+
+    let radius = f64::from(visible.height) / 2.0;
+    let circle = Ellipse {
+        cx: f64::from(occluder.x),
+        cy: f64::from(visible.y) + radius,
+        rx: radius,
+        ry: radius,
+    };
+    let inferred_left = circle.cx - circle.rx;
+    if (inferred_left - f64::from(visible.x)).abs() > 2.0 {
+        return None;
+    }
+
+    let visible_ratio = visible_pixels as f64 / (std::f64::consts::PI * radius * radius);
+    if !(0.44..=0.56).contains(&visible_ratio) {
+        return None;
+    }
+
+    Some(circle)
+}
+
+fn occluded_circle_visible_confidence(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    circle: Ellipse,
+    occluder: Rect,
+) -> Option<f64> {
+    let mut mismatches = 0_u64;
+    let mut union = 0_u64;
+    for y in 0..height {
+        for x in 0..width {
+            let actual = is_on(mask, width, height, x, y);
+            let inside_occluder = x >= occluder.x
+                && y >= occluder.y
+                && x < occluder.x + occluder.width
+                && y < occluder.y + occluder.height;
+            let expected = point_inside_ellipse(x, y, circle, 0.0) && !inside_occluder;
+            if actual || expected {
+                union += 1;
+            }
+            if actual != expected {
+                mismatches += 1;
+            }
+        }
+    }
+
+    (union > 0).then_some(1.0 - mismatches as f64 / union as f64)
 }
 
 fn point_from_f64(x: f64, y: f64) -> Point {
@@ -2150,6 +3372,259 @@ mod tests {
     }
 
     #[test]
+    fn editable_color_segments_separate_icon_and_wordmark_groups() {
+        let width = 96;
+        let height = 32;
+        let icon = Ellipse {
+            cx: 16.0,
+            cy: 16.0,
+            rx: 8.0,
+            ry: 8.0,
+        };
+        let word_rects = [
+            Rect {
+                x: 34,
+                y: 8,
+                width: 5,
+                height: 20,
+            },
+            Rect {
+                x: 44,
+                y: 14,
+                width: 8,
+                height: 14,
+            },
+            Rect {
+                x: 58,
+                y: 6,
+                width: 5,
+                height: 22,
+            },
+            Rect {
+                x: 70,
+                y: 10,
+                width: 10,
+                height: 18,
+            },
+        ];
+        let raw = icon_wordmark_rgba(width, height, icon, &word_rects);
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+
+        assert_eq!(vectorization.path_count, 5);
+        assert_eq!(vectorization.node_count, 20);
+        assert!(
+            vectorization
+                .scene_graph
+                .nodes
+                .iter()
+                .any(|node| node.kind == "circle")
+        );
+        assert_eq!(
+            vectorization
+                .scene_graph
+                .nodes
+                .iter()
+                .filter(|node| node.kind == "rectangle")
+                .count(),
+            4
+        );
+        assert!(
+            vectorization
+                .scene_graph
+                .groups
+                .iter()
+                .any(|group| group.metadata["relationship"] == "icon_group")
+        );
+        assert!(
+            vectorization
+                .scene_graph
+                .groups
+                .iter()
+                .any(|group| group.metadata["relationship"] == "lettering_like_group")
+        );
+        assert!(!vectorization.svg.contains("<path"));
+    }
+
+    #[test]
+    fn lettering_counter_components_create_lettering_group_with_cutout() {
+        let width = 128;
+        let height = 48;
+        let counter_rect = Rect {
+            x: 8,
+            y: 8,
+            width: 24,
+            height: 32,
+        };
+        let counter = Ellipse {
+            cx: 20.0,
+            cy: 24.0,
+            rx: 7.0,
+            ry: 7.0,
+        };
+        let word_rects = [
+            Rect {
+                x: 42,
+                y: 14,
+                width: 8,
+                height: 26,
+            },
+            Rect {
+                x: 58,
+                y: 8,
+                width: 6,
+                height: 32,
+            },
+            Rect {
+                x: 72,
+                y: 18,
+                width: 14,
+                height: 22,
+            },
+            Rect {
+                x: 96,
+                y: 12,
+                width: 10,
+                height: 28,
+            },
+        ];
+        let raw = lettering_counter_rgba(width, height, counter_rect, counter, &word_rects);
+        let (mask, fill) = alpha_mask_and_dominant_fill(&raw);
+
+        let components = detect_lettering_counter_components(&mask, width, height).unwrap();
+        let vectorization =
+            lettering_component_primitives_vectorization(width, height, fill, &components);
+
+        assert_eq!(components.len(), 5);
+        assert!(matches!(
+            components[0],
+            ComponentPrimitive::RectCircleCutout(_)
+        ));
+        assert_eq!(vectorization.path_count, 5);
+        assert_eq!(vectorization.node_count, 24);
+        assert_eq!(
+            vectorization
+                .scene_graph
+                .nodes
+                .iter()
+                .filter(|node| node.kind == "compound_path")
+                .count(),
+            1
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["relationship"],
+            "lettering_like_group"
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["counter_count"],
+            1
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["cutout_count"],
+            1
+        );
+        assert!(vectorization.svg.contains("fill-rule=\"evenodd\""));
+    }
+
+    #[test]
+    fn detects_circle_behind_rectangle_occlusion() {
+        let width = 512;
+        let height = 512;
+        let circle = Ellipse {
+            cx: 224.0,
+            cy: 256.0,
+            rx: 128.0,
+            ry: 128.0,
+        };
+        let rect = Rect {
+            x: 224,
+            y: 128,
+            width: 176,
+            height: 256,
+        };
+        let raw = occlusion_rgba(width, height, circle, rect);
+
+        let occlusion = detect_circle_behind_rectangle_occlusion(&raw, width, height, 0).unwrap();
+        assert_eq!(occlusion.occluder, rect);
+        assert_eq!(occlusion.circle.cx, 224.0);
+        assert_eq!(occlusion.circle.cy, 256.0);
+        assert_eq!(occlusion.circle.rx, 128.0);
+        assert!(occlusion.confidence > 0.99);
+
+        let vectorization =
+            circle_behind_rectangle_occlusion_vectorization(width, height, occlusion)
+                .with_editability_metadata();
+        assert_eq!(vectorization.path_count, 2);
+        assert_eq!(vectorization.node_count, 8);
+        assert!(
+            vectorization.svg.find("<circle").unwrap() < vectorization.svg.find("<rect").unwrap()
+        );
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "circle");
+        assert_eq!(vectorization.scene_graph.nodes[0].metadata["amodal"], true);
+        assert_eq!(vectorization.scene_graph.nodes[0].metadata["z_order"], 0);
+        assert_eq!(vectorization.scene_graph.nodes[1].kind, "rectangle");
+        assert_eq!(vectorization.scene_graph.nodes[1].metadata["z_order"], 1);
+    }
+
+    #[test]
+    fn visible_remainder_fallback_records_amodal_uncertainty() {
+        let raw = vec![
+            31, 111, 235, 255, 31, 111, 235, 255, 215, 58, 73, 255, 215, 58, 73, 255,
+        ];
+
+        let fallback = visible_remainder_occlusion_fallback_from_rgba(&raw, 4, 1, 0, 0.42);
+        assert_eq!(
+            fallback.scene_graph.scene_id,
+            "visible_remainder_occlusion_fallback"
+        );
+        assert_eq!(
+            fallback.scene_graph.metadata["amodal_reconstruction"],
+            "fallback_visible_remainder"
+        );
+        assert_eq!(fallback.scene_graph.metadata["amodal_uncertainty"], true);
+        assert_eq!(fallback.scene_graph.metadata["amodal_confidence"], 0.42);
+    }
+
+    #[test]
+    fn degraded_fragmented_color_circle_uses_alpha_geometry_fallback() {
+        let width = 64;
+        let height = 64;
+        let circle = Ellipse {
+            cx: 32.0,
+            cy: 32.0,
+            rx: 18.0,
+            ry: 18.0,
+        };
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                if point_inside_ellipse(x, y, circle, 0.0) {
+                    raw.extend_from_slice(&[
+                        80 + ((x + y) % 24) as u8,
+                        40 + ((x * 3 + y) % 24) as u8,
+                        180 + ((x + y * 5) % 24) as u8,
+                        255,
+                    ]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+
+        let vectorization = degraded_alpha_primitive_from_rgba(&raw, width, height, 16).unwrap();
+
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_degraded_alpha_primitive"
+        );
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "circle");
+        assert_eq!(
+            vectorization.scene_graph.metadata["degradation_fallback"],
+            "alpha_geometry_from_fragmented_color"
+        );
+    }
+
+    #[test]
     fn editable_single_color_components_recover_rectangles() {
         let width = 8;
         let height = 4;
@@ -2247,6 +3722,69 @@ mod tests {
     }
 
     #[test]
+    fn editable_single_color_components_recover_circles() {
+        let width = 128;
+        let height = 64;
+        let mut mask = vec![0; (width * height) as usize];
+        for circle in [
+            Ellipse {
+                cx: 32.0,
+                cy: 32.0,
+                rx: 16.0,
+                ry: 16.0,
+            },
+            Ellipse {
+                cx: 96.0,
+                cy: 32.0,
+                rx: 16.0,
+                ry: 16.0,
+            },
+        ] {
+            for y in 0..height {
+                for x in 0..width {
+                    if point_inside_ellipse(x, y, circle, 0.0) {
+                        mask[(y * width + x) as usize] = 255;
+                    }
+                }
+            }
+        }
+
+        let circles = detect_axis_aligned_circle_components(&mask, width, height).unwrap();
+        assert_eq!(circles.len(), 2);
+
+        let vectorization =
+            circle_components_vectorization(width, height, [9, 105, 218, 255], &circles);
+        assert_eq!(vectorization.path_count, 2);
+        assert_eq!(vectorization.node_count, 8);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_circle_components"
+        );
+        assert!(
+            vectorization
+                .scene_graph
+                .nodes
+                .iter()
+                .all(|node| node.kind == "circle")
+        );
+        assert!(
+            vectorization
+                .scene_graph
+                .nodes
+                .iter()
+                .all(|node| node.parent_group.as_deref() == Some("group_000"))
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["relationship"],
+            "same_color_repetition"
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["instance_candidate"],
+            true
+        );
+    }
+
+    #[test]
     fn repetition_group_rejects_non_uniform_spacing_as_instance_candidate() {
         let rects = vec![
             Rect {
@@ -2287,6 +3825,88 @@ mod tests {
     }
 
     #[test]
+    fn lettering_like_rectangles_create_lettering_group() {
+        let rects = vec![
+            Rect {
+                x: 88,
+                y: 184,
+                width: 32,
+                height: 144,
+            },
+            Rect {
+                x: 136,
+                y: 232,
+                width: 48,
+                height: 96,
+            },
+            Rect {
+                x: 204,
+                y: 176,
+                width: 28,
+                height: 152,
+            },
+            Rect {
+                x: 252,
+                y: 208,
+                width: 64,
+                height: 120,
+            },
+            Rect {
+                x: 336,
+                y: 192,
+                width: 40,
+                height: 136,
+            },
+        ];
+
+        assert!(is_lettering_like_rectangle_group(&rects));
+        let vectorization = rectangles_vectorization(512, 512, [36, 41, 47, 255], &rects);
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["relationship"],
+            "lettering_like_group"
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["baseline_y"],
+            328
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["ocr_text"],
+            serde_json::Value::Null
+        );
+    }
+
+    #[test]
+    fn uniform_rectangles_remain_repetition_group() {
+        let rects = vec![
+            Rect {
+                x: 88,
+                y: 160,
+                width: 80,
+                height: 192,
+            },
+            Rect {
+                x: 216,
+                y: 160,
+                width: 80,
+                height: 192,
+            },
+            Rect {
+                x: 344,
+                y: 160,
+                width: 80,
+                height: 192,
+            },
+        ];
+
+        assert!(!is_lettering_like_rectangle_group(&rects));
+        let vectorization = rectangles_vectorization(512, 512, [9, 105, 218, 255], &rects);
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["relationship"],
+            "same_color_repetition"
+        );
+    }
+
+    #[test]
     fn faithful_baseline_keeps_single_color_as_one_path() {
         let raw = vec![
             31, 111, 235, 255, 31, 111, 235, 255, 31, 111, 235, 255, 31, 111, 235, 255,
@@ -2294,6 +3914,59 @@ mod tests {
         let vectorization = color_segment_baseline_from_rgba(&raw, 2, 2, 0);
         assert_eq!(vectorization.path_count, 1);
         assert_eq!(vectorization.node_count, 4);
+    }
+
+    #[test]
+    fn background_normalization_recovers_composited_edge_alpha() {
+        let raw = vec![
+            255, 255, 255, 255, // background
+            143, 183, 245, 255, // 50% #1f6feb over white
+            31, 111, 235, 255, // foreground
+            31, 111, 235, 255, // foreground
+        ];
+
+        let normalized = normalize_vectorize_input(
+            raw,
+            VectorizeOptions {
+                background: Some([255, 255, 255]),
+                color_tolerance: 8,
+            },
+        );
+
+        assert_eq!(&normalized[0..4], &[255, 255, 255, 0]);
+        assert_eq!(&normalized[4..7], &[31, 111, 235]);
+        assert!((120..=136).contains(&normalized[7]));
+        assert_eq!(&normalized[8..12], &[31, 111, 235, 255]);
+        assert_eq!(
+            dominant_opaque_color_seeds(&normalized),
+            vec![[31, 111, 235, 255]]
+        );
+    }
+
+    #[test]
+    fn background_normalization_ignores_low_contrast_channels() {
+        let raw = vec![
+            15, 23, 42, 255, // background
+            45, 44, 42, 255, // low-alpha #fbbf24 over dark background
+            251, 191, 36, 255, // foreground
+            251, 191, 36, 255, // foreground
+        ];
+
+        let normalized = normalize_vectorize_input(
+            raw,
+            VectorizeOptions {
+                background: Some([15, 23, 42]),
+                color_tolerance: 8,
+            },
+        );
+
+        assert_eq!(&normalized[0..4], &[15, 23, 42, 0]);
+        assert_eq!(&normalized[4..7], &[251, 191, 36]);
+        assert!((24..=40).contains(&normalized[7]));
+        assert_eq!(
+            dominant_opaque_color_seeds(&normalized),
+            vec![[251, 191, 36, 255]]
+        );
     }
 
     #[test]
@@ -2562,6 +4235,59 @@ mod tests {
     }
 
     #[test]
+    fn detects_rectangle_behind_foreground_circle_as_layers() {
+        let width = 96;
+        let height = 96;
+        let rect = Rect {
+            x: 16,
+            y: 18,
+            width: 64,
+            height: 60,
+        };
+        let circle = Ellipse {
+            cx: 48.0,
+            cy: 48.0,
+            rx: 14.0,
+            ry: 14.0,
+        };
+        let base_fill = [29, 78, 216, 255];
+        let foreground_fill = [249, 115, 22, 255];
+        let raw =
+            rectangle_circle_overlay_rgba(width, height, rect, circle, base_fill, foreground_fill);
+
+        let overlay = detect_rectangle_behind_circle_overlay(&raw, width, height, 0).unwrap();
+        assert_eq!(overlay.base_rect, rect);
+        assert_eq!(overlay.base_fill, base_fill);
+        assert_eq!(overlay.foreground_fill, foreground_fill);
+        assert!(overlay.confidence > 0.9);
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_rectangle_with_foreground_circle_layer"
+        );
+        assert_eq!(vectorization.path_count, 2);
+        assert_eq!(vectorization.node_count, 8);
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "rectangle");
+        assert_eq!(vectorization.scene_graph.nodes[1].kind, "circle");
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["amodal"],
+            serde_json::json!(true)
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["z_order"],
+            serde_json::json!(0)
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[1].metadata["z_order"],
+            serde_json::json!(1)
+        );
+        assert!(vectorization.svg.contains("<rect"));
+        assert!(vectorization.svg.contains("<circle"));
+        assert!(!vectorization.svg.contains("fill-rule=\"evenodd\""));
+    }
+
+    #[test]
     fn verifies_simple_polygon_against_mask() {
         let width = 8;
         let height = 8;
@@ -2601,6 +4327,23 @@ mod tests {
         let mask = rasterize_polygon_mask(width, height, &pentagon);
         let detected = detect_upright_pentagon(&mask, width, height).unwrap();
         assert_eq!(detected.len(), 5);
+    }
+
+    #[test]
+    fn detects_upright_hexagon() {
+        let width = 512;
+        let height = 512;
+        let hexagon = vec![
+            Point { x: 256, y: 88 },
+            Point { x: 400, y: 172 },
+            Point { x: 400, y: 340 },
+            Point { x: 256, y: 424 },
+            Point { x: 112, y: 340 },
+            Point { x: 112, y: 172 },
+        ];
+        let mask = rasterize_polygon_mask(width, height, &hexagon);
+        let detected = detect_upright_hexagon(&mask, width, height).unwrap();
+        assert_eq!(detected.len(), 6);
     }
 
     #[test]
@@ -2709,6 +4452,106 @@ mod tests {
             Point { x: 4, y: 4 },
         ];
         assert_eq!(simplify_polygon(points, 1.0).len(), 3);
+    }
+
+    fn occlusion_rgba(width: u32, height: u32, circle: Ellipse, rect: Rect) -> Vec<u8> {
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let inside_rect = x >= rect.x
+                    && y >= rect.y
+                    && x < rect.x + rect.width
+                    && y < rect.y + rect.height;
+                if inside_rect {
+                    raw.extend_from_slice(&[215, 58, 73, 255]);
+                } else if point_inside_ellipse(x, y, circle, 0.0) {
+                    raw.extend_from_slice(&[31, 111, 235, 255]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+        raw
+    }
+
+    fn rectangle_circle_overlay_rgba(
+        width: u32,
+        height: u32,
+        rect: Rect,
+        circle: Ellipse,
+        base_fill: [u8; 4],
+        foreground_fill: [u8; 4],
+    ) -> Vec<u8> {
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                if point_inside_ellipse(x, y, circle, 0.0) {
+                    raw.extend_from_slice(&foreground_fill);
+                } else if x >= rect.x
+                    && y >= rect.y
+                    && x < rect.x + rect.width
+                    && y < rect.y + rect.height
+                {
+                    raw.extend_from_slice(&base_fill);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+        raw
+    }
+
+    fn icon_wordmark_rgba(width: u32, height: u32, icon: Ellipse, word_rects: &[Rect]) -> Vec<u8> {
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                if point_inside_ellipse(x, y, icon, 0.0) {
+                    raw.extend_from_slice(&[9, 105, 218, 255]);
+                } else if word_rects.iter().any(|rect| {
+                    x >= rect.x
+                        && y >= rect.y
+                        && x < rect.x + rect.width
+                        && y < rect.y + rect.height
+                }) {
+                    raw.extend_from_slice(&[36, 41, 47, 255]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+        raw
+    }
+
+    fn lettering_counter_rgba(
+        width: u32,
+        height: u32,
+        counter_rect: Rect,
+        counter: Ellipse,
+        word_rects: &[Rect],
+    ) -> Vec<u8> {
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let inside_counter_rect = x >= counter_rect.x
+                    && y >= counter_rect.y
+                    && x < counter_rect.x + counter_rect.width
+                    && y < counter_rect.y + counter_rect.height;
+                let inside_word_rect = word_rects.iter().any(|rect| {
+                    x >= rect.x
+                        && y >= rect.y
+                        && x < rect.x + rect.width
+                        && y < rect.y + rect.height
+                });
+                if (inside_counter_rect && !point_inside_ellipse(x, y, counter, 0.0))
+                    || inside_word_rect
+                {
+                    raw.extend_from_slice(&[36, 41, 47, 255]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+        raw
     }
 
     fn rasterize_polygon_mask(width: u32, height: u32, polygon: &[Point]) -> Vec<u8> {

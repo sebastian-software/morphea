@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#ffffff" fill-opacity="0"/>
+  <path id="shape_000" fill="#24292f" fill-rule="evenodd" d="M80 176 H144 V328 H80 Z M112 220 A28 28 0 1 0 112 276 A28 28 0 1 0 112 220 Z"/>
+  <rect id="shape_001" x="184" y="208" width="32" height="120" fill="#24292f"/>
+  <rect id="shape_002" x="240" y="176" width="28" height="152" fill="#24292f"/>
+  <rect id="shape_003" x="292" y="232" width="56" height="96" fill="#24292f"/>
+  <rect id="shape_004" x="376" y="192" width="40" height="136" fill="#24292f"/>
+</svg>

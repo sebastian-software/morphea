@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "degradation-compression-circle",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#7c3aed"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "circle",
+      "expected_strategy": "primitive-circle",
+      "params": {},
+      "fill": "#7c3aed",
+      "visible_mask": "masks/visible_shape_000.png"
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 0
+  },
+  "metadata": {}
+}

@@ -1,7 +1,7 @@
 use crate::fixtures::GroundTruth;
 use crate::schema::{
-    ArtifactKind, ArtifactRef, CorrectionOperation, CorrectionOperationType, CorrectionTarget,
-    CorrectionTargetKind, Metadata, SCHEMA_VERSION, default_schema_version,
+    ArtifactKind, ArtifactRef, BoundingBox, CorrectionOperation, CorrectionOperationType,
+    CorrectionTarget, CorrectionTargetKind, Metadata, SCHEMA_VERSION, default_schema_version,
     validate_schema_version,
 };
 use image::{ImageBuffer, Rgba, imageops::FilterType};
@@ -35,6 +35,8 @@ pub struct LayerMaskBundle {
     pub image: ImageEvidence,
     pub palette: Vec<PaletteEntry>,
     pub segments: Vec<SegmentMask>,
+    #[serde(default)]
+    pub material_regions: Vec<MaterialRegion>,
     pub overlays: Vec<ArtifactRef>,
     pub correction_operations: Vec<crate::schema::CorrectionOperation>,
     #[serde(default)]
@@ -103,10 +105,25 @@ pub struct SegmentMask {
     pub mask: Option<ArtifactRef>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MaterialRegion {
+    pub region_id: String,
+    pub kind: String,
+    pub strategy: String,
+    pub bbox: BoundingBox,
+    pub pixel_count: u64,
+    pub confidence: f64,
+    #[serde(default)]
+    pub source_segment_ids: Vec<String>,
+    #[serde(default)]
+    pub metadata: Metadata,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LayerMaskOptions {
     pub max_palette_entries: usize,
     pub color_tolerance: u8,
+    pub background: Option<[u8; 3]>,
     pub emit_masks: bool,
     pub emit_overlay: bool,
 }
@@ -116,6 +133,7 @@ impl Default for LayerMaskOptions {
         Self {
             max_palette_entries: 16,
             color_tolerance: 8,
+            background: None,
             emit_masks: true,
             emit_overlay: true,
         }
@@ -133,6 +151,10 @@ pub fn analyze_raster_to_layer_mask_bundle(
         .to_rgba8();
     let (width, height) = image.dimensions();
     let raw = image.as_raw();
+    let ignored_background_pixels =
+        count_ignored_background_pixels(raw, options.background, options.color_tolerance);
+    let effective_raw = raster_evidence_input(raw, options.background, options.color_tolerance);
+    let raw = effective_raw.as_slice();
 
     let mut transparent_pixels = 0_u64;
     let mut uncertain_pixels = 0_u64;
@@ -173,11 +195,13 @@ pub fn analyze_raster_to_layer_mask_bundle(
     let opaque_visible_pixels = visible_pixels.saturating_sub(uncertain_pixels);
     let partial_alpha_ratio = ratio(uncertain_pixels, visible_pixels);
     let artifact_risk_ratio = ratio(artifact_risk_pixels, visible_pixels);
+    let material_regions = detect_deferred_material_regions(raw, width, height, visible_pixels);
     let correction_operations = correction_operations_for_evidence(
         uncertain_pixels,
         artifact_risk_pixels,
         partial_alpha_ratio,
         artifact_risk_ratio,
+        &material_regions,
     );
     let mut segments = Vec::with_capacity(segment_seeds.len());
     let mut overlays = vec![];
@@ -250,12 +274,13 @@ pub fn analyze_raster_to_layer_mask_bundle(
             });
 
             let ignored_background_path = output_dir.join("ignored-background.png");
-            write_alpha_class_png(
+            write_ignored_background_png(
                 &ignored_background_path,
-                raw,
+                image.as_raw(),
                 width,
                 height,
-                AlphaClass::Transparent,
+                options.background,
+                options.color_tolerance,
             )?;
             overlays.push(ArtifactRef {
                 kind: ArtifactKind::LayerMaskBundle,
@@ -291,6 +316,18 @@ pub fn analyze_raster_to_layer_mask_bundle(
                 height: Some(height),
                 sha256: None,
             });
+
+            if !material_regions.is_empty() {
+                let material_path = output_dir.join("deferred-material.png");
+                write_deferred_material_png(&material_path, raw, width, height)?;
+                overlays.push(ArtifactRef {
+                    kind: ArtifactKind::LayerMaskBundle,
+                    path: material_path.display().to_string(),
+                    width: Some(width),
+                    height: Some(height),
+                    sha256: None,
+                });
+            }
         }
     }
 
@@ -319,10 +356,127 @@ pub fn analyze_raster_to_layer_mask_bundle(
         },
         palette,
         segments,
+        material_regions,
         overlays,
         correction_operations,
-        metadata: Metadata::new(),
+        metadata: background_metadata(options.background, ignored_background_pixels),
     })
+}
+
+fn raster_evidence_input(raw: &[u8], background: Option<[u8; 3]>, tolerance: u8) -> Vec<u8> {
+    let mut effective = raw.to_vec();
+    if let Some(background) = background {
+        for pixel in effective.chunks_exact_mut(4) {
+            if pixel[3] != 0 && rgb_matches_background(pixel, background, tolerance) {
+                pixel[3] = 0;
+            }
+        }
+        recover_background_composited_alpha(&mut effective, background, tolerance);
+    }
+    effective
+}
+
+fn recover_background_composited_alpha(raw: &mut [u8], background: [u8; 3], tolerance: u8) {
+    let Some(foreground) = dominant_visible_rgba(raw) else {
+        return;
+    };
+    for pixel in raw.chunks_exact_mut(4) {
+        if pixel[3] == 0 {
+            continue;
+        }
+        if rgb_within_tolerance(pixel, foreground, tolerance) {
+            pixel[0] = foreground[0];
+            pixel[1] = foreground[1];
+            pixel[2] = foreground[2];
+            pixel[3] = 255;
+            continue;
+        }
+        let Some(alpha) = estimate_background_composite_alpha(pixel, foreground, background) else {
+            continue;
+        };
+        pixel[0] = foreground[0];
+        pixel[1] = foreground[1];
+        pixel[2] = foreground[2];
+        pixel[3] = alpha;
+    }
+}
+
+fn dominant_visible_rgba(raw: &[u8]) -> Option<[u8; 4]> {
+    let mut counts: BTreeMap<[u8; 4], u64> = BTreeMap::new();
+    for pixel in raw.chunks_exact(4) {
+        if pixel[3] == 0 {
+            continue;
+        }
+        *counts
+            .entry([pixel[0], pixel[1], pixel[2], pixel[3]])
+            .or_default() += 1;
+    }
+    counts
+        .into_iter()
+        .max_by(|(left_color, left_count), (right_color, right_count)| {
+            left_count
+                .cmp(right_count)
+                .then_with(|| right_color.cmp(left_color))
+        })
+        .map(|(color, _)| color)
+}
+
+fn estimate_background_composite_alpha(
+    pixel: &[u8],
+    foreground: [u8; 4],
+    background: [u8; 3],
+) -> Option<u8> {
+    let mut alphas = vec![];
+    for channel in 0..3 {
+        let foreground_delta = f64::from(foreground[channel]) - f64::from(background[channel]);
+        if foreground_delta.abs() < 16.0 {
+            if pixel[channel].abs_diff(background[channel]) > 16
+                && pixel[channel].abs_diff(foreground[channel]) > 16
+            {
+                return None;
+            }
+            continue;
+        }
+        let composite_delta = f64::from(pixel[channel]) - f64::from(background[channel]);
+        let alpha = composite_delta / foreground_delta;
+        if !(-0.02..=1.02).contains(&alpha) {
+            return None;
+        }
+        alphas.push(alpha.clamp(0.0, 1.0));
+    }
+    if alphas.is_empty() {
+        return None;
+    }
+
+    let mean = alphas.iter().sum::<f64>() / alphas.len() as f64;
+    if alphas.iter().any(|alpha| (alpha - mean).abs() > 0.08) {
+        return None;
+    }
+    Some((mean * 255.0).round().clamp(1.0, 255.0) as u8)
+}
+
+fn count_ignored_background_pixels(raw: &[u8], background: Option<[u8; 3]>, tolerance: u8) -> u64 {
+    let Some(background) = background else {
+        return 0;
+    };
+    raw.chunks_exact(4)
+        .filter(|pixel| pixel[3] != 0 && rgb_matches_background(pixel, background, tolerance))
+        .count() as u64
+}
+
+fn background_metadata(background: Option<[u8; 3]>, ignored_background_pixels: u64) -> Metadata {
+    let mut metadata = Metadata::new();
+    if let Some(background) = background {
+        metadata.insert(
+            "ignored_background".to_owned(),
+            serde_json::json!(rgb_to_hex(background)),
+        );
+        metadata.insert(
+            "ignored_background_pixels".to_owned(),
+            serde_json::json!(ignored_background_pixels),
+        );
+    }
+    metadata
 }
 
 fn ratio(part: u64, total: u64) -> f64 {
@@ -338,44 +492,85 @@ fn correction_operations_for_evidence(
     artifact_risk_pixels: u64,
     partial_alpha_ratio: f64,
     artifact_risk_ratio: f64,
+    material_regions: &[MaterialRegion],
 ) -> Vec<CorrectionOperation> {
-    if uncertain_pixels == 0 && artifact_risk_pixels == 0 {
-        return vec![];
+    let mut operations = vec![];
+
+    if uncertain_pixels != 0 || artifact_risk_pixels != 0 {
+        let mut metadata = Metadata::new();
+        metadata.insert(
+            "partial_alpha_pixels".to_owned(),
+            serde_json::json!(uncertain_pixels),
+        );
+        metadata.insert(
+            "artifact_risk_pixels".to_owned(),
+            serde_json::json!(artifact_risk_pixels),
+        );
+        metadata.insert(
+            "partial_alpha_ratio".to_owned(),
+            serde_json::json!(partial_alpha_ratio),
+        );
+        metadata.insert(
+            "artifact_risk_ratio".to_owned(),
+            serde_json::json!(artifact_risk_ratio),
+        );
+
+        operations.push(CorrectionOperation {
+            schema_version: default_schema_version(),
+            operation_id: "op_annotate_uncertainty_000".to_owned(),
+            operation_type: CorrectionOperationType::AnnotateUncertainty,
+            inputs: vec![],
+            outputs: vec![CorrectionTarget {
+                target_id: "region_artifact_risk".to_owned(),
+                kind: CorrectionTargetKind::Region,
+            }],
+            rationale: Some(
+                "Partial-alpha or palette-unassigned pixels need review before treating boundary evidence as real geometry."
+                    .to_owned(),
+            ),
+            metadata,
+        });
     }
 
-    let mut metadata = Metadata::new();
-    metadata.insert(
-        "partial_alpha_pixels".to_owned(),
-        serde_json::json!(uncertain_pixels),
-    );
-    metadata.insert(
-        "artifact_risk_pixels".to_owned(),
-        serde_json::json!(artifact_risk_pixels),
-    );
-    metadata.insert(
-        "partial_alpha_ratio".to_owned(),
-        serde_json::json!(partial_alpha_ratio),
-    );
-    metadata.insert(
-        "artifact_risk_ratio".to_owned(),
-        serde_json::json!(artifact_risk_ratio),
-    );
+    for (index, region) in material_regions.iter().enumerate() {
+        let mut metadata = Metadata::new();
+        metadata.insert("material_kind".to_owned(), serde_json::json!(region.kind));
+        metadata.insert("strategy".to_owned(), serde_json::json!(region.strategy));
+        metadata.insert(
+            "confidence".to_owned(),
+            serde_json::json!(region.confidence),
+        );
+        metadata.insert(
+            "pixel_count".to_owned(),
+            serde_json::json!(region.pixel_count),
+        );
+        metadata.insert(
+            "bbox".to_owned(),
+            serde_json::json!({
+                "x": region.bbox.x,
+                "y": region.bbox.y,
+                "width": region.bbox.width,
+                "height": region.bbox.height,
+            }),
+        );
+        operations.push(CorrectionOperation {
+            schema_version: default_schema_version(),
+            operation_id: format!("op_defer_material_{index:03}"),
+            operation_type: CorrectionOperationType::AnnotateUncertainty,
+            inputs: vec![],
+            outputs: vec![CorrectionTarget {
+                target_id: region.region_id.clone(),
+                kind: CorrectionTargetKind::Region,
+            }],
+            rationale: Some(
+                "Smooth multi-color material should be deferred instead of traced into path bands."
+                    .to_owned(),
+            ),
+            metadata,
+        });
+    }
 
-    vec![CorrectionOperation {
-        schema_version: default_schema_version(),
-        operation_id: "op_annotate_uncertainty_000".to_owned(),
-        operation_type: CorrectionOperationType::AnnotateUncertainty,
-        inputs: vec![],
-        outputs: vec![CorrectionTarget {
-            target_id: "region_artifact_risk".to_owned(),
-            kind: CorrectionTargetKind::Region,
-        }],
-        rationale: Some(
-            "Partial-alpha or palette-unassigned pixels need review before treating boundary evidence as real geometry."
-                .to_owned(),
-        ),
-        metadata,
-    }]
+    operations
 }
 
 pub fn write_layer_mask_bundle(
@@ -496,6 +691,503 @@ fn mask_iou(a: &[u8], b: &[u8]) -> f64 {
     }
 }
 
+fn detect_deferred_material_regions(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    visible_pixels: u64,
+) -> Vec<MaterialRegion> {
+    if visible_pixels < 1024 {
+        return vec![];
+    }
+
+    let Some(bbox) = visible_bbox(raw, width, height) else {
+        return vec![];
+    };
+    if let Some(region) = detect_shadow_material_region(raw, width, height, visible_pixels, bbox) {
+        return vec![region];
+    }
+    if let Some(region) =
+        detect_transparency_material_region(raw, width, height, visible_pixels, bbox)
+    {
+        return vec![region];
+    }
+    if let Some(region) =
+        detect_raster_unsuitable_material_region(raw, width, height, visible_pixels, bbox)
+    {
+        return vec![region];
+    }
+
+    let distinct_rgb_count = distinct_visible_rgb_count(raw);
+    let dominant_ratio = dominant_visible_rgb_ratio(raw, visible_pixels);
+    if distinct_rgb_count < 24 || dominant_ratio > 0.15 {
+        return vec![];
+    }
+
+    let (axis_hint, axis_delta) = gradient_axis_hint(raw, width, bbox);
+    if axis_delta < 48.0 {
+        return vec![];
+    }
+
+    let confidence = ((distinct_rgb_count as f64 / 128.0).min(1.0) * 0.65
+        + (1.0 - dominant_ratio).clamp(0.0, 1.0) * 0.35)
+        .clamp(0.0, 1.0);
+    let mut metadata = Metadata::new();
+    metadata.insert(
+        "distinct_visible_rgb_count".to_owned(),
+        serde_json::json!(distinct_rgb_count),
+    );
+    metadata.insert(
+        "dominant_visible_rgb_ratio".to_owned(),
+        serde_json::json!(dominant_ratio),
+    );
+    metadata.insert("axis_hint".to_owned(), serde_json::json!(axis_hint));
+    metadata.insert("axis_color_delta".to_owned(), serde_json::json!(axis_delta));
+
+    vec![MaterialRegion {
+        region_id: "material_000".to_owned(),
+        kind: "gradient".to_owned(),
+        strategy: "defer_material".to_owned(),
+        bbox,
+        pixel_count: visible_pixels,
+        confidence,
+        source_segment_ids: vec![],
+        metadata,
+    }]
+}
+
+fn detect_raster_unsuitable_material_region(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    visible_pixels: u64,
+    bbox: BoundingBox,
+) -> Option<MaterialRegion> {
+    let distinct_rgb_count = distinct_visible_rgb_count(raw);
+    let dominant_ratio = dominant_visible_rgb_ratio(raw, visible_pixels);
+    let max_rgb_range = max_visible_rgb_channel_range(raw);
+    let texture = visible_neighbor_texture(raw, width, height, bbox);
+
+    if distinct_rgb_count < 48
+        || dominant_ratio > 0.08
+        || max_rgb_range < 96
+        || texture.mean_delta < 8.0
+        || texture.high_contrast_ratio < 0.06
+    {
+        return None;
+    }
+
+    let distinct_score = (distinct_rgb_count as f64 / 512.0).min(1.0);
+    let range_score = (max_rgb_range as f64 / 192.0).min(1.0);
+    let texture_score = (texture.mean_delta / 32.0).min(1.0);
+    let confidence =
+        (distinct_score * 0.35 + range_score * 0.25 + texture_score * 0.40).clamp(0.0, 1.0);
+    let mut metadata = Metadata::new();
+    metadata.insert(
+        "distinct_visible_rgb_count".to_owned(),
+        serde_json::json!(distinct_rgb_count),
+    );
+    metadata.insert(
+        "dominant_visible_rgb_ratio".to_owned(),
+        serde_json::json!(dominant_ratio),
+    );
+    metadata.insert(
+        "max_rgb_channel_range".to_owned(),
+        serde_json::json!(max_rgb_range),
+    );
+    metadata.insert(
+        "mean_neighbor_rgb_delta".to_owned(),
+        serde_json::json!(texture.mean_delta),
+    );
+    metadata.insert(
+        "high_contrast_neighbor_ratio".to_owned(),
+        serde_json::json!(texture.high_contrast_ratio),
+    );
+
+    Some(MaterialRegion {
+        region_id: "material_000".to_owned(),
+        kind: "raster_unsuitable".to_owned(),
+        strategy: "raster_fallback".to_owned(),
+        bbox,
+        pixel_count: visible_pixels,
+        confidence,
+        source_segment_ids: vec![],
+        metadata,
+    })
+}
+
+fn detect_transparency_material_region(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    visible_pixels: u64,
+    fallback_bbox: BoundingBox,
+) -> Option<MaterialRegion> {
+    let partial_alpha_pixels = count_partial_alpha_pixels(raw);
+    let partial_alpha_ratio = ratio(partial_alpha_pixels, visible_pixels);
+    if partial_alpha_ratio < 0.65 {
+        return None;
+    }
+
+    let distinct_partial_alpha_count = distinct_partial_alpha_count(raw);
+    let bbox = partial_alpha_bbox(raw, width, height).unwrap_or(fallback_bbox);
+    let confidence = (partial_alpha_ratio * 0.75
+        + (1.0 - (distinct_partial_alpha_count as f64 / 64.0).min(1.0)) * 0.25)
+        .clamp(0.0, 1.0);
+    let mut metadata = Metadata::new();
+    metadata.insert(
+        "partial_alpha_pixels".to_owned(),
+        serde_json::json!(partial_alpha_pixels),
+    );
+    metadata.insert(
+        "partial_alpha_ratio".to_owned(),
+        serde_json::json!(partial_alpha_ratio),
+    );
+    metadata.insert(
+        "distinct_partial_alpha_count".to_owned(),
+        serde_json::json!(distinct_partial_alpha_count),
+    );
+
+    Some(MaterialRegion {
+        region_id: "material_000".to_owned(),
+        kind: "transparency".to_owned(),
+        strategy: "defer_material".to_owned(),
+        bbox,
+        pixel_count: partial_alpha_pixels,
+        confidence,
+        source_segment_ids: vec![],
+        metadata,
+    })
+}
+
+fn detect_shadow_material_region(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    visible_pixels: u64,
+    fallback_bbox: BoundingBox,
+) -> Option<MaterialRegion> {
+    let partial_alpha_pixels = count_partial_alpha_pixels(raw);
+    let partial_alpha_ratio = ratio(partial_alpha_pixels, visible_pixels);
+    let distinct_partial_alpha_count = distinct_partial_alpha_count(raw);
+    let dark_partial_alpha_ratio = dark_partial_alpha_ratio(raw);
+    if partial_alpha_ratio < 0.18
+        || distinct_partial_alpha_count < 16
+        || dark_partial_alpha_ratio < 0.5
+    {
+        return None;
+    }
+
+    let bbox = partial_alpha_bbox(raw, width, height).unwrap_or(fallback_bbox);
+    let confidence = (partial_alpha_ratio * 0.45
+        + (distinct_partial_alpha_count as f64 / 64.0).min(1.0) * 0.35
+        + dark_partial_alpha_ratio * 0.20)
+        .clamp(0.0, 1.0);
+    let mut metadata = Metadata::new();
+    metadata.insert(
+        "partial_alpha_pixels".to_owned(),
+        serde_json::json!(partial_alpha_pixels),
+    );
+    metadata.insert(
+        "partial_alpha_ratio".to_owned(),
+        serde_json::json!(partial_alpha_ratio),
+    );
+    metadata.insert(
+        "distinct_partial_alpha_count".to_owned(),
+        serde_json::json!(distinct_partial_alpha_count),
+    );
+    metadata.insert(
+        "dark_partial_alpha_ratio".to_owned(),
+        serde_json::json!(dark_partial_alpha_ratio),
+    );
+
+    Some(MaterialRegion {
+        region_id: "material_000".to_owned(),
+        kind: "shadow".to_owned(),
+        strategy: "defer_material".to_owned(),
+        bbox,
+        pixel_count: partial_alpha_pixels,
+        confidence,
+        source_segment_ids: vec![],
+        metadata,
+    })
+}
+
+fn count_partial_alpha_pixels(raw: &[u8]) -> u64 {
+    raw.chunks_exact(4)
+        .filter(|pixel| pixel[3] != 0 && pixel[3] != 255)
+        .count() as u64
+}
+
+fn distinct_partial_alpha_count(raw: &[u8]) -> usize {
+    let mut alpha_values = BTreeMap::<u8, ()>::new();
+    for pixel in raw.chunks_exact(4) {
+        if pixel[3] != 0 && pixel[3] != 255 {
+            alpha_values.insert(pixel[3], ());
+        }
+    }
+    alpha_values.len()
+}
+
+fn dark_partial_alpha_ratio(raw: &[u8]) -> f64 {
+    let mut dark = 0_u64;
+    let mut total = 0_u64;
+    for pixel in raw.chunks_exact(4) {
+        if pixel[3] == 0 || pixel[3] == 255 {
+            continue;
+        }
+        total += 1;
+        let luma = 0.2126 * f64::from(pixel[0])
+            + 0.7152 * f64::from(pixel[1])
+            + 0.0722 * f64::from(pixel[2]);
+        if luma < 96.0 {
+            dark += 1;
+        }
+    }
+    ratio(dark, total)
+}
+
+fn partial_alpha_bbox(raw: &[u8], width: u32, height: u32) -> Option<BoundingBox> {
+    let mut min_x = width;
+    let mut min_y = height;
+    let mut max_x = 0_u32;
+    let mut max_y = 0_u32;
+    let mut found = false;
+
+    for y in 0..height {
+        for x in 0..width {
+            let index = ((y * width + x) * 4) as usize;
+            let alpha = raw[index + 3];
+            if alpha == 0 || alpha == 255 {
+                continue;
+            }
+            found = true;
+            min_x = min_x.min(x);
+            min_y = min_y.min(y);
+            max_x = max_x.max(x);
+            max_y = max_y.max(y);
+        }
+    }
+
+    found.then_some(BoundingBox {
+        x: min_x,
+        y: min_y,
+        width: max_x - min_x + 1,
+        height: max_y - min_y + 1,
+    })
+}
+
+fn visible_bbox(raw: &[u8], width: u32, height: u32) -> Option<BoundingBox> {
+    let mut min_x = width;
+    let mut min_y = height;
+    let mut max_x = 0_u32;
+    let mut max_y = 0_u32;
+    let mut found = false;
+
+    for y in 0..height {
+        for x in 0..width {
+            let index = ((y * width + x) * 4) as usize;
+            if raw[index + 3] == 0 {
+                continue;
+            }
+            found = true;
+            min_x = min_x.min(x);
+            min_y = min_y.min(y);
+            max_x = max_x.max(x);
+            max_y = max_y.max(y);
+        }
+    }
+
+    found.then_some(BoundingBox {
+        x: min_x,
+        y: min_y,
+        width: max_x - min_x + 1,
+        height: max_y - min_y + 1,
+    })
+}
+
+fn distinct_visible_rgb_count(raw: &[u8]) -> usize {
+    let mut colors = BTreeMap::<[u8; 3], ()>::new();
+    for pixel in raw.chunks_exact(4) {
+        if pixel[3] == 0 {
+            continue;
+        }
+        colors.insert([pixel[0], pixel[1], pixel[2]], ());
+    }
+    colors.len()
+}
+
+fn dominant_visible_rgb_ratio(raw: &[u8], visible_pixels: u64) -> f64 {
+    let mut counts = BTreeMap::<[u8; 3], u64>::new();
+    for pixel in raw.chunks_exact(4) {
+        if pixel[3] == 0 {
+            continue;
+        }
+        *counts.entry([pixel[0], pixel[1], pixel[2]]).or_default() += 1;
+    }
+    ratio(counts.values().copied().max().unwrap_or(0), visible_pixels)
+}
+
+fn max_visible_rgb_channel_range(raw: &[u8]) -> u8 {
+    let mut min_rgb = [u8::MAX; 3];
+    let mut max_rgb = [u8::MIN; 3];
+    let mut found = false;
+
+    for pixel in raw.chunks_exact(4) {
+        if pixel[3] == 0 {
+            continue;
+        }
+        found = true;
+        for channel in 0..3 {
+            min_rgb[channel] = min_rgb[channel].min(pixel[channel]);
+            max_rgb[channel] = max_rgb[channel].max(pixel[channel]);
+        }
+    }
+
+    if !found {
+        return 0;
+    }
+
+    (0..3)
+        .map(|channel| max_rgb[channel] - min_rgb[channel])
+        .max()
+        .unwrap_or(0)
+}
+
+#[derive(Debug, Clone, Copy)]
+struct VisibleNeighborTexture {
+    mean_delta: f64,
+    high_contrast_ratio: f64,
+}
+
+fn visible_neighbor_texture(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    bbox: BoundingBox,
+) -> VisibleNeighborTexture {
+    let mut total_delta = 0.0;
+    let mut total_pairs = 0_u64;
+    let mut high_contrast_pairs = 0_u64;
+    let end_y = (bbox.y + bbox.height).min(height);
+    let end_x = (bbox.x + bbox.width).min(width);
+
+    for y in bbox.y..end_y {
+        for x in bbox.x..end_x {
+            let index = ((y * width + x) * 4) as usize;
+            let pixel = &raw[index..index + 4];
+            if pixel[3] == 0 {
+                continue;
+            }
+
+            for (neighbor_x, neighbor_y) in [(x + 1, y), (x, y + 1)] {
+                if neighbor_x >= end_x || neighbor_y >= end_y {
+                    continue;
+                }
+                let neighbor_index = ((neighbor_y * width + neighbor_x) * 4) as usize;
+                let neighbor = &raw[neighbor_index..neighbor_index + 4];
+                if neighbor[3] == 0 {
+                    continue;
+                }
+
+                let delta = rgb_distance(
+                    [
+                        f64::from(pixel[0]),
+                        f64::from(pixel[1]),
+                        f64::from(pixel[2]),
+                    ],
+                    [
+                        f64::from(neighbor[0]),
+                        f64::from(neighbor[1]),
+                        f64::from(neighbor[2]),
+                    ],
+                );
+                total_delta += delta;
+                total_pairs += 1;
+                if delta >= 32.0 {
+                    high_contrast_pairs += 1;
+                }
+            }
+        }
+    }
+
+    VisibleNeighborTexture {
+        mean_delta: if total_pairs == 0 {
+            0.0
+        } else {
+            total_delta / total_pairs as f64
+        },
+        high_contrast_ratio: ratio(high_contrast_pairs, total_pairs),
+    }
+}
+
+fn gradient_axis_hint(raw: &[u8], width: u32, bbox: BoundingBox) -> (&'static str, f64) {
+    let left = mean_visible_rgb_for_column(raw, width, bbox.x, bbox);
+    let right = mean_visible_rgb_for_column(raw, width, bbox.x + bbox.width - 1, bbox);
+    let top = mean_visible_rgb_for_row(raw, width, bbox.y, bbox);
+    let bottom = mean_visible_rgb_for_row(raw, width, bbox.y + bbox.height - 1, bbox);
+    let x_delta = left
+        .zip(right)
+        .map(|(left, right)| rgb_distance(left, right))
+        .unwrap_or(0.0);
+    let y_delta = top
+        .zip(bottom)
+        .map(|(top, bottom)| rgb_distance(top, bottom))
+        .unwrap_or(0.0);
+
+    if x_delta >= y_delta {
+        ("linear_x", x_delta)
+    } else {
+        ("linear_y", y_delta)
+    }
+}
+
+fn mean_visible_rgb_for_column(
+    raw: &[u8],
+    width: u32,
+    x: u32,
+    bbox: BoundingBox,
+) -> Option<[f64; 3]> {
+    let mut sum = [0.0; 3];
+    let mut count = 0.0;
+    for y in bbox.y..bbox.y + bbox.height {
+        let index = ((y * width + x) * 4) as usize;
+        let pixel = &raw[index..index + 4];
+        if pixel[3] == 0 {
+            continue;
+        }
+        sum[0] += f64::from(pixel[0]);
+        sum[1] += f64::from(pixel[1]);
+        sum[2] += f64::from(pixel[2]);
+        count += 1.0;
+    }
+    (count > 0.0).then(|| [sum[0] / count, sum[1] / count, sum[2] / count])
+}
+
+fn mean_visible_rgb_for_row(raw: &[u8], width: u32, y: u32, bbox: BoundingBox) -> Option<[f64; 3]> {
+    let mut sum = [0.0; 3];
+    let mut count = 0.0;
+    for x in bbox.x..bbox.x + bbox.width {
+        let index = ((y * width + x) * 4) as usize;
+        let pixel = &raw[index..index + 4];
+        if pixel[3] == 0 {
+            continue;
+        }
+        sum[0] += f64::from(pixel[0]);
+        sum[1] += f64::from(pixel[1]);
+        sum[2] += f64::from(pixel[2]);
+        count += 1.0;
+    }
+    (count > 0.0).then(|| [sum[0] / count, sum[1] / count, sum[2] / count])
+}
+
+fn rgb_distance(left: [f64; 3], right: [f64; 3]) -> f64 {
+    let red = left[0] - right[0];
+    let green = left[1] - right[1];
+    let blue = left[2] - right[2];
+    (red * red + green * green + blue * blue).sqrt()
+}
+
 fn segment_palette_seeds(palette: &[PaletteEntry], max_entries: usize) -> Vec<PaletteEntry> {
     let mut seeds: Vec<_> = palette
         .iter()
@@ -575,6 +1267,16 @@ fn rgb_within_tolerance(pixel: &[u8], rgba: [u8; 4], tolerance: u8) -> bool {
     pixel[0].abs_diff(rgba[0]) <= tolerance
         && pixel[1].abs_diff(rgba[1]) <= tolerance
         && pixel[2].abs_diff(rgba[2]) <= tolerance
+}
+
+fn rgb_matches_background(pixel: &[u8], background: [u8; 3], tolerance: u8) -> bool {
+    pixel[0].abs_diff(background[0]) <= tolerance
+        && pixel[1].abs_diff(background[1]) <= tolerance
+        && pixel[2].abs_diff(background[2]) <= tolerance
+}
+
+fn rgb_to_hex(rgb: [u8; 3]) -> String {
+    format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])
 }
 
 fn count_connected_components(mask: &[u8], width: u32, height: u32) -> u32 {
@@ -673,7 +1375,6 @@ fn write_overlay_png(
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AlphaClass {
-    Transparent,
     Partial,
 }
 
@@ -687,9 +1388,36 @@ fn write_alpha_class_png(
     let mut rgba = Vec::with_capacity(raw.len());
     for pixel in raw.chunks_exact(4) {
         let selected = match alpha_class {
-            AlphaClass::Transparent => pixel[3] == 0,
             AlphaClass::Partial => pixel[3] > 0 && pixel[3] < 255,
         };
+        let value = if selected { 255 } else { 0 };
+        rgba.extend_from_slice(&[value, value, value, 255]);
+    }
+
+    image::save_buffer_with_format(
+        path,
+        &rgba,
+        width,
+        height,
+        image::ColorType::Rgba8,
+        image::ImageFormat::Png,
+    )
+    .map_err(|err| RasterError::Image(err.to_string()))
+}
+
+fn write_ignored_background_png(
+    path: impl AsRef<Path>,
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    background: Option<[u8; 3]>,
+    tolerance: u8,
+) -> Result<(), RasterError> {
+    let mut rgba = Vec::with_capacity(raw.len());
+    for pixel in raw.chunks_exact(4) {
+        let selected = background
+            .map(|background| pixel[3] != 0 && rgb_matches_background(pixel, background, tolerance))
+            .unwrap_or(pixel[3] == 0);
         let value = if selected { 255 } else { 0 };
         rgba.extend_from_slice(&[value, value, value, 255]);
     }
@@ -719,6 +1447,32 @@ fn write_artifact_risk_png(
             rgba.extend_from_slice(&[245, 158, 11, 255]);
         } else {
             rgba.extend_from_slice(&[0, 0, 0, 0]);
+        }
+    }
+
+    image::save_buffer_with_format(
+        path,
+        &rgba,
+        width,
+        height,
+        image::ColorType::Rgba8,
+        image::ImageFormat::Png,
+    )
+    .map_err(|err| RasterError::Image(err.to_string()))
+}
+
+fn write_deferred_material_png(
+    path: impl AsRef<Path>,
+    raw: &[u8],
+    width: u32,
+    height: u32,
+) -> Result<(), RasterError> {
+    let mut rgba = Vec::with_capacity(raw.len());
+    for pixel in raw.chunks_exact(4) {
+        if pixel[3] == 0 {
+            rgba.extend_from_slice(&[0, 0, 0, 0]);
+        } else {
+            rgba.extend_from_slice(&[130, 80, 223, 180]);
         }
     }
 
@@ -875,9 +1629,9 @@ mod tests {
 
     #[test]
     fn correction_operations_annotate_uncertainty_evidence() {
-        assert!(correction_operations_for_evidence(0, 0, 0.0, 0.0).is_empty());
+        assert!(correction_operations_for_evidence(0, 0, 0.0, 0.0, &[]).is_empty());
 
-        let operations = correction_operations_for_evidence(2, 3, 0.2, 0.3);
+        let operations = correction_operations_for_evidence(2, 3, 0.2, 0.3, &[]);
         assert_eq!(operations.len(), 1);
         assert_eq!(
             operations[0].operation_type,
@@ -917,6 +1671,7 @@ mod tests {
             LayerMaskOptions {
                 max_palette_entries: 1,
                 color_tolerance: 8,
+                background: None,
                 emit_masks: false,
                 emit_overlay: false,
             },
@@ -941,6 +1696,243 @@ mod tests {
         );
 
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn detects_smooth_gradient_as_deferred_material() {
+        let path = std::env::temp_dir().join(format!(
+            "morphea-gradient-material-{}.png",
+            std::process::id()
+        ));
+        let width = 48;
+        let height = 24;
+        let mut raw = Vec::with_capacity(width * height * 4);
+        for _y in 0..height {
+            for x in 0..width {
+                let t = x as f64 / (width - 1) as f64;
+                let red = (31.0 + (191.0 - 31.0) * t).round() as u8;
+                let green = (111.0 + (57.0 - 111.0) * t).round() as u8;
+                let blue = (235.0 + (137.0 - 235.0) * t).round() as u8;
+                raw.extend_from_slice(&[red, green, blue, 255]);
+            }
+        }
+        image::save_buffer_with_format(
+            &path,
+            &raw,
+            width as u32,
+            height as u32,
+            image::ColorType::Rgba8,
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+
+        let bundle = analyze_raster_to_layer_mask_bundle(
+            "gradient-material-test",
+            &path,
+            None,
+            LayerMaskOptions {
+                max_palette_entries: 16,
+                color_tolerance: 8,
+                background: None,
+                emit_masks: false,
+                emit_overlay: false,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(bundle.material_regions.len(), 1);
+        assert_eq!(bundle.material_regions[0].kind, "gradient");
+        assert_eq!(bundle.material_regions[0].strategy, "defer_material");
+        assert_eq!(
+            bundle.material_regions[0].metadata["axis_hint"],
+            serde_json::json!("linear_x")
+        );
+        assert!(bundle.correction_operations.iter().any(|operation| {
+            operation.operation_id == "op_defer_material_000"
+                && operation.metadata["material_kind"] == serde_json::json!("gradient")
+        }));
+
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn two_color_blocks_are_not_deferred_material() {
+        let raw = vec![
+            31, 111, 235, 255, 31, 111, 235, 255, 191, 57, 137, 255, 191, 57, 137, 255, 31, 111,
+            235, 255, 31, 111, 235, 255, 191, 57, 137, 255, 191, 57, 137, 255,
+        ];
+        let regions = detect_deferred_material_regions(&raw, 4, 2, 8);
+        assert!(regions.is_empty());
+    }
+
+    #[test]
+    fn detects_soft_shadow_as_deferred_material() {
+        let width = 32;
+        let height = 32;
+        let mut raw = Vec::with_capacity(width * height * 4);
+        for y in 0..height {
+            for x in 0..width {
+                let alpha = (((x + y) % 32) * 7 + 24).min(248) as u8;
+                raw.extend_from_slice(&[0, 0, 0, alpha]);
+            }
+        }
+
+        let regions = detect_deferred_material_regions(&raw, width as u32, height as u32, 1024);
+        assert_eq!(regions.len(), 1);
+        assert_eq!(regions[0].kind, "shadow");
+        assert_eq!(regions[0].strategy, "defer_material");
+        assert!(
+            regions[0].metadata["distinct_partial_alpha_count"]
+                .as_u64()
+                .unwrap()
+                >= 16
+        );
+    }
+
+    #[test]
+    fn detects_flat_translucent_region_as_deferred_material() {
+        let mut raw = Vec::with_capacity(32 * 32 * 4);
+        for _ in 0..32 * 32 {
+            raw.extend_from_slice(&[22, 163, 74, 128]);
+        }
+        let regions = detect_deferred_material_regions(&raw, 32, 32, 1024);
+        assert_eq!(regions.len(), 1);
+        assert_eq!(regions[0].kind, "transparency");
+        assert_eq!(regions[0].strategy, "defer_material");
+        assert_eq!(
+            regions[0].metadata["partial_alpha_ratio"],
+            serde_json::json!(1.0)
+        );
+    }
+
+    #[test]
+    fn detects_textured_island_as_raster_fallback_material() {
+        let width = 32;
+        let height = 32;
+        let mut raw = Vec::with_capacity(width * height * 4);
+        for y in 0..height {
+            for x in 0..width {
+                let red = 24 + ((x * 53 + y * 97) % 208) as u8;
+                let green = 24 + ((x * 149 + y * 37 + 73) % 208) as u8;
+                let blue = 24 + ((x * 83 + y * 191 + 29) % 208) as u8;
+                raw.extend_from_slice(&[red, green, blue, 255]);
+            }
+        }
+
+        let regions = detect_deferred_material_regions(&raw, width as u32, height as u32, 1024);
+        assert_eq!(regions.len(), 1);
+        assert_eq!(regions[0].kind, "raster_unsuitable");
+        assert_eq!(regions[0].strategy, "raster_fallback");
+        assert!(
+            regions[0].metadata["high_contrast_neighbor_ratio"]
+                .as_f64()
+                .unwrap()
+                >= 0.06
+        );
+    }
+
+    #[test]
+    fn low_amplitude_noise_is_not_deferred_material() {
+        let width = 32;
+        let height = 32;
+        let mut raw = Vec::with_capacity(width * height * 4);
+        for y in 0..height {
+            for x in 0..width {
+                let base = [194_i16, 65_i16, 12_i16];
+                let delta = ((x * 73 + y * 151) % 9) as i16 - 4;
+                raw.extend_from_slice(&[
+                    (base[0] + delta).clamp(0, 255) as u8,
+                    (base[1] - delta).clamp(0, 255) as u8,
+                    (base[2] + delta / 2).clamp(0, 255) as u8,
+                    255,
+                ]);
+            }
+        }
+
+        let regions = detect_deferred_material_regions(&raw, width as u32, height as u32, 1024);
+        assert!(regions.is_empty());
+    }
+
+    #[test]
+    fn background_option_ignores_configured_color() {
+        let path = std::env::temp_dir().join(format!(
+            "morphea-background-evidence-{}.png",
+            std::process::id()
+        ));
+        let raw = vec![
+            255, 255, 255, 255, // ignored background
+            31, 111, 235, 255, // visible foreground
+            255, 255, 255, 255, // ignored background
+            0, 0, 0, 0, // transparent
+        ];
+        image::save_buffer_with_format(
+            &path,
+            &raw,
+            2,
+            2,
+            image::ColorType::Rgba8,
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+
+        let bundle = analyze_raster_to_layer_mask_bundle(
+            "background-test",
+            &path,
+            None,
+            LayerMaskOptions {
+                max_palette_entries: 4,
+                color_tolerance: 8,
+                background: Some([255, 255, 255]),
+                emit_masks: false,
+                emit_overlay: false,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(bundle.image.visible_pixels, 1);
+        assert_eq!(bundle.palette.len(), 1);
+        assert_eq!(bundle.palette[0].rgba, [31, 111, 235, 255]);
+        assert_eq!(
+            bundle.metadata["ignored_background"],
+            serde_json::json!("#ffffff")
+        );
+        assert_eq!(bundle.metadata["ignored_background_pixels"], 2);
+
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn background_evidence_recovers_composited_edge_alpha() {
+        let raw = vec![
+            255, 255, 255, 255, // background
+            143, 183, 245, 255, // 50% #1f6feb over white
+            31, 111, 235, 255, // foreground
+            31, 111, 235, 255, // foreground
+        ];
+
+        let effective = raster_evidence_input(&raw, Some([255, 255, 255]), 8);
+
+        assert_eq!(&effective[0..4], &[255, 255, 255, 0]);
+        assert_eq!(&effective[4..7], &[31, 111, 235]);
+        assert!((120..=136).contains(&effective[7]));
+        assert_eq!(&effective[8..12], &[31, 111, 235, 255]);
+    }
+
+    #[test]
+    fn background_evidence_ignores_low_contrast_channels() {
+        let raw = vec![
+            15, 23, 42, 255, // background
+            45, 44, 42, 255, // low-alpha #fbbf24 over dark background
+            251, 191, 36, 255, // foreground
+            251, 191, 36, 255, // foreground
+        ];
+
+        let effective = raster_evidence_input(&raw, Some([15, 23, 42]), 8);
+
+        assert_eq!(&effective[0..4], &[15, 23, 42, 0]);
+        assert_eq!(&effective[4..7], &[251, 191, 36]);
+        assert!((24..=40).contains(&effective[7]));
+        assert_eq!(&effective[8..12], &[251, 191, 36, 255]);
     }
 
     #[test]

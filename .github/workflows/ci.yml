@@ -27,13 +27,22 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt
+          components: rustfmt, clippy
 
       - name: Check formatting
         run: cargo fmt --check
 
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets --all-features
+
       - name: Run tests
-        run: cargo test
+        run: cargo test --workspace
+
+      - name: Regenerate fixtures
+        run: cargo run -- fixtures generate --force
+
+      - name: Check generated fixtures are committed
+        run: git diff --exit-code fixtures/golden
 
       - name: Evaluate Golden baseline
         run: cargo run -- eval smoke --baseline-vectorize --output target/eval/ci-baseline-smoke
@@ -43,3 +52,18 @@ jobs:
 
       - name: Vectorize Golden editable profile
         run: cargo run -- vectorize smoke --profile editable --output target/vectorize/ci-editable-smoke
+
+      - name: Upload smoke reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: morphea-smoke-reports
+          path: |
+            target/eval/ci-baseline-smoke/batch_report.json
+            target/analyze/ci-analyze-smoke/batch_report.json
+            target/vectorize/ci-editable-smoke/batch_report.json
+            target/vectorize/ci-editable-smoke/compatibility_sample.html
+            target/vectorize/ci-editable-smoke/**/report.json
+            target/vectorize/ci-editable-smoke/**/scene_graph.json
+            target/vectorize/ci-editable-smoke/**/region_graph.json
+          if-no-files-found: error

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#ffffff" fill-opacity="0"/>
+  <defs>
+    <radialGradient id="shadow_000" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#000000" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <ellipse id="shape_000" cx="272" cy="320" rx="176" ry="72" fill="url(#shadow_000)"/>
+  <rect id="shape_001" x="144" y="176" width="224" height="136" rx="24" fill="#1f6feb"/>
+</svg>

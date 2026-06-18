@@ -1,0 +1,31 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "material-raster-island-deferred",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#1f6feb",
+    "#bf3989",
+    "#2da44e",
+    "#fb8500"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "deferred_material",
+      "expected_strategy": "raster_fallback-raster_unsuitable",
+      "params": {
+        "material_kind": "raster_unsuitable",
+        "strategy": "raster_fallback"
+      }
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 0
+  },
+  "metadata": {}
+}

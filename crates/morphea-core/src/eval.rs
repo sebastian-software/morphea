@@ -3,11 +3,11 @@ use crate::{
         ExpectedMetrics, FixtureBundle, FixtureError, GroundTruth, MetricDirection, MetricGate,
         read_json, render_svg_to_rgba,
     },
+    region_graph::{RegionGraphOptions, build_region_graph_from_image},
     schema::{
         AiProposalBundle, ArtifactKind, ArtifactRef, ExportProfile, Metadata, ProducerInfo,
         Warning, default_schema_version,
     },
-    vectorize::vectorize_visible_alpha_baseline,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -228,9 +228,62 @@ impl EvaluationReport {
         if let Some(ai_proposals) = &options.ai_proposals {
             apply_ai_proposal_bundle(&mut report, ai_proposals)?;
         }
+        let input = bundle.manifest.inputs.first().ok_or_else(|| {
+            FixtureError::MissingArtifact("fixture has no raster inputs".to_owned())
+        })?;
+        let background = parse_optional_background(input.background.as_deref())?;
+        attach_region_graph_evidence(
+            &mut report,
+            &input.path,
+            &bundle.base_path.join(&input.path),
+            background,
+            options.artifacts_dir.as_deref(),
+        )?;
         report.timing.elapsed_ms = started.elapsed().as_millis();
         Ok(report)
     }
+}
+
+fn attach_region_graph_evidence(
+    report: &mut EvaluationReport,
+    input_id: &str,
+    input_path: &Path,
+    background: Option<[u8; 3]>,
+    artifacts_dir: Option<&Path>,
+) -> Result<(), FixtureError> {
+    let graph = build_region_graph_from_image(
+        input_id.to_owned(),
+        input_path,
+        RegionGraphOptions {
+            background,
+            ..RegionGraphOptions::default()
+        },
+    )
+    .map_err(|err| FixtureError::Render(err.to_string()))?;
+
+    report.metadata.insert(
+        "region_graph_summary".to_owned(),
+        serde_json::to_value(&graph.summary)?,
+    );
+    report.metadata.insert(
+        "region_graph_packaging_decisions".to_owned(),
+        serde_json::json!(graph.packaging_decisions.len()),
+    );
+
+    if let Some(artifacts_dir) = artifacts_dir {
+        fs::create_dir_all(artifacts_dir)?;
+        let path = artifacts_dir.join("region_graph.json");
+        fs::write(&path, serde_json::to_string_pretty(&graph)?)?;
+        report.artifacts.push(ArtifactRef {
+            kind: ArtifactKind::RegionGraph,
+            path: path.display().to_string(),
+            width: Some(graph.image.width),
+            height: Some(graph.image.height),
+            sha256: None,
+        });
+    }
+
+    Ok(())
 }
 
 fn apply_ai_proposal_bundle(
@@ -239,10 +292,13 @@ fn apply_ai_proposal_bundle(
 ) -> Result<(), FixtureError> {
     let bundle: AiProposalBundle = read_json(path)?;
     bundle.validate()?;
+    let deterministic_passed = report.passed;
+    let deterministic_render_metrics = report.render_metrics.clone();
+    let rejected = bundle.proposals.len() as u32;
     report.ai_proposal_metrics = AiProposalMetrics {
         enabled: true,
         accepted: 0,
-        rejected: bundle.proposals.len() as u32,
+        rejected,
         harmful: 0,
     };
     report.artifacts.push(ArtifactRef {
@@ -261,7 +317,44 @@ fn apply_ai_proposal_bundle(
             "model_revision": bundle.provider.model_revision,
         }),
     );
+    report.metadata.insert(
+        "ai_ablation".to_owned(),
+        serde_json::json!({
+            "mode": "report_only_rejected_proposals",
+            "deterministic_only": {
+                "passed": deterministic_passed,
+                "render_metrics": deterministic_render_metrics,
+            },
+            "deterministic_plus_ai": {
+                "passed": report.passed,
+                "render_metrics": report.render_metrics,
+                "accepted": 0,
+                "rejected": rejected,
+                "harmful": 0,
+            },
+            "delta": {
+                "accepted_proposals": 0,
+                "rejected_proposals": rejected,
+                "pixel_error": render_metric_delta(
+                    deterministic_render_metrics.pixel_error,
+                    report.render_metrics.pixel_error,
+                ),
+                "edge_error": render_metric_delta(
+                    deterministic_render_metrics.edge_error,
+                    report.render_metrics.edge_error,
+                ),
+                "local_max_error": render_metric_delta(
+                    deterministic_render_metrics.local_max_error,
+                    report.render_metrics.local_max_error,
+                ),
+            },
+        }),
+    );
     Ok(())
+}
+
+fn render_metric_delta(before: Option<f64>, after: Option<f64>) -> Option<f64> {
+    Some(after? - before?)
 }
 
 fn not_vectorized_warning() -> Warning {
@@ -305,13 +398,21 @@ fn compare_baseline_vectorization(
             FixtureError::MissingArtifact("fixture has no raster inputs".to_owned())
         })?;
     let input_path = bundle.base_path.join(&input.path);
-    let vectorization = vectorize_visible_alpha_baseline(&input_path)
-        .map_err(|err| FixtureError::Render(err.to_string()))?;
+    let background = parse_optional_background(input.background.as_deref())?;
+    let vectorization = crate::vectorize::vectorize_visible_alpha_baseline_with_options(
+        &input_path,
+        crate::vectorize::VectorizeOptions {
+            background,
+            color_tolerance: 8,
+        },
+    )
+    .map_err(|err| FixtureError::Render(err.to_string()))?;
     let comparison_artifacts_dir = artifacts_dir.map(|dir| dir.join("baseline-vector"));
     let comparison = compare_svg_to_raster(
         &vectorization.svg,
         &input_path,
         comparison_artifacts_dir.as_deref(),
+        background,
     )?;
 
     let mut artifacts = comparison.artifacts;
@@ -343,14 +444,18 @@ pub fn compare_svg_to_raster(
     svg: &str,
     raster_path: impl AsRef<Path>,
     artifacts_dir: Option<&Path>,
+    background: Option<[u8; 3]>,
 ) -> Result<RenderComparison, FixtureError> {
     let source = image::open(raster_path.as_ref())
         .map_err(|err| FixtureError::Render(err.to_string()))?
         .to_rgba8();
     let (width, height) = source.dimensions();
     let rendered = render_svg_to_rgba(svg, width, height)?;
+    let rendered_for_comparison = background
+        .map(|background| composite_rgba_over_background(&rendered, background))
+        .unwrap_or_else(|| rendered.clone());
     let source_bytes = source.as_raw();
-    let metrics = compare_rgba(source_bytes, &rendered, width, height);
+    let metrics = compare_rgba(source_bytes, &rendered_for_comparison, width, height);
     let topology_metrics = topology_metrics_from_rgba(&rendered, width, height);
     let mut artifacts = vec![];
 
@@ -359,7 +464,7 @@ pub fn compare_svg_to_raster(
             artifacts_dir,
             "rendered-vector.png",
             source_bytes,
-            &rendered,
+            &rendered_for_comparison,
             width,
             height,
         )?;
@@ -382,13 +487,18 @@ fn compare_source_render(
         })?;
     let source_svg = fs::read_to_string(bundle.base_path.join(&bundle.manifest.source_svg))?;
     let rendered = render_svg_to_rgba(&source_svg, input.width, input.height)?;
+    let background = parse_optional_background(input.background.as_deref())?;
+    let rendered_for_topology = background
+        .map(|background| background_as_transparent(&rendered, background, 8))
+        .unwrap_or_else(|| rendered.clone());
     let source = image::open(bundle.base_path.join(&input.path))
         .map_err(|err| FixtureError::Render(err.to_string()))?
         .to_rgba8();
 
     let source_bytes = source.as_raw();
     let metrics = compare_rgba(source_bytes, &rendered, input.width, input.height);
-    let topology_metrics = topology_metrics_from_rgba(&rendered, input.width, input.height);
+    let topology_metrics =
+        topology_metrics_from_rgba(&rendered_for_topology, input.width, input.height);
     let mut artifacts = vec![];
 
     if let Some(artifacts_dir) = artifacts_dir {
@@ -407,6 +517,53 @@ fn compare_source_render(
         topology_metrics,
         artifacts,
     })
+}
+
+fn composite_rgba_over_background(rgba: &[u8], background: [u8; 3]) -> Vec<u8> {
+    let mut composited = Vec::with_capacity(rgba.len());
+    for pixel in rgba.chunks_exact(4) {
+        let alpha = u16::from(pixel[3]);
+        let inv_alpha = 255 - alpha;
+        let red = (u16::from(pixel[0]) * alpha + u16::from(background[0]) * inv_alpha) / 255;
+        let green = (u16::from(pixel[1]) * alpha + u16::from(background[1]) * inv_alpha) / 255;
+        let blue = (u16::from(pixel[2]) * alpha + u16::from(background[2]) * inv_alpha) / 255;
+        composited.extend_from_slice(&[red as u8, green as u8, blue as u8, 255]);
+    }
+    composited
+}
+
+fn background_as_transparent(rgba: &[u8], background: [u8; 3], tolerance: u8) -> Vec<u8> {
+    let mut normalized = rgba.to_vec();
+    for pixel in normalized.chunks_exact_mut(4) {
+        if pixel[3] != 0
+            && pixel[0].abs_diff(background[0]) <= tolerance
+            && pixel[1].abs_diff(background[1]) <= tolerance
+            && pixel[2].abs_diff(background[2]) <= tolerance
+        {
+            pixel[3] = 0;
+        }
+    }
+    normalized
+}
+
+fn parse_optional_background(value: Option<&str>) -> Result<Option<[u8; 3]>, FixtureError> {
+    value.map(parse_rgb_hex).transpose()
+}
+
+fn parse_rgb_hex(value: &str) -> Result<[u8; 3], FixtureError> {
+    let value = value.strip_prefix('#').unwrap_or(value);
+    if value.len() != 6 {
+        return Err(FixtureError::Render(
+            "background must be a 6-digit RGB hex color".to_owned(),
+        ));
+    }
+    let red = u8::from_str_radix(&value[0..2], 16)
+        .map_err(|err| FixtureError::Render(format!("invalid red channel: {err}")))?;
+    let green = u8::from_str_radix(&value[2..4], 16)
+        .map_err(|err| FixtureError::Render(format!("invalid green channel: {err}")))?;
+    let blue = u8::from_str_radix(&value[4..6], 16)
+        .map_err(|err| FixtureError::Render(format!("invalid blue channel: {err}")))?;
+    Ok([red, green, blue])
 }
 
 fn write_render_comparison_artifacts(
@@ -947,6 +1104,22 @@ mod tests {
         assert_eq!(
             report.metadata["ai_proposal_provider"]["name"],
             "deterministic-test-provider"
+        );
+        assert_eq!(
+            report.metadata["ai_ablation"]["mode"],
+            "report_only_rejected_proposals"
+        );
+        assert_eq!(
+            report.metadata["ai_ablation"]["deterministic_only"]["passed"],
+            true
+        );
+        assert_eq!(
+            report.metadata["ai_ablation"]["deterministic_plus_ai"]["rejected"],
+            1
+        );
+        assert_eq!(
+            report.metadata["ai_ablation"]["delta"]["accepted_proposals"],
+            0
         );
 
         fs::remove_dir_all(dir).unwrap();

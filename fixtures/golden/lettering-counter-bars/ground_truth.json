@@ -1,0 +1,79 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "lettering-counter-bars",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#24292f",
+    "#24292f",
+    "#24292f",
+    "#24292f",
+    "#24292f"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "compound_path",
+      "expected_strategy": "primitive-compound_path",
+      "params": {
+        "cutout_count": 1,
+        "cutout_kind": "circle",
+        "outer_kind": "rectangle"
+      },
+      "fill": "#24292f",
+      "visible_mask": "masks/visible_shape_000.png"
+    },
+    {
+      "shape_id": "shape_001",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#24292f",
+      "visible_mask": "masks/visible_shape_001.png"
+    },
+    {
+      "shape_id": "shape_002",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#24292f",
+      "visible_mask": "masks/visible_shape_002.png"
+    },
+    {
+      "shape_id": "shape_003",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#24292f",
+      "visible_mask": "masks/visible_shape_003.png"
+    },
+    {
+      "shape_id": "shape_004",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#24292f",
+      "visible_mask": "masks/visible_shape_004.png"
+    }
+  ],
+  "groups": [
+    {
+      "group_id": "group_000",
+      "children": [
+        "shape_000",
+        "shape_001",
+        "shape_002",
+        "shape_003",
+        "shape_004"
+      ],
+      "kind": "lettering_like_group"
+    }
+  ],
+  "topology": {
+    "connected_components": 5,
+    "holes": 1
+  },
+  "metadata": {}
+}

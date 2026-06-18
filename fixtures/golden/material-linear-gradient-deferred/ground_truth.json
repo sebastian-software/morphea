@@ -1,0 +1,29 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "material-linear-gradient-deferred",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#1f6feb",
+    "#bf3989"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "deferred_material",
+      "expected_strategy": "defer_material-gradient",
+      "params": {
+        "material_kind": "gradient",
+        "strategy": "defer_material"
+      }
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 0
+  },
+  "metadata": {}
+}

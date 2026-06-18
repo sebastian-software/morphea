@@ -9,14 +9,15 @@ This document records implementation progress against [Implementation Milestones
 
 | Milestone | Status | Evidence |
 | --- | --- | --- |
-| M0 Repository and Runtime Foundation | Implemented seed, still evolving | Rust workspace, CLI skeleton, shared schemas, fixture validation, empty and populated `EvaluationReport` paths, runtime contracts, and tests exist. |
-| M1a Fixture generator and schemas | Active seed | `morphea fixtures generate` creates fifteen Golden fixture bundles with SVG, PNGs, per-shape visible masks where applicable, ground truth, and expected metrics, including centerline-stroke fixtures, topology gates, a two-color mark fixture, a same-color repeated-block fixture, and the first `region_graph_basic` compound-path cutout fixture. |
-| M1b Evaluation harness | Active seed | `eval` renders `source.svg` with `resvg`, compares it against fixture rasters, reports pixel/local max/tolerant-edge error, topology actuals, emits gate results, and can emit rendered-source, heatmap, and edge-diff artifacts. `eval smoke` is green on the committed Golden set. `eval --baseline-vectorize` records current vectorizer render/editability/topology metrics and enforces baseline-specific render/editability/topology gates. |
-| M2 Raster evidence and LayerMaskBundle baseline | Active seed | `analyze` emits exact palette evidence, dominant color-family segments, antialias/coverage evidence, palette-assignment evidence, segment masks, segment/background/palette-assignment/uncertainty/artifact-risk overlays, reviewable uncertainty correction operations, and visible segment IoU when fixture ground truth is provided. `analyze smoke` runs the pass across every committed Golden fixture input with best-visible-IoU and palette-assignment gates and is green on the current set. |
-| M3 Baseline Shape Vectorizer | Active seed, editable smoke green | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks or per-color masks and reports path/node counts plus render, topology, primitive-recovery, group-recovery, stroke-recovery, and cutout-recovery metrics against the input raster. `--profile editable` currently recovers exact solid axis-aligned rectangles, disconnected same-color rectangle components, per-color rectangles, rounded rectangles, pills, circles, ellipses, concentric ring cutouts, rectangle-with-circle compound cutouts, axis-aligned round-cap strokes, simple symmetric polyline strokes, triangles, upright pentagons, upright stars, and transformed quadrilaterals, and otherwise falls back to faithful contours or color segments. Each vectorize run writes an initial `scene_graph.json` artifact that mirrors the chosen construction, including the first simple repetition group for disconnected same-color rectangles. Editable smoke now gates path/node counts plus full primitive, group, stroke, and cutout recovery for the current Golden seed. |
-| M4 Topology, Negative Space, and Layer Reasoning | M4b foundations seeded; M4a occlusion slice pending | Evaluation reports now include actual visible connected-component and hole counts computed from the rendered candidate alpha mask, so ring/cutout fixtures can be checked beyond pixel parity. SceneGraph ring and compound-path nodes record basic cutout metadata, vectorized SceneGraphs expose simple SVG paint-order layer metadata, and `morphea analyze region-graph` now emits a deterministic `RegionGraph` with positive regions, negative holes/cutouts, relationships, and packaging decisions. |
-| M5 Strokes, Repetition, and Lettering Groups | Started | Centerline stroke fixtures and editable stroke recovery exist for narrow clean cases. Same-color repeated rectangle groups now carry an initial instance-candidate hypothesis with prototype, count, uniform-size, and uniform-spacing metadata. |
-| M6 AI Proposal Layer | Prepared | The shared schema now includes a versioned `AiProposalBundle` with provider metadata, proposal types, provenance source, validated optional confidence, targets, artifacts, and metadata. `morphea ai validate-proposals` validates provider bundle artifacts, `research/python/empty_proposal_provider.py` proves the Python-to-Rust file boundary without model execution, and `morphea eval --ai-proposals` imports proposal bundles as report-only rejected evidence. No AI execution is enabled yet. |
+| M0 Repository and Runtime Foundation | Implemented seed, still evolving | Rust workspace, CLI skeleton, shared schemas, fixture validation, empty and populated `EvaluationReport` paths, runtime contracts, tests, and the GitHub Actions smoke workflow exist. |
+| M1a Fixture generator and schemas | Active seed | `morphea fixtures generate` creates thirty-five Golden fixture bundles with SVG, PNGs, per-shape visible masks where applicable, ground truth, and expected metrics, including centerline-stroke fixtures, topology gates, a two-color mark fixture, same-color repeated-block and repeated-dot fixtures, lettering-like pseudo-word, lettering-counter, and icon/wordmark fixtures, white and dark configured-background ignore fixtures, simple linear-gradient, soft-shadow, transparency, and raster-unsuitable island material fixtures, centered and offset `region_graph_basic` compound-path cutout fixtures, centered and offset foreground-circle-over-rectangle layer fixtures, low-resolution, palette-reduced, JPEG-compressed, noisy, and blurred degradation fixtures with extra `64x64` and `128x128` inputs, a hexagon polygon fixture, and the M4a circle-behind-rectangle occlusion fixture with amodal mask ground truth. |
+| M1b Evaluation harness | Active seed | `eval` renders `source.svg` with `resvg`, compares it against fixture rasters, reports pixel/local max/tolerant-edge error, topology actuals, emits gate results, includes deterministic `RegionGraph` summary metadata, and can emit rendered-source, heatmap, edge-diff, and `region_graph.json` artifacts. `eval smoke` is green on the committed Golden set and writes a stable `batch_report.json` beside per-fixture reports. `eval --baseline-vectorize` records current vectorizer render/editability/topology metrics and enforces baseline-specific render/editability/topology gates. |
+| M2 Raster evidence and LayerMaskBundle baseline | Active seed | `analyze` emits exact palette evidence, dominant color-family segments, antialias/coverage evidence, palette-assignment evidence, configured-background ignore evidence, simple deferred-material evidence for smooth gradient-like, soft-shadow-like, transparency-heavy, and raster-unsuitable island regions, segment/background/palette-assignment/ignored-background/uncertainty/artifact-risk/deferred-material overlays, reviewable uncertainty correction operations, and visible segment IoU when fixture ground truth is provided. `analyze smoke` runs the pass across every committed Golden fixture input with best-visible-IoU and palette-assignment gates for normal fixtures plus deferred-material gates for material fixtures, writes `batch_report.json`, and is green on the current set. |
+| M3 Baseline Shape Vectorizer | Active seed, editable smoke green | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks or per-color masks and reports path/node counts plus render, topology, primitive-recovery, group-recovery, instance-recovery, stroke-recovery, cutout-recovery, amodal-recovery, layer-order-recovery, and SVG compatibility metrics against the input raster. `--profile editable` currently recovers exact solid axis-aligned rectangles, disconnected same-color rectangle and circle components, per-color rectangles, rounded rectangles, pills, circles, ellipses, concentric ring cutouts, rectangle-with-circle compound cutouts, centered and offset foreground-circle-over-rectangle layer reconstruction with an amodal base rectangle, lettering-counter compound components, axis-aligned round-cap strokes, simple symmetric polyline strokes, triangles, upright pentagons, upright hexagons, upright stars, transformed quadrilaterals, configured-background clean white and dark backdrop cases, and the narrow circle-behind-rectangle occlusion layer case, and otherwise falls back to faithful contours, color segments, or visible-remainder occlusion output with uncertainty metadata. Each vectorize run writes `scene_graph.json` and `region_graph.json` artifacts that mirror the chosen construction and input-region evidence, including simple repetition groups and instance-candidate metadata for disconnected same-color rectangles and circles. Editable smoke now gates path/node counts plus full primitive, group, instance, stroke, cutout, amodal, layer-order, and compatibility recovery for the current Golden seed and persists a batch-level report. |
+| M4 Topology, Negative Space, and Layer Reasoning | M4a implemented; M4b foundations seeded | Evaluation reports now include actual visible connected-component and hole counts computed from the rendered candidate alpha mask, so ring/cutout fixtures can be checked beyond pixel parity. SceneGraph ring and compound-path nodes record basic cutout metadata, vectorized SceneGraphs expose simple SVG paint-order layer metadata, `morphea analyze region-graph` emits a deterministic `RegionGraph` with positive regions, negative holes/cutouts, relationships, and packaging decisions, and normal eval/vectorize reports now carry RegionGraph evidence. Centered and offset circle-cutout fixtures gate compound-path topology beyond one symmetric case. The first M4a occlusion slice reconstructs a full hidden circle plus foreground rectangle in correct z-order, gates amodal-mask IoU and layer order in editable smoke, and keeps a visible-remainder fallback path with uncertainty metadata for lower-confidence occlusion hints. The first M4b foreground/background slices recognize centered and offset colored foreground circles that visually cut into a base rectangle, reject the compound-cutout alternative, export a full amodal rectangle below the circle, and gate primitive, amodal-mask, and layer-order recovery. |
+| M5 Strokes, Repetition, and Lettering Groups | Started | Centerline stroke fixtures and editable stroke recovery exist for narrow clean cases. Same-color repeated rectangle and circle groups now carry an initial instance-candidate hypothesis with prototype, count, uniform-size, and uniform-spacing metadata, and `vectorize smoke --profile editable` gates `instance_recovery` for those repetition fixtures. The first lettering-like pseudo-word fixture is grouped without OCR as a baseline-aligned `lettering_like_group` hypothesis while preserving rectangle geometry, the first lettering-counter fixture keeps a compound-path counter glyph inside the lettering group, and the first icon/wordmark fixture separates an `icon_group` from a lettering group in the SceneGraph. |
+| M6 AI Proposal Layer | Prepared | The shared schema now includes a versioned `AiProposalBundle` with provider metadata, proposal types, provenance source, validated optional confidence, targets, artifacts, and metadata. `morphea ai validate-proposals` validates provider bundle artifacts, `research/python/empty_proposal_provider.py` proves the Python-to-Rust file boundary without model execution, and `morphea eval --ai-proposals` imports proposal bundles as report-only rejected evidence with `ai_ablation` metadata comparing deterministic-only metrics against deterministic-plus-AI report-only metrics. No AI execution is enabled yet. |
+| M7 Robustness, Deferred Materials, and Product Surface | Started | The first M7a slices add low-resolution, palette-reduced, JPEG-compressed, noisy, and blurred Golden fixtures with extra `64x64` and `128x128` inputs while keeping clean `512x512` and `256x256` variants. Degradation smoke gates keep clean fixtures strict but use review-oriented IoU, palette, and vector pixel-error thresholds for degraded inputs, and editable vectorization falls back to alpha geometry when compression, noise, or blur fragments color or edge evidence into many seeds. The first M7b slices detect simple linear-gradient, soft-shadow, transparency-heavy, and raster-unsuitable island regions during raster analysis, emit `material_regions` entries with `strategy = "defer_material"` or `strategy = "raster_fallback"`, write deferred-material overlays, and gate the material fixtures in `analyze smoke`. The first M7c slices make `eval smoke`, `analyze smoke`, and `vectorize smoke` persist stable machine-readable `batch_report.json` artifacts for CI/API-style consumers, make `vectorize smoke` block basic SVG compatibility regressions such as raster embeds, scripts, foreignObject, or a missing SVG root, and write a small `compatibility_sample.html` SVG gallery for manual browser/editor checks. `vectorize smoke` skips material fixtures explicitly until material export exists, so gradients, shadows, transparency-heavy, and raster-unsuitable material do not become accidental path-explosion baselines. |
 
 ## Implemented Artifacts
 
@@ -61,7 +62,33 @@ For this first pass, Rust is used. The reason is practical: `resvg` is already p
 
 ### Should Golden PNGs be committed now?
 
-Yes. The first committed fixtures are small and directly support regression testing. The current Golden set contains ten primitive fixtures, two centerline-stroke fixtures, one two-color mark fixture, and one same-color repeated-block fixture. Larger generated matrices should remain reproducible but uncommitted until promoted to Golden fixtures.
+Yes. The committed fixtures are small and directly support regression testing. The current Golden set contains eleven primitive fixtures, two centerline-stroke fixtures, one two-color mark fixture, two same-color repetition fixtures, three lettering/grouping fixtures, two configured-background ignore fixtures, four material fixtures, two region-graph cutout fixtures, two foreground-circle-over-rectangle layer fixtures, five degradation fixtures, and one M4a occlusion fixture. Larger generated matrices should remain reproducible but uncommitted until promoted to Golden fixtures.
+
+### Should background-ignore be promoted now?
+
+Yes. A single clean white-backdrop circle fixture is narrow enough to gate safely while proving the background path end to end. The fixture manifest carries `background: "#ffffff"`; the generator renders the source with a white backdrop but keeps the visible masks foreground-only. `eval`, `analyze`, and `vectorize` all parse the same manifest hint during smoke runs, treat matching background pixels as non-shape evidence, and keep render metrics comparable by compositing candidate SVG output over the configured backdrop where needed. The baseline-vectorize `local_max_error` gate is fixture-specific for this background case because composited RGB comparison amplifies one-pixel antialias differences compared with transparent RGBA comparison; average pixel error, edge error, path count, node count, and topology gates remain tight.
+
+The second configured-background fixture, `background-ignore-dark-ellipse`, proves the same path on a dark backdrop and a different primitive. Background alpha recovery now ignores color channels where foreground and background are too close to be reliable, so dark-backdrop antialias pixels do not become separate opaque color seeds. Its baseline-vectorize `local_max_error` gate is also fixture-specific for the same composited-RGB boundary reason.
+
+### Should deferred materials enter before material reconstruction?
+
+Yes, narrowly. The `material-linear-gradient-deferred`, `material-soft-shadow-deferred`, `material-transparency-deferred`, and `material-raster-island-deferred` fixtures prove the first M7b paths without claiming gradient, shadow, transparency, or texture reconstruction. `analyze` now records a `material_regions` entry when a smooth multi-color region looks gradient-like, a dark high-partial-alpha region looks shadow-like, a large region is transparency-heavy, or a high-entropy island should be kept as raster fallback, emits a deferred-material overlay, and adds a review operation explaining why the region should not be treated as normal path geometry. These fixtures have source-render and topology gates, and `analyze smoke` requires deferred-material evidence for them. They deliberately have no baseline-vectorize gates, and `vectorize smoke` skips material fixtures until material export exists, because the current faithful baselines would otherwise turn material regions into path noise.
+
+### Should lettering-like grouping enter before OCR or text reconstruction?
+
+Yes, narrowly. The first `lettering-pseudo-word-bars` fixture is deliberately a pseudo-word made from simple filled rectangles, not text. Editable vectorization preserves the rectangles and emits a `lettering_like_group` SceneGraph hypothesis when components are baseline-aligned, horizontally ordered, and non-uniform enough to avoid being treated as a repetition instance. The group records baseline and spacing evidence plus `ocr_text: null`, so it improves M5 grouping without claiming recognized text.
+
+### Should icon/wordmark separation enter as a second lettering slice?
+
+Yes, narrowly. The `lettering-icon-wordmark-bars` fixture adds one colored circle icon plus a same-color pseudo-word. The editable multi-color path now decomposes each color family into primitive components where possible, emits an `icon_group` for the circle candidate, and emits a separate `lettering_like_group` for the baseline-aligned wordmark rectangles. This is still a grouping hypothesis, not brand/text recognition.
+
+### Should lettering counters enter before OCR?
+
+Yes, narrowly. The `lettering-counter-bars` fixture adds one compound-path pseudo-glyph with a circular counter plus four rectangle pseudo-glyph components. Editable vectorization keeps the counter as a `compound_path` with `cutout_count = 1`, groups it with the surrounding rectangles as a `lettering_like_group`, and gates both topology holes and cutout recovery without claiming text recognition or font reconstruction.
+
+### Should offset cutouts enter as a second region-graph cutout slice?
+
+Yes, narrowly. The `layer-cutout-offset-circle-in-rectangle` fixture keeps the same rectangle-with-circle-cutout construction family but moves the negative region away from the center and changes the outer bounds. It verifies that RegionGraph evidence, topology gates, and editable compound-path recovery are not hard-coded to the original centered square fixture.
 
 Current status update: fixture manifests now validate artifact file extensions,
 positive raster dimensions, and unique raster sizes before artifact existence
@@ -219,7 +246,7 @@ Yes. The current Golden corpus now reaches full primitive recovery in the editab
 
 ### Should vectorize smoke check all committed raster sizes?
 
-Yes. Golden fixtures include both `512x512` and `256x256` inputs, and early quality work should not accidentally validate only the first raster. `vectorize smoke` now runs every declared fixture input and writes separate per-input reports, so the high-quality 512 path and the smaller 256 path can regress independently.
+Yes. Most Golden fixtures include both `512x512` and `256x256` inputs, and early quality work should not accidentally validate only the first raster. `vectorize smoke` now runs every declared fixture input and writes separate per-input reports, so the high-quality 512 path, the smaller 256 path, and any promoted degradation-tier inputs can regress independently.
 
 ### Should pixel-error gates scale by fixture resolution?
 
@@ -231,11 +258,72 @@ Yes. Raw gradient-image absolute error is too brittle for antialias and contour-
 
 ### Should analyze smoke check all committed raster sizes?
 
-Yes. Raster evidence is the first review/debug layer for segmentation, so it needs the same `512x512` and `256x256` smoke coverage as vectorization. `analyze smoke` now runs every declared fixture input and scales committed visible ground-truth masks to the analyzed input size for IoU checks.
+Yes. Raster evidence is the first review/debug layer for segmentation, so it needs the same declared-input smoke coverage as vectorization. `analyze smoke` now runs every declared fixture input and scales committed visible ground-truth masks to the analyzed input size for IoU checks.
 
 ### Should analyze IoU gates scale by fixture resolution?
 
 Yes, for smoke-level gates. The default `min_visible_iou` remains the `512x512` reference threshold. Smaller committed inputs report and use a slightly lower per-input threshold so antialias quantization in `256x256` masks is visible in reports without blocking the same bar used for high-quality sources.
+
+### Should analyze palette-assignment gates scale by fixture resolution?
+
+Yes, narrowly. The default `min_palette_assigned_ratio` remains the `512x512`
+reference threshold, but smaller committed inputs use a slightly lower per-input
+threshold. This keeps quantized antialias edges visible through
+`palette_unassigned_visible_pixels`, `artifact_risk_ratio`, and correction
+operations without making a cleanly segmented low-resolution or palette-reduced
+fixture fail only because a handful of edge pixels miss the dominant palette
+bucket.
+
+### Should low-resolution degradation enter as a committed Golden slice now?
+
+Yes, narrowly. The `degradation-lowres-circle` fixture keeps the clean
+`512x512` and `256x256` inputs, then adds a declared `64x64` input to exercise
+M7a without introducing blur, compression, or noise yet. Existing smoke scaling
+handles the lower-resolution IoU and pixel-error thresholds, while editable
+vectorization still has to recover a real circle primitive instead of treating
+the degraded raster as a generic path.
+
+### Should palette degradation enter as the next M7a slice?
+
+Yes, narrowly. The `degradation-palette-circle` fixture keeps clean `512x512`
+and `256x256` inputs, then adds a declared `input-palette-128.png` generated
+from the same SVG with reduced RGB channel buckets. This exercises a simple
+palette-degradation tier without broad noisy-image heuristics: analysis must
+still segment the visible circle, and editable vectorization must keep recovering
+a circle primitive on the degraded input.
+
+### Should JPEG compression enter as an M7a slice now?
+
+Yes, narrowly. The `degradation-compression-circle` fixture keeps clean
+`512x512` and `256x256` inputs, then adds a declared
+`input-compressed-128.png` generated by a deterministic JPEG roundtrip and saved
+as PNG for the existing fixture loader. Compression can fragment one visible
+object into many color-family seeds, so analyze smoke uses review-oriented
+thresholds for degradation fixtures while still reporting IoU, unassigned
+palette pixels, artifact-risk ratio, and correction operations. Editable
+vectorization now treats high color-seed counts as degraded color evidence and
+recovers the primitive from alpha geometry instead of exporting path noise.
+
+### Should RGB noise enter as an M7a slice now?
+
+Yes, narrowly. The `degradation-noise-circle` fixture keeps clean `512x512`
+and `256x256` inputs, then adds a deterministic `input-noise-128.png` whose
+visible RGB channels are perturbed while alpha stays intact. This covers the
+noise half of the M7a blur/noise tier without introducing random generation or
+photo-like ambiguity. Analyze smoke can still report review-oriented degraded
+input metrics, and editable vectorization exercises the same alpha-geometry
+fallback used when color evidence fragments into many seeds.
+
+### Should blur enter as an M7a slice now?
+
+Yes, narrowly. The `degradation-blur-circle` fixture keeps clean `512x512` and
+`256x256` inputs, then adds a deterministic `input-blur-128.png` generated with
+a one-pixel RGBA box blur. This covers the blur half of the M7a blur/noise tier
+without introducing photo-like ambiguity or external image tooling. The degraded
+input intentionally softens edge evidence, so the same review-oriented
+degradation gates, including the degraded-input vector pixel-error gate, can
+verify that analysis and vectorization recover the circle without turning the
+soft edge into path noise.
 
 ### Should same-color repeated blocks become a Golden fixture before grouping exists?
 
@@ -250,6 +338,16 @@ Current status update: same-color repeated rectangle groups now also record a na
 Current status update: generated SceneGraph artifacts are validated before CLI
 write-out. Validation now rejects duplicate node IDs, duplicate group IDs,
 unknown group children, and unknown node `parent_group` references.
+
+### Should instance candidates have their own smoke metric?
+
+Yes. `group_recovery` proves that a repetition group exists, but it does not
+prove that Morphea identified the group as reusable instance-like structure.
+`vectorize smoke` now reports `instance_recovery` for ground-truth
+`same_color_repetition` groups against recovered SceneGraph groups that carry
+`instance_candidate = true`. Editable smoke requires full instance recovery by
+default; faithful smoke reports the metric without blocking because the faithful
+profile can avoid semantic instance hypotheses.
 
 ### Should grouping quality enter smoke reports now?
 
@@ -313,6 +411,57 @@ validated proposal bundle into `EvaluationReport.ai_proposal_metrics`. Proposals
 are counted as rejected report-only evidence until renderer-verified scoring can
 accept or reject them for a specific reconstruction.
 
+### Should AI ablation reports exist before model execution?
+
+Yes. M6 needs ablation reporting, but AI should not become authoritative before
+there is renderer-verified scoring. `morphea eval --ai-proposals` now records an
+`ai_ablation` metadata block with deterministic-only render metrics,
+deterministic-plus-AI report-only metrics, accepted/rejected/harmful proposal
+counts, and metric deltas. The current mode is `report_only_rejected_proposals`,
+so it proves the report shape without changing deterministic evaluation results.
+
+### Should RegionGraph evidence be part of normal eval/vectorize reports?
+
+Yes. `analyze region-graph` remains the explicit inspection command, but normal
+`eval` and `vectorize` outputs now include RegionGraph evidence so topology and
+packaging decisions are visible without running a separate benchmark command.
+`EvaluationReport.metadata.region_graph_summary` records counts, `eval
+--artifacts` writes `region_graph.json`, and every vectorize run writes a
+neighboring `region_graph.json` alongside `scene_graph.json`.
+
+### Should M4a accept one narrow amodal case before broader layer reasoning?
+
+Yes. The first accepted case is deliberately narrow: a circle whose visible
+remainder is explained by a foreground axis-aligned rectangle. The editable
+profile exports the full circle first and the rectangle second, records
+amodal confidence and paint-order metadata in the SceneGraph, and gates both
+amodal-mask IoU and layer-order recovery in `vectorize smoke --profile editable`.
+If the occlusion hint is plausible but below the acceptance threshold, the
+vectorizer keeps visible-remainder output and annotates amodal uncertainty
+instead of silently guessing hidden geometry.
+
+### Should foreground-over-shape layering enter as an M4b slice now?
+
+Yes, narrowly. The `layer-foreground-circle-on-rectangle` fixture covers the
+case where a colored foreground circle visually removes part of a base
+rectangle's visible color region, but should not be exported as a compound
+cutout. Editable vectorization now uses the two dominant opaque colors to detect
+the filled foreground circle that matches the apparent hole in the base region,
+then exports a full amodal rectangle below the circle with `z_order` 0/1
+metadata. The SceneGraph records the rejected compound-cutout alternative, and
+editable smoke gates primitive recovery, amodal-mask IoU, topology, and
+layer-order recovery for both `512x512` and `256x256` inputs.
+
+### Should the corpus promotion resume after M4a?
+
+Yes, but only on cases that stay fully green. The first post-M4a promotion is
+`primitive-hexagon-solid`, backed by a narrow upright-hexagon detector rather
+than broad low-node polygon acceptance. The next safe promotion is
+`mark-same-color-repeat-dots`, backed by component-local circle verification and
+same-color repetition grouping. This keeps editable smoke green for both
+`512x512` and `256x256` inputs while increasing primitive polygon and repetition
+coverage.
+
 ### Does the salvaged region-graph roadmap replace M0-M7?
 
 No. `docs/region-graph-reconstruction-roadmap.md` is a salvaged reference for
@@ -321,10 +470,46 @@ implementation authority. RegionGraph work should enter through current schemas,
 Golden fixtures, `analyze`, and renderer-verified vectorization gates rather
 than by porting the old Python CLI or old metadata shape.
 
+### Should smoke runs persist a batch-level product report?
+
+Yes. Per-fixture artifacts are useful for debugging, but CI and API-style
+consumers need one stable machine-readable entrypoint for the whole run.
+`eval smoke`, `analyze smoke`, and `vectorize smoke` now write
+`batch_report.json` in their output directory and print the same summary to
+stdout. The report records schema version, command, pass/fail state, output
+path, configured gates, failed fixture/input IDs, and the per-fixture report
+references that already existed.
+
+### Should vectorize smoke gate basic SVG compatibility now?
+
+Yes, narrowly. M7c asks for selected export-profile compatibility checks, but
+browser/editor compatibility should start with deterministic static checks
+before introducing a UI matrix. `vectorize smoke` now records a compatibility
+report and blocks outputs that lose the SVG root or introduce embedded raster
+images, script elements, or `foreignObject`. This is not a full editor
+compatibility suite yet; it is a cheap guard that prevents obvious product
+surface regressions while the SVG export profiles remain small.
+
+### Should vectorize smoke write a browser/editor compatibility sample now?
+
+Yes, narrowly. Static compatibility checks catch obvious invalid export
+features, but product review also needs a quick visual artifact. `vectorize
+smoke` now writes `compatibility_sample.html` beside the batch report, embedding
+up to the first 24 generated SVG outputs with relative paths. This is still a
+manual early-warning sample, not a browser matrix or editor import automation.
+
+### Should the current CI path include clippy and generated fixtures?
+
+Yes. The GitHub Actions smoke workflow is now the authoritative cheap gate for
+the current Golden path: docs consistency, `cargo fmt --check`, `cargo clippy
+--workspace --all-targets --all-features`, `cargo test --workspace`, fixture
+regeneration with committed-fixture drift checking, baseline eval smoke, analyze
+smoke, editable vectorize smoke, and upload of the smoke `batch_report.json`
+files plus the vectorize compatibility sample. Generated-sample matrices and
+perf tiers remain deferred until the current Golden gates stay cheap and stable.
+
 ## Next Implementation Steps
 
-1. Harden the existing GitHub Actions smoke workflow as the authoritative CI path; add generated-sample or perf tiers only after the current Golden gates stay cheap and stable.
-2. M4a early occlusion slice (risk-first): add one circle-behind-rectangle Golden fixture with amodal-mask and layer-order ground truth, and reconstruct it as a full circle plus a rectangle in correct z-order, renderer-verified, with the visible-remainder fallback when amodal confidence is low. Do this before widening M3 primitive families or M5 groups, to de-risk the core amodal bet on one case (region-first lesson: technically green primitives are worthless if the scene does not reconstruct).
-3. Integrate RegionGraph evidence into eval/vectorize reports so topology and packaging decisions are visible in normal artifacts before adding a separate benchmark command; this supports M4.
-4. Expand the Golden corpus toward the 36-fixture RFC target with safe raw-media promotions (hexagon/polygon, background-ignore, repeated dots, and lettering-like cases) after the occlusion slice proves the layer path.
-5. Keep real model integration out of the core until the current `AiProposalBundle` boundary has concrete ablation inputs.
+1. Continue expanding the Golden corpus toward the 36-fixture RFC target with safe fully-green promotions, especially same-color ambiguity cases.
+2. Broaden M4b topology/layer reasoning beyond the current circle/rectangle cases: same-color ambiguity, rejected alternatives in more construction families, and layer-order reporting for more than one general shape family.
+3. Keep real model integration out of the core until the current `AiProposalBundle` boundary has concrete ablation inputs.

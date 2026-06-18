@@ -148,11 +148,13 @@ Next stages:
 
 ## Current Developer Commands
 
-The implementation is now a small but runnable M0-M6 seed with 15 Golden
+The implementation is now a small but runnable M0-M7 seed with 35 Golden
 fixtures and smoke gates:
 
 ```text
-cargo test
+cargo fmt --check
+cargo clippy --workspace --all-targets --all-features
+cargo test --workspace
 cargo run -- version
 cargo run -- fixtures generate --force
 cargo run -- eval fixtures/golden/primitive-circle-solid
@@ -162,25 +164,29 @@ cargo run -- eval --baseline-vectorize fixtures/golden/primitive-circle-solid --
 cargo run -- eval smoke --baseline-vectorize --artifacts --output target/eval/baseline-smoke
 cargo run -- analyze fixtures/golden/primitive-circle-solid/input-512.png --output target/analyze/primitive-circle-solid
 cargo run -- analyze fixtures/golden/primitive-circle-solid/input-512.png --output target/analyze/primitive-circle-solid --ground-truth fixtures/golden/primitive-circle-solid/ground_truth.json
+cargo run -- analyze fixtures/golden/background-ignore-white-circle/input-512.png --background '#ffffff' --output target/analyze/background-ignore-white-circle
 cargo run -- analyze smoke --output target/analyze/smoke
 cargo run -- analyze region-graph fixtures/golden/layer-cutout-circle-in-square/input-512.png --output target/analyze/region-graph/layer-cutout-circle-in-square.json
 cargo run -- vectorize fixtures/golden/primitive-circle-solid/input-512.png --output target/vectorize/primitive-circle-solid.svg --artifacts target/vectorize/primitive-circle-solid-artifacts
 cargo run -- vectorize fixtures/golden/primitive-rectangle-solid/input-512.png --profile editable --output target/vectorize/primitive-rectangle-editable.svg --artifacts target/vectorize/primitive-rectangle-editable-artifacts
 cargo run -- vectorize fixtures/golden/primitive-circle-solid/input-512.png --profile editable --output target/vectorize/primitive-circle-editable.svg --artifacts target/vectorize/primitive-circle-editable-artifacts
+cargo run -- vectorize fixtures/golden/background-ignore-white-circle/input-512.png --profile editable --background '#ffffff' --output target/vectorize/background-ignore-white-circle.svg
 cargo run -- vectorize smoke --profile editable --output target/vectorize/editable-smoke
 python3 research/python/empty_proposal_provider.py --input-id fixtures/golden/primitive-circle-solid/input-512.png --output target/ai/empty-proposals.json
 cargo run -- ai validate-proposals target/ai/empty-proposals.json
 ```
 
-Current `eval` validates fixture metadata, renders `source.svg` with `resvg`, compares it against the first fixture raster, records render and topology metrics, evaluates available metric gates, and emits a schema-valid `EvaluationReport`. With `--baseline-vectorize`, it evaluates the current faithful contour baseline and enforces baseline-specific render/editability gates from `expected_metrics.json`.
+Current `eval` validates fixture metadata, renders `source.svg` with `resvg`, compares it against the first fixture raster, records render and topology metrics, evaluates available metric gates, attaches deterministic RegionGraph summary metadata, and emits a schema-valid `EvaluationReport`. With `--artifacts`, it writes rendered-source, heatmap, edge-diff, and `region_graph.json` artifacts. With `--baseline-vectorize`, it evaluates the current faithful contour baseline and enforces baseline-specific render/editability/topology gates from `expected_metrics.json`.
 
-Current `analyze` emits an initial `LayerMaskBundle` with exact palette evidence, antialias/coverage evidence, dominant color-family segments, segment masks, segment/background/uncertainty/artifact-risk overlays, uncertainty annotation operations, and optional visible IoU when fixture ground truth is provided. `analyze smoke` runs that evidence pass over the Golden corpus and fails if a fixture with visible masks falls below the configured best-visible-IoU threshold.
+Smoke commands write one machine-readable `batch_report.json` in their output directory in addition to per-fixture reports/artifacts, so CI and API-style consumers can read the whole batch result from a stable path. `vectorize smoke` also writes `compatibility_sample.html`, a small SVG gallery for manual browser/editor compatibility inspection.
+
+Current `analyze` emits an initial `LayerMaskBundle` with exact palette evidence, antialias/coverage evidence, dominant color-family segments, deferred material evidence for smooth gradient-like, soft-shadow-like, transparency-heavy, and raster-unsuitable island regions, segment masks, segment/background/uncertainty/artifact-risk/deferred-material overlays, ignored-background evidence when a configured background color is supplied, uncertainty annotation operations, and optional visible IoU when fixture ground truth is provided. `analyze smoke` runs that evidence pass over the Golden corpus and fails if a normal fixture with visible masks falls below the configured best-visible-IoU threshold or if a material fixture does not produce deferred-material evidence.
 
 Current `analyze region-graph` emits a deterministic `RegionGraph` JSON artifact with positive regions, negative holes/cutouts, relationships, packaging decisions, and a summary. It is the current `morphea2` landing path for the salvaged region-first roadmap; the old Python `region-graph` command and benchmark command are not part of this repository.
 
-Current `vectorize` emits a first faithful contour baseline from visible-alpha masks or per-color masks, reports path/node counts plus render/topology metrics, writes a `scene_graph.json` artifact describing the selected construction, and compares the rendered SVG back against the input raster. `vectorize smoke` also reports primitive, group, stroke, and cutout recovery from fixture expectations versus SceneGraph nodes and groups. `--profile editable` currently adds conservative exact rectangle, disconnected same-color rectangle components with a simple repetition group, per-color rectangle, rounded rectangle, pill, circle, ellipse, concentric ring cutout, axis-aligned and simple symmetric polyline stroke, triangle, upright pentagon, upright star, and transformed quadrilateral recovery paths and otherwise falls back to the faithful contour or color-segment baseline.
+Current `vectorize` emits a first faithful contour baseline from visible-alpha masks or per-color masks, reports path/node counts plus render/topology metrics, writes `scene_graph.json` and `region_graph.json` artifacts describing the selected construction and input-region evidence, and compares the rendered SVG back against the input raster. `vectorize smoke` also reports primitive, group, instance-candidate, stroke, cutout, amodal, layer-order, and basic SVG compatibility recovery from fixture expectations versus SceneGraph nodes/groups and generated SVG, while explicitly skipping deferred-material fixtures until material export exists. `--profile editable` currently adds conservative exact rectangle, disconnected same-color rectangle and circle components with a simple repetition group, per-color rectangle, rounded rectangle, pill, circle, ellipse, concentric ring cutout, rectangle-with-circle compound cutout, centered and offset foreground-circle-over-rectangle layer reconstruction with an amodal base rectangle, lettering-counter compound components, axis-aligned and simple symmetric polyline stroke, triangle, upright pentagon, upright hexagon, upright star, transformed quadrilateral, configured-background ignore for clean white and dark backdrop cases, and the narrow circle-behind-rectangle occlusion layer case, and otherwise falls back to the faithful contour, color-segment baseline, or visible-remainder occlusion output with uncertainty metadata.
 
-Current AI work is a schema and file-boundary seed, not model execution. `AiProposalBundle` artifacts can be generated by the empty Python boundary provider, validated through the Rust CLI, and imported into evaluation reports as rejected report-only evidence.
+Current AI work is a schema and file-boundary seed, not model execution. `AiProposalBundle` artifacts can be generated by the empty Python boundary provider, validated through the Rust CLI, and imported into evaluation reports as rejected report-only evidence with an `ai_ablation` metadata block comparing deterministic-only metrics to deterministic-plus-AI report-only metrics.
 
 ## Non-Goals
 
@@ -192,4 +198,4 @@ Current AI work is a schema and file-boundary seed, not model execution. `AiProp
 
 ## Repository Status
 
-This repository contains research notes, ADRs, competitor dossiers, early architecture direction, and an early Rust implementation. The current runnable scope covers M0 plus active M1/M2/M3/M4 work and an M6 boundary seed: schema validation, CLI scaffolding, evaluation reports, a fifteen-fixture Golden set including stroke, two-color mark, same-color repeated-block, and region-graph cutout cases, raster evidence smoke checks, faithful contour/color-segment vectorization baselines, conservative editable primitive recovery, initial SceneGraph output, topology actuals for connected components and holes, deterministic RegionGraph extraction, and AI proposal-bundle validation/import without model execution.
+This repository contains research notes, ADRs, competitor dossiers, early architecture direction, and an early Rust implementation. The current runnable scope covers M0 plus active M1/M2/M3/M4/M5 work, an M6 boundary/ablation seed, five M7a degradation slices, four M7b deferred-material/raster-fallback slices, and first M7c batch-report, compatibility-check, and compatibility-sample slices: schema validation, CLI scaffolding, evaluation reports, stable smoke `batch_report.json` artifacts, a thirty-five-fixture Golden set including stroke, two-color mark, same-color repeated-block, same-color repeated-dot, lettering-like grouping, lettering-counter grouping, icon/wordmark separation, white and dark background-ignore, centered and offset region-graph cutouts, centered and offset foreground-circle-over-rectangle layering, low-resolution, palette-reduced, JPEG-compressed, noisy, and blurred circle degradation, hexagon, linear-gradient deferred material, soft-shadow deferred material, transparency deferred material, raster-unsuitable island material, and circle-behind-rectangle occlusion cases, raster evidence smoke checks, faithful contour/color-segment vectorization baselines, conservative editable primitive and instance-candidate recovery, initial SceneGraph output, topology actuals for connected components and holes, deterministic RegionGraph extraction in normal reports/artifacts, basic SVG compatibility gates and HTML compatibility samples in vectorize smoke, M4a/M4b amodal/layer-order gates, and AI proposal-bundle validation/import plus report-only ablation metadata without model execution.

@@ -1,0 +1,91 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "lettering-icon-wordmark-bars",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#0969da",
+    "#24292f",
+    "#24292f",
+    "#24292f",
+    "#24292f",
+    "#24292f"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "circle",
+      "expected_strategy": "primitive-circle",
+      "params": {},
+      "fill": "#0969da",
+      "visible_mask": "masks/visible_shape_000.png"
+    },
+    {
+      "shape_id": "shape_001",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#24292f",
+      "visible_mask": "masks/visible_shape_001.png"
+    },
+    {
+      "shape_id": "shape_002",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#24292f",
+      "visible_mask": "masks/visible_shape_002.png"
+    },
+    {
+      "shape_id": "shape_003",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#24292f",
+      "visible_mask": "masks/visible_shape_003.png"
+    },
+    {
+      "shape_id": "shape_004",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#24292f",
+      "visible_mask": "masks/visible_shape_004.png"
+    },
+    {
+      "shape_id": "shape_005",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#24292f",
+      "visible_mask": "masks/visible_shape_005.png"
+    }
+  ],
+  "groups": [
+    {
+      "group_id": "group_000",
+      "children": [
+        "shape_000"
+      ],
+      "kind": "icon_group"
+    },
+    {
+      "group_id": "group_001",
+      "children": [
+        "shape_001",
+        "shape_002",
+        "shape_003",
+        "shape_004",
+        "shape_005"
+      ],
+      "kind": "lettering_like_group"
+    }
+  ],
+  "topology": {
+    "connected_components": 6,
+    "holes": 0
+  },
+  "metadata": {}
+}

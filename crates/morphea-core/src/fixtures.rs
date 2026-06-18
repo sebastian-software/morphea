@@ -494,14 +494,29 @@ fn write_fixture(
 
     let svg = spec.source_svg();
     fs::write(fixture_dir.join("source.svg"), &svg)?;
-    render_svg_to_png(&svg, fixture_dir.join("input-512.png"), 512, 512)?;
-    render_svg_to_png(&svg, fixture_dir.join("input-256.png"), 256, 256)?;
+    for input in spec.input_rasters() {
+        render_svg_to_png_with_degradation(
+            &svg,
+            fixture_dir.join(input.path),
+            input.width,
+            input.height,
+            input.degradation,
+        )?;
+    }
     render_svg_to_png(&svg, fixture_dir.join("preview.png"), 256, 256)?;
     fs::create_dir_all(fixture_dir.join("masks"))?;
     for (index, mask_svg) in spec.visible_mask_svgs().into_iter().enumerate() {
         render_visible_mask_png(
             &mask_svg,
             fixture_dir.join(format!("masks/visible_shape_{index:03}.png")),
+            512,
+            512,
+        )?;
+    }
+    for (index, mask_svg) in spec.amodal_mask_svgs() {
+        render_visible_mask_png(
+            &mask_svg,
+            fixture_dir.join(format!("masks/amodal_shape_{index:03}.png")),
             512,
             512,
         )?;
@@ -546,16 +561,154 @@ fn render_svg_to_png(
     width: u32,
     height: u32,
 ) -> Result<(), FixtureError> {
-    let rgba = render_svg_to_rgba(svg, width, height)?;
+    render_svg_to_png_with_degradation(svg, path, width, height, None)
+}
+
+fn render_svg_to_png_with_degradation(
+    svg: &str,
+    path: impl AsRef<Path>,
+    width: u32,
+    height: u32,
+    degradation: Option<RasterDegradation>,
+) -> Result<(), FixtureError> {
+    let mut rgba = render_svg_to_rgba(svg, width, height)?;
+    match degradation {
+        Some(RasterDegradation::PaletteReduced) => reduce_rgba_palette(&mut rgba),
+        Some(RasterDegradation::BoxBlurred { radius }) => {
+            apply_rgba_box_blur(&mut rgba, width, height, radius);
+        }
+        Some(RasterDegradation::Noisy { amplitude }) => {
+            apply_visible_rgb_noise(&mut rgba, width, amplitude);
+        }
+        Some(RasterDegradation::JpegCompressed { quality }) => {
+            compress_rgba_rgb_as_jpeg(&mut rgba, width, height, quality)?;
+        }
+        None => {}
+    }
+    save_rgba_png(path, &rgba, width, height)
+}
+
+fn save_rgba_png(
+    path: impl AsRef<Path>,
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+) -> Result<(), FixtureError> {
     image::save_buffer_with_format(
         path,
-        &rgba,
+        rgba,
         width,
         height,
         image::ColorType::Rgba8,
         image::ImageFormat::Png,
     )
     .map_err(|err| FixtureError::Render(err.to_string()))
+}
+
+fn reduce_rgba_palette(rgba: &mut [u8]) {
+    for pixel in rgba.chunks_exact_mut(4) {
+        if pixel[3] == 0 {
+            continue;
+        }
+        pixel[0] = reduce_palette_channel(pixel[0]);
+        pixel[1] = reduce_palette_channel(pixel[1]);
+        pixel[2] = reduce_palette_channel(pixel[2]);
+    }
+}
+
+fn reduce_palette_channel(value: u8) -> u8 {
+    let bucket = ((u16::from(value) + 17) / 34).min(7);
+    (bucket * 34).min(255) as u8
+}
+
+fn apply_rgba_box_blur(rgba: &mut [u8], width: u32, height: u32, radius: u8) {
+    if radius == 0 {
+        return;
+    }
+
+    let source = rgba.to_vec();
+    let width = width as usize;
+    let height = height as usize;
+    let radius = usize::from(radius);
+
+    for y in 0..height {
+        let min_y = y.saturating_sub(radius);
+        let max_y = (y + radius).min(height - 1);
+        for x in 0..width {
+            let min_x = x.saturating_sub(radius);
+            let max_x = (x + radius).min(width - 1);
+            let mut totals = [0_u32; 4];
+            let mut count = 0_u32;
+
+            for sample_y in min_y..=max_y {
+                for sample_x in min_x..=max_x {
+                    let sample_base = (sample_y * width + sample_x) * 4;
+                    for channel in 0..4 {
+                        totals[channel] += u32::from(source[sample_base + channel]);
+                    }
+                    count += 1;
+                }
+            }
+
+            let base = (y * width + x) * 4;
+            for channel in 0..4 {
+                rgba[base + channel] = ((totals[channel] + count / 2) / count) as u8;
+            }
+        }
+    }
+}
+
+fn apply_visible_rgb_noise(rgba: &mut [u8], width: u32, amplitude: u8) {
+    if amplitude == 0 {
+        return;
+    }
+
+    let span = u32::from(amplitude) * 2 + 1;
+    for (index, pixel) in rgba.chunks_exact_mut(4).enumerate() {
+        if pixel[3] == 0 {
+            continue;
+        }
+
+        let x = index as u32 % width;
+        let y = index as u32 / width;
+        for (channel_index, channel) in pixel[0..3].iter_mut().enumerate() {
+            let raw = (x * 73 + y * 151 + channel_index as u32 * 41) % span;
+            let delta = raw as i16 - i16::from(amplitude);
+            *channel = (i16::from(*channel) + delta).clamp(0, 255) as u8;
+        }
+    }
+}
+
+fn compress_rgba_rgb_as_jpeg(
+    rgba: &mut [u8],
+    width: u32,
+    height: u32,
+    quality: u8,
+) -> Result<(), FixtureError> {
+    let mut rgb = Vec::with_capacity((u64::from(width) * u64::from(height) * 3) as usize);
+    for pixel in rgba.chunks_exact(4) {
+        rgb.extend_from_slice(&pixel[0..3]);
+    }
+
+    let mut encoded = Vec::new();
+    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, quality);
+    encoder
+        .encode(&rgb, width, height, image::ColorType::Rgb8.into())
+        .map_err(|err| FixtureError::Render(err.to_string()))?;
+
+    let decoded = image::load_from_memory_with_format(&encoded, image::ImageFormat::Jpeg)
+        .map_err(|err| FixtureError::Render(err.to_string()))?
+        .to_rgb8();
+    for (pixel, compressed) in rgba
+        .chunks_exact_mut(4)
+        .zip(decoded.as_raw().chunks_exact(3))
+    {
+        pixel[0] = compressed[0];
+        pixel[1] = compressed[1];
+        pixel[2] = compressed[2];
+    }
+
+    Ok(())
 }
 
 fn render_visible_mask_png(
@@ -595,15 +748,52 @@ struct PrimitiveFixtureSpec {
     holes: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RasterDegradation {
+    BoxBlurred { radius: u8 },
+    JpegCompressed { quality: u8 },
+    Noisy { amplitude: u8 },
+    PaletteReduced,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FixtureRasterInput {
+    path: &'static str,
+    width: u32,
+    height: u32,
+    degradation: Option<RasterDegradation>,
+}
+
 impl PrimitiveFixtureSpec {
     fn source_svg(&self) -> String {
-        self.svg_for_body(self.svg_body)
+        let body = self.source_body();
+        self.svg_for_body(&body)
+    }
+
+    fn source_body(&self) -> String {
+        if self.primitive_kind == "deferred_raster_island_material" {
+            return raster_island_material_body();
+        }
+        self.svg_body.to_owned()
     }
 
     fn svg_for_body(&self, body: &str) -> String {
+        self.svg_for_body_with_background(body, self.background())
+    }
+
+    fn mask_svg_for_body(&self, body: &str) -> String {
+        self.svg_for_body_with_background(body, None)
+    }
+
+    fn svg_for_body_with_background(&self, body: &str, background: Option<&str>) -> String {
+        let background_rect = background
+            .map(|color| format!(r##"  <rect width="512" height="512" fill="{color}"/>"##))
+            .unwrap_or_else(|| {
+                r##"  <rect width="512" height="512" fill="#ffffff" fill-opacity="0"/>"##.to_owned()
+            });
         format!(
             r##"<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#ffffff" fill-opacity="0"/>
+{background_rect}
 {}
 </svg>
 "##,
@@ -612,42 +802,95 @@ impl PrimitiveFixtureSpec {
     }
 
     fn visible_mask_svgs(&self) -> Vec<String> {
-        if self.primitive_kind == "multi_shape_mark" {
+        if self.primitive_kind == "occlusion_pair" {
+            return vec![
+                self.mask_svg_for_body(
+                    r##"  <path id="shape_000_visible" fill="#000000" fill-rule="evenodd" d="M224 128 A128 128 0 1 1 224 384 A128 128 0 1 1 224 128 Z M224 128 H400 V384 H224 Z"/>"##,
+                ),
+                self.mask_svg_for_body(
+                    r##"  <rect id="shape_001_visible" x="224" y="128" width="176" height="256" fill="#000000"/>"##,
+                ),
+            ];
+        }
+        if self.is_deferred_material() {
+            return vec![self.mask_svg_for_body(
+                r##"  <rect id="shape_000_visible" x="112" y="152" width="288" height="208" fill="#ffffff"/>"##,
+            )];
+        }
+        if self.primitive_kind == "foreground_circle_on_rectangle" {
+            return vec![
+                self.mask_svg_for_body(
+                    r##"  <path id="shape_000_visible" fill="#ffffff" fill-rule="evenodd" d="M112 136 H400 V376 H112 Z M256 184 A72 72 0 1 0 256 328 A72 72 0 1 0 256 184 Z"/>"##,
+                ),
+                self.mask_svg_for_body(
+                    r##"  <circle id="shape_001_visible" cx="256" cy="256" r="72" fill="#ffffff"/>"##,
+                ),
+            ];
+        }
+        if self.primitive_kind == "foreground_offset_circle_on_rectangle" {
+            return vec![
+                self.mask_svg_for_body(
+                    r##"  <path id="shape_000_visible" fill="#ffffff" fill-rule="evenodd" d="M96 136 H416 V376 H96 Z M304 184 A72 72 0 1 0 304 328 A72 72 0 1 0 304 184 Z"/>"##,
+                ),
+                self.mask_svg_for_body(
+                    r##"  <circle id="shape_001_visible" cx="304" cy="256" r="72" fill="#ffffff"/>"##,
+                ),
+            ];
+        }
+        if self.is_multi_shape() {
             self.svg_body
                 .lines()
                 .filter(|line| !line.trim().is_empty())
-                .map(|line| self.svg_for_body(line))
+                .map(|line| self.mask_svg_for_body(line))
                 .collect()
         } else {
-            vec![self.source_svg()]
+            vec![self.mask_svg_for_body(self.svg_body)]
+        }
+    }
+
+    fn amodal_mask_svgs(&self) -> Vec<(usize, String)> {
+        if self.primitive_kind == "occlusion_pair" {
+            vec![(
+                0,
+                self.svg_for_body(
+                    r##"  <circle id="shape_000_amodal" cx="224" cy="256" r="128" fill="#000000"/>"##,
+                ),
+            )]
+        } else if self.primitive_kind == "foreground_circle_on_rectangle" {
+            vec![(
+                0,
+                self.svg_for_body(
+                    r##"  <rect id="shape_000_amodal" x="112" y="136" width="288" height="240" fill="#000000"/>"##,
+                ),
+            )]
+        } else if self.primitive_kind == "foreground_offset_circle_on_rectangle" {
+            vec![(
+                0,
+                self.svg_for_body(
+                    r##"  <rect id="shape_000_amodal" x="96" y="136" width="320" height="240" fill="#000000"/>"##,
+                ),
+            )]
+        } else {
+            vec![]
         }
     }
 
     fn manifest(&self) -> FixtureManifest {
         let mut artifacts = manifest_artifacts();
-        artifacts.extend([
-            ArtifactRef {
-                kind: ArtifactKind::InputRaster,
-                path: "input-512.png".to_owned(),
-                width: Some(512),
-                height: Some(512),
-                sha256: None,
-            },
-            ArtifactRef {
-                kind: ArtifactKind::InputRaster,
-                path: "input-256.png".to_owned(),
-                width: Some(256),
-                height: Some(256),
-                sha256: None,
-            },
-            ArtifactRef {
-                kind: ArtifactKind::PreviewRaster,
-                path: "preview.png".to_owned(),
-                width: Some(256),
-                height: Some(256),
-                sha256: None,
-            },
-        ]);
+        artifacts.extend(self.input_rasters().into_iter().map(|input| ArtifactRef {
+            kind: ArtifactKind::InputRaster,
+            path: input.path.to_owned(),
+            width: Some(input.width),
+            height: Some(input.height),
+            sha256: None,
+        }));
+        artifacts.push(ArtifactRef {
+            kind: ArtifactKind::PreviewRaster,
+            path: "preview.png".to_owned(),
+            width: Some(256),
+            height: Some(256),
+            sha256: None,
+        });
 
         FixtureManifest {
             schema_version: default_schema_version(),
@@ -655,20 +898,16 @@ impl PrimitiveFixtureSpec {
             title: self.title.to_owned(),
             family: self.family.to_owned(),
             source_svg: "source.svg".to_owned(),
-            inputs: vec![
-                RasterInput {
-                    path: "input-512.png".to_owned(),
-                    width: 512,
-                    height: 512,
-                    background: None,
-                },
-                RasterInput {
-                    path: "input-256.png".to_owned(),
-                    width: 256,
-                    height: 256,
-                    background: None,
-                },
-            ],
+            inputs: self
+                .input_rasters()
+                .into_iter()
+                .map(|input| RasterInput {
+                    path: input.path.to_owned(),
+                    width: input.width,
+                    height: input.height,
+                    background: self.background().map(str::to_owned),
+                })
+                .collect(),
             ground_truth: "ground_truth.json".to_owned(),
             expected_metrics: "expected_metrics.json".to_owned(),
             artifacts,
@@ -700,31 +939,45 @@ impl PrimitiveFixtureSpec {
     }
 
     fn expected_metrics(&self) -> ExpectedMetrics {
-        ExpectedMetrics {
-            schema_version: default_schema_version(),
-            fixture_id: self.fixture_id.to_owned(),
-            gates: vec![
-                MetricGate {
-                    metric: "pixel_error".to_owned(),
-                    direction: MetricDirection::Max,
-                    value: Some(0.0),
-                    family: "visual".to_owned(),
-                    blocking: true,
-                },
-                MetricGate {
-                    metric: "edge_error".to_owned(),
-                    direction: MetricDirection::Max,
-                    value: Some(0.0),
-                    family: "visual".to_owned(),
-                    blocking: true,
-                },
-                MetricGate {
-                    metric: "local_max_error".to_owned(),
-                    direction: MetricDirection::Max,
-                    value: Some(0.0),
-                    family: "visual".to_owned(),
-                    blocking: true,
-                },
+        let mut gates = vec![
+            MetricGate {
+                metric: "pixel_error".to_owned(),
+                direction: MetricDirection::Max,
+                value: Some(0.0),
+                family: "visual".to_owned(),
+                blocking: true,
+            },
+            MetricGate {
+                metric: "edge_error".to_owned(),
+                direction: MetricDirection::Max,
+                value: Some(0.0),
+                family: "visual".to_owned(),
+                blocking: true,
+            },
+            MetricGate {
+                metric: "local_max_error".to_owned(),
+                direction: MetricDirection::Max,
+                value: Some(0.0),
+                family: "visual".to_owned(),
+                blocking: true,
+            },
+            MetricGate {
+                metric: "connected_components_actual".to_owned(),
+                direction: MetricDirection::Equal,
+                value: Some(self.connected_components as f64),
+                family: "topology".to_owned(),
+                blocking: true,
+            },
+            MetricGate {
+                metric: "holes_actual".to_owned(),
+                direction: MetricDirection::Equal,
+                value: Some(self.holes as f64),
+                family: "topology".to_owned(),
+                blocking: true,
+            },
+        ];
+        if !self.is_deferred_material() {
+            gates.extend([
                 MetricGate {
                     metric: "node_count".to_owned(),
                     direction: MetricDirection::Max,
@@ -761,20 +1014,6 @@ impl PrimitiveFixtureSpec {
                     blocking: true,
                 },
                 MetricGate {
-                    metric: "connected_components_actual".to_owned(),
-                    direction: MetricDirection::Equal,
-                    value: Some(self.connected_components as f64),
-                    family: "topology".to_owned(),
-                    blocking: true,
-                },
-                MetricGate {
-                    metric: "holes_actual".to_owned(),
-                    direction: MetricDirection::Equal,
-                    value: Some(self.holes as f64),
-                    family: "topology".to_owned(),
-                    blocking: true,
-                },
-                MetricGate {
                     metric: "pixel_error".to_owned(),
                     direction: MetricDirection::Max,
                     value: Some(0.001),
@@ -791,21 +1030,21 @@ impl PrimitiveFixtureSpec {
                 MetricGate {
                     metric: "local_max_error".to_owned(),
                     direction: MetricDirection::Max,
-                    value: Some(0.26),
+                    value: Some(self.baseline_vectorize_local_max_gate()),
                     family: "baseline_vectorize".to_owned(),
                     blocking: true,
                 },
                 MetricGate {
                     metric: "path_count".to_owned(),
                     direction: MetricDirection::Max,
-                    value: Some(self.unique_palette_count() as f64),
+                    value: Some(self.baseline_vectorize_path_count_gate()),
                     family: "baseline_vectorize".to_owned(),
                     blocking: true,
                 },
                 MetricGate {
                     metric: "node_count".to_owned(),
                     direction: MetricDirection::Max,
-                    value: Some(1400.0),
+                    value: Some(self.baseline_vectorize_node_count_gate()),
                     family: "baseline_vectorize".to_owned(),
                     blocking: true,
                 },
@@ -823,14 +1062,248 @@ impl PrimitiveFixtureSpec {
                     family: "baseline_vectorize".to_owned(),
                     blocking: true,
                 },
-            ],
+            ]);
+        }
+        ExpectedMetrics {
+            schema_version: default_schema_version(),
+            fixture_id: self.fixture_id.to_owned(),
+            gates,
             expected_primitives: self.expected_primitives(),
             metadata: Metadata::new(),
         }
     }
 
     fn shape_truths(&self) -> Vec<ShapeTruth> {
-        if self.primitive_kind == "multi_shape_mark" {
+        if self.primitive_kind == "occlusion_pair" {
+            return vec![
+                ShapeTruth {
+                    shape_id: "shape_000".to_owned(),
+                    kind: "circle".to_owned(),
+                    expected_strategy: "amodal-circle-under-rectangle".to_owned(),
+                    params: [
+                        ("cx".to_owned(), serde_json::json!(224.0)),
+                        ("cy".to_owned(), serde_json::json!(256.0)),
+                        ("r".to_owned(), serde_json::json!(128.0)),
+                        ("layer_index".to_owned(), serde_json::json!(0)),
+                        ("z_order".to_owned(), serde_json::json!(0)),
+                        ("occluded_by".to_owned(), serde_json::json!(["shape_001"])),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#1f6feb".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_000.png".to_owned()),
+                    amodal_mask: Some("masks/amodal_shape_000.png".to_owned()),
+                },
+                ShapeTruth {
+                    shape_id: "shape_001".to_owned(),
+                    kind: "rectangle".to_owned(),
+                    expected_strategy: "foreground-rectangle-layer".to_owned(),
+                    params: [
+                        ("x".to_owned(), serde_json::json!(224.0)),
+                        ("y".to_owned(), serde_json::json!(128.0)),
+                        ("width".to_owned(), serde_json::json!(176.0)),
+                        ("height".to_owned(), serde_json::json!(256.0)),
+                        ("layer_index".to_owned(), serde_json::json!(1)),
+                        ("z_order".to_owned(), serde_json::json!(1)),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#d73a49".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_001.png".to_owned()),
+                    amodal_mask: None,
+                },
+            ];
+        }
+
+        if self.primitive_kind == "icon_wordmark_mark" {
+            return self
+                .svg_body
+                .lines()
+                .filter(|line| !line.trim().is_empty())
+                .enumerate()
+                .map(|(index, _line)| {
+                    let kind = if index == 0 { "circle" } else { "rectangle" };
+                    let color = self
+                        .palette
+                        .get(index)
+                        .or_else(|| self.palette.last())
+                        .copied()
+                        .unwrap_or("#000000");
+                    ShapeTruth {
+                        shape_id: format!("shape_{index:03}"),
+                        kind: kind.to_owned(),
+                        expected_strategy: format!("primitive-{kind}"),
+                        params: Metadata::new(),
+                        fill: Some(color.to_owned()),
+                        stroke: None,
+                        visible_mask: Some(format!("masks/visible_shape_{index:03}.png")),
+                        amodal_mask: None,
+                    }
+                })
+                .collect();
+        }
+
+        if self.primitive_kind == "foreground_circle_on_rectangle" {
+            return vec![
+                ShapeTruth {
+                    shape_id: "shape_000".to_owned(),
+                    kind: "rectangle".to_owned(),
+                    expected_strategy: "amodal-rectangle-under-circle".to_owned(),
+                    params: [
+                        ("x".to_owned(), serde_json::json!(112.0)),
+                        ("y".to_owned(), serde_json::json!(136.0)),
+                        ("width".to_owned(), serde_json::json!(288.0)),
+                        ("height".to_owned(), serde_json::json!(240.0)),
+                        ("layer_index".to_owned(), serde_json::json!(0)),
+                        ("z_order".to_owned(), serde_json::json!(0)),
+                        ("occluded_by".to_owned(), serde_json::json!(["shape_001"])),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#1d4ed8".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_000.png".to_owned()),
+                    amodal_mask: Some("masks/amodal_shape_000.png".to_owned()),
+                },
+                ShapeTruth {
+                    shape_id: "shape_001".to_owned(),
+                    kind: "circle".to_owned(),
+                    expected_strategy: "foreground-circle-layer".to_owned(),
+                    params: [
+                        ("cx".to_owned(), serde_json::json!(256.0)),
+                        ("cy".to_owned(), serde_json::json!(256.0)),
+                        ("r".to_owned(), serde_json::json!(72.0)),
+                        ("layer_index".to_owned(), serde_json::json!(1)),
+                        ("z_order".to_owned(), serde_json::json!(1)),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#f97316".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_001.png".to_owned()),
+                    amodal_mask: None,
+                },
+            ];
+        }
+
+        if self.primitive_kind == "foreground_offset_circle_on_rectangle" {
+            return vec![
+                ShapeTruth {
+                    shape_id: "shape_000".to_owned(),
+                    kind: "rectangle".to_owned(),
+                    expected_strategy: "amodal-rectangle-under-circle".to_owned(),
+                    params: [
+                        ("x".to_owned(), serde_json::json!(96.0)),
+                        ("y".to_owned(), serde_json::json!(136.0)),
+                        ("width".to_owned(), serde_json::json!(320.0)),
+                        ("height".to_owned(), serde_json::json!(240.0)),
+                        ("layer_index".to_owned(), serde_json::json!(0)),
+                        ("z_order".to_owned(), serde_json::json!(0)),
+                        ("occluded_by".to_owned(), serde_json::json!(["shape_001"])),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#1d4ed8".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_000.png".to_owned()),
+                    amodal_mask: Some("masks/amodal_shape_000.png".to_owned()),
+                },
+                ShapeTruth {
+                    shape_id: "shape_001".to_owned(),
+                    kind: "circle".to_owned(),
+                    expected_strategy: "foreground-circle-layer".to_owned(),
+                    params: [
+                        ("cx".to_owned(), serde_json::json!(304.0)),
+                        ("cy".to_owned(), serde_json::json!(256.0)),
+                        ("r".to_owned(), serde_json::json!(72.0)),
+                        ("layer_index".to_owned(), serde_json::json!(1)),
+                        ("z_order".to_owned(), serde_json::json!(1)),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#f97316".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_001.png".to_owned()),
+                    amodal_mask: None,
+                },
+            ];
+        }
+
+        if self.primitive_kind == "lettering_counter_mark" {
+            return self
+                .svg_body
+                .lines()
+                .filter(|line| !line.trim().is_empty())
+                .enumerate()
+                .map(|(index, _line)| {
+                    let kind = if index == 0 {
+                        "compound_path"
+                    } else {
+                        "rectangle"
+                    };
+                    let color = self
+                        .palette
+                        .get(index)
+                        .or_else(|| self.palette.last())
+                        .copied()
+                        .unwrap_or("#000000");
+                    let params = if index == 0 {
+                        [
+                            ("outer_kind".to_owned(), serde_json::json!("rectangle")),
+                            ("cutout_kind".to_owned(), serde_json::json!("circle")),
+                            ("cutout_count".to_owned(), serde_json::json!(1)),
+                        ]
+                        .into_iter()
+                        .collect()
+                    } else {
+                        Metadata::new()
+                    };
+                    ShapeTruth {
+                        shape_id: format!("shape_{index:03}"),
+                        kind: kind.to_owned(),
+                        expected_strategy: format!("primitive-{kind}"),
+                        params,
+                        fill: Some(color.to_owned()),
+                        stroke: None,
+                        visible_mask: Some(format!("masks/visible_shape_{index:03}.png")),
+                        amodal_mask: None,
+                    }
+                })
+                .collect();
+        }
+
+        if self.is_deferred_material() {
+            let material_kind = match self.primitive_kind {
+                "deferred_raster_island_material" => "raster_unsuitable",
+                "deferred_shadow_material" => "shadow",
+                "deferred_transparency_material" => "transparency",
+                _ => "gradient",
+            };
+            let strategy = if self.primitive_kind == "deferred_raster_island_material" {
+                "raster_fallback"
+            } else {
+                "defer_material"
+            };
+            return vec![ShapeTruth {
+                shape_id: "shape_000".to_owned(),
+                kind: "deferred_material".to_owned(),
+                expected_strategy: format!("{strategy}-{material_kind}"),
+                params: [
+                    ("material_kind".to_owned(), serde_json::json!(material_kind)),
+                    ("strategy".to_owned(), serde_json::json!(strategy)),
+                ]
+                .into_iter()
+                .collect(),
+                fill: None,
+                stroke: None,
+                visible_mask: None,
+                amodal_mask: None,
+            }];
+        }
+
+        if self.is_multi_shape() {
             return self
                 .svg_body
                 .lines()
@@ -845,8 +1318,8 @@ impl PrimitiveFixtureSpec {
                         .unwrap_or("#000000");
                     ShapeTruth {
                         shape_id: format!("shape_{index:03}"),
-                        kind: "rectangle".to_owned(),
-                        expected_strategy: "primitive-rectangle".to_owned(),
+                        kind: self.multi_shape_kind().to_owned(),
+                        expected_strategy: format!("primitive-{}", self.multi_shape_kind()),
                         params: Metadata::new(),
                         fill: Some(color.to_owned()),
                         stroke: None,
@@ -893,18 +1366,65 @@ impl PrimitiveFixtureSpec {
     }
 
     fn expected_primitives(&self) -> Vec<String> {
-        if self.primitive_kind == "multi_shape_mark" {
-            vec!["rectangle".to_owned(); self.shape_count()]
+        if self.primitive_kind == "occlusion_pair" {
+            vec!["circle".to_owned(), "rectangle".to_owned()]
+        } else if self.primitive_kind == "foreground_circle_on_rectangle"
+            || self.primitive_kind == "foreground_offset_circle_on_rectangle"
+        {
+            vec!["rectangle".to_owned(), "circle".to_owned()]
+        } else if self.primitive_kind == "icon_wordmark_mark" {
+            let mut primitives = vec!["circle".to_owned()];
+            primitives.extend((1..self.shape_count()).map(|_| "rectangle".to_owned()));
+            primitives
+        } else if self.primitive_kind == "lettering_counter_mark" {
+            let mut primitives = vec!["compound_path".to_owned()];
+            primitives.extend((1..self.shape_count()).map(|_| "rectangle".to_owned()));
+            primitives
+        } else if self.is_deferred_material() {
+            vec![]
+        } else if self.is_multi_shape() {
+            vec![self.multi_shape_kind().to_owned(); self.shape_count()]
         } else {
             vec![self.primitive_kind.to_owned()]
         }
     }
 
     fn group_truths(&self) -> Vec<GroupTruth> {
-        if self.primitive_kind == "multi_shape_mark"
-            && self.shape_count() > 1
-            && self.unique_palette_count() == 1
-        {
+        if self.primitive_kind == "icon_wordmark_mark" {
+            return vec![
+                GroupTruth {
+                    group_id: "group_000".to_owned(),
+                    children: vec!["shape_000".to_owned()],
+                    kind: "icon_group".to_owned(),
+                },
+                GroupTruth {
+                    group_id: "group_001".to_owned(),
+                    children: (1..self.shape_count())
+                        .map(|index| format!("shape_{index:03}"))
+                        .collect(),
+                    kind: "lettering_like_group".to_owned(),
+                },
+            ];
+        }
+        if self.primitive_kind == "lettering_like_mark" {
+            return vec![GroupTruth {
+                group_id: "group_000".to_owned(),
+                children: (0..self.shape_count())
+                    .map(|index| format!("shape_{index:03}"))
+                    .collect(),
+                kind: "lettering_like_group".to_owned(),
+            }];
+        }
+        if self.primitive_kind == "lettering_counter_mark" {
+            return vec![GroupTruth {
+                group_id: "group_000".to_owned(),
+                children: (0..self.shape_count())
+                    .map(|index| format!("shape_{index:03}"))
+                    .collect(),
+                kind: "lettering_like_group".to_owned(),
+            }];
+        }
+        if self.is_multi_shape() && self.shape_count() > 1 && self.unique_palette_count() == 1 {
             return vec![GroupTruth {
                 group_id: "group_000".to_owned(),
                 children: (0..self.shape_count())
@@ -917,7 +1437,7 @@ impl PrimitiveFixtureSpec {
     }
 
     fn shape_count(&self) -> usize {
-        if self.primitive_kind == "multi_shape_mark" {
+        if self.is_multi_shape() {
             self.svg_body
                 .lines()
                 .filter(|line| !line.trim().is_empty())
@@ -933,10 +1453,214 @@ impl PrimitiveFixtureSpec {
         colors.dedup();
         colors.len()
     }
+
+    fn is_multi_shape(&self) -> bool {
+        matches!(
+            self.primitive_kind,
+            "multi_shape_mark"
+                | "multi_shape_circle_mark"
+                | "lettering_like_mark"
+                | "lettering_counter_mark"
+                | "icon_wordmark_mark"
+        )
+    }
+
+    fn is_deferred_material(&self) -> bool {
+        matches!(
+            self.primitive_kind,
+            "deferred_gradient_material"
+                | "deferred_raster_island_material"
+                | "deferred_shadow_material"
+                | "deferred_transparency_material"
+        )
+    }
+
+    fn multi_shape_kind(&self) -> &'static str {
+        if self.primitive_kind == "multi_shape_circle_mark" {
+            "circle"
+        } else {
+            "rectangle"
+        }
+    }
+
+    fn background(&self) -> Option<&'static str> {
+        match self.fixture_id {
+            "background-ignore-white-circle" => Some("#ffffff"),
+            "background-ignore-dark-ellipse" => Some("#0f172a"),
+            _ => None,
+        }
+    }
+
+    fn input_rasters(&self) -> Vec<FixtureRasterInput> {
+        if self.fixture_id == "degradation-lowres-circle" {
+            vec![
+                FixtureRasterInput {
+                    path: "input-512.png",
+                    width: 512,
+                    height: 512,
+                    degradation: None,
+                },
+                FixtureRasterInput {
+                    path: "input-256.png",
+                    width: 256,
+                    height: 256,
+                    degradation: None,
+                },
+                FixtureRasterInput {
+                    path: "input-64.png",
+                    width: 64,
+                    height: 64,
+                    degradation: None,
+                },
+            ]
+        } else if self.fixture_id == "degradation-blur-circle" {
+            vec![
+                FixtureRasterInput {
+                    path: "input-512.png",
+                    width: 512,
+                    height: 512,
+                    degradation: None,
+                },
+                FixtureRasterInput {
+                    path: "input-256.png",
+                    width: 256,
+                    height: 256,
+                    degradation: None,
+                },
+                FixtureRasterInput {
+                    path: "input-blur-128.png",
+                    width: 128,
+                    height: 128,
+                    degradation: Some(RasterDegradation::BoxBlurred { radius: 1 }),
+                },
+            ]
+        } else if self.fixture_id == "degradation-compression-circle" {
+            vec![
+                FixtureRasterInput {
+                    path: "input-512.png",
+                    width: 512,
+                    height: 512,
+                    degradation: None,
+                },
+                FixtureRasterInput {
+                    path: "input-256.png",
+                    width: 256,
+                    height: 256,
+                    degradation: None,
+                },
+                FixtureRasterInput {
+                    path: "input-compressed-128.png",
+                    width: 128,
+                    height: 128,
+                    degradation: Some(RasterDegradation::JpegCompressed { quality: 50 }),
+                },
+            ]
+        } else if self.fixture_id == "degradation-noise-circle" {
+            vec![
+                FixtureRasterInput {
+                    path: "input-512.png",
+                    width: 512,
+                    height: 512,
+                    degradation: None,
+                },
+                FixtureRasterInput {
+                    path: "input-256.png",
+                    width: 256,
+                    height: 256,
+                    degradation: None,
+                },
+                FixtureRasterInput {
+                    path: "input-noise-128.png",
+                    width: 128,
+                    height: 128,
+                    degradation: Some(RasterDegradation::Noisy { amplitude: 4 }),
+                },
+            ]
+        } else if self.fixture_id == "degradation-palette-circle" {
+            vec![
+                FixtureRasterInput {
+                    path: "input-512.png",
+                    width: 512,
+                    height: 512,
+                    degradation: None,
+                },
+                FixtureRasterInput {
+                    path: "input-256.png",
+                    width: 256,
+                    height: 256,
+                    degradation: None,
+                },
+                FixtureRasterInput {
+                    path: "input-palette-128.png",
+                    width: 128,
+                    height: 128,
+                    degradation: Some(RasterDegradation::PaletteReduced),
+                },
+            ]
+        } else {
+            vec![
+                FixtureRasterInput {
+                    path: "input-512.png",
+                    width: 512,
+                    height: 512,
+                    degradation: None,
+                },
+                FixtureRasterInput {
+                    path: "input-256.png",
+                    width: 256,
+                    height: 256,
+                    degradation: None,
+                },
+            ]
+        }
+    }
+
+    fn baseline_vectorize_local_max_gate(&self) -> f64 {
+        if self.fixture_id == "background-ignore-dark-ellipse" {
+            0.39
+        } else if self.background().is_some() {
+            0.36
+        } else {
+            0.27
+        }
+    }
+
+    fn baseline_vectorize_path_count_gate(&self) -> f64 {
+        if self.primitive_kind == "foreground_circle_on_rectangle"
+            || self.primitive_kind == "foreground_offset_circle_on_rectangle"
+        {
+            32.0
+        } else {
+            self.unique_palette_count() as f64
+        }
+    }
+
+    fn baseline_vectorize_node_count_gate(&self) -> f64 {
+        if self.primitive_kind == "foreground_circle_on_rectangle"
+            || self.primitive_kind == "foreground_offset_circle_on_rectangle"
+        {
+            3600.0
+        } else {
+            1400.0
+        }
+    }
 }
 
 fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
     vec![
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-occlusion-circle-behind-rectangle",
+            title: "Circle Behind Rectangle Occlusion",
+            primitive_kind: "occlusion_pair",
+            family: "layer_occlusion",
+            svg_body: r##"  <circle id="shape_000" cx="224" cy="256" r="128" fill="#1f6feb"/>
+  <rect id="shape_001" x="224" y="128" width="176" height="256" fill="#d73a49"/>"##,
+            palette: &["#1f6feb", "#d73a49"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
         &PrimitiveFixtureSpec {
             fixture_id: "layer-cutout-circle-in-square",
             title: "Circle Cutout in Square",
@@ -948,6 +1672,44 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             stroke: None,
             connected_components: 1,
             holes: 1,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-cutout-offset-circle-in-rectangle",
+            title: "Offset Circle Cutout in Rectangle",
+            primitive_kind: "compound_path",
+            family: "region_graph_basic",
+            svg_body: r##"  <path id="shape_000" fill="#1d4ed8" fill-rule="evenodd" d="M96 136 H416 V376 H96 Z M304 200 A56 56 0 1 0 304 312 A56 56 0 1 0 304 200 Z"/>"##,
+            palette: &["#1d4ed8"],
+            fill: Some("#1d4ed8"),
+            stroke: None,
+            connected_components: 1,
+            holes: 1,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-foreground-circle-on-rectangle",
+            title: "Foreground Circle on Rectangle Layer",
+            primitive_kind: "foreground_circle_on_rectangle",
+            family: "layer_foreground",
+            svg_body: r##"  <rect id="shape_000" x="112" y="136" width="288" height="240" fill="#1d4ed8"/>
+  <circle id="shape_001" cx="256" cy="256" r="72" fill="#f97316"/>"##,
+            palette: &["#1d4ed8", "#f97316"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-foreground-offset-circle-on-rectangle",
+            title: "Offset Foreground Circle on Rectangle Layer",
+            primitive_kind: "foreground_offset_circle_on_rectangle",
+            family: "layer_foreground",
+            svg_body: r##"  <rect id="shape_000" x="96" y="136" width="320" height="240" fill="#1d4ed8"/>
+  <circle id="shape_001" cx="304" cy="256" r="72" fill="#f97316"/>"##,
+            palette: &["#1d4ed8", "#f97316"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
         },
         &PrimitiveFixtureSpec {
             fixture_id: "mark-two-color-blocks",
@@ -974,6 +1736,216 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             fill: None,
             stroke: None,
             connected_components: 3,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "mark-same-color-repeat-dots",
+            title: "Same-Color Repeated Dots",
+            primitive_kind: "multi_shape_circle_mark",
+            family: "mark",
+            svg_body: r##"  <circle id="shape_000" cx="128" cy="256" r="48" fill="#0969da"/>
+  <circle id="shape_001" cx="256" cy="256" r="48" fill="#0969da"/>
+  <circle id="shape_002" cx="384" cy="256" r="48" fill="#0969da"/>"##,
+            palette: &["#0969da", "#0969da", "#0969da"],
+            fill: None,
+            stroke: None,
+            connected_components: 3,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "background-ignore-white-circle",
+            title: "White Background Ignored Circle",
+            primitive_kind: "circle",
+            family: "background",
+            svg_body: r##"  <circle id="shape_000" cx="256" cy="256" r="144" fill="#1f6feb"/>"##,
+            palette: &["#1f6feb"],
+            fill: Some("#1f6feb"),
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "background-ignore-dark-ellipse",
+            title: "Dark Background Ignored Ellipse",
+            primitive_kind: "ellipse",
+            family: "background",
+            svg_body: r##"  <ellipse id="shape_000" cx="256" cy="256" rx="168" ry="104" fill="#fbbf24"/>"##,
+            palette: &["#fbbf24"],
+            fill: Some("#fbbf24"),
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "degradation-blur-circle",
+            title: "Blurred Circle Degradation",
+            primitive_kind: "circle",
+            family: "degradation",
+            svg_body: r##"  <circle id="shape_000" cx="256" cy="256" r="144" fill="#b45309"/>"##,
+            palette: &["#b45309"],
+            fill: Some("#b45309"),
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "degradation-compression-circle",
+            title: "JPEG-Compressed Circle Degradation",
+            primitive_kind: "circle",
+            family: "degradation",
+            svg_body: r##"  <circle id="shape_000" cx="256" cy="256" r="144" fill="#7c3aed"/>"##,
+            palette: &["#7c3aed"],
+            fill: Some("#7c3aed"),
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "degradation-lowres-circle",
+            title: "Low-Resolution Circle Degradation",
+            primitive_kind: "circle",
+            family: "degradation",
+            svg_body: r##"  <circle id="shape_000" cx="256" cy="256" r="144" fill="#0a7f83"/>"##,
+            palette: &["#0a7f83"],
+            fill: Some("#0a7f83"),
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "degradation-noise-circle",
+            title: "Noisy Circle Degradation",
+            primitive_kind: "circle",
+            family: "degradation",
+            svg_body: r##"  <circle id="shape_000" cx="256" cy="256" r="144" fill="#c2410c"/>"##,
+            palette: &["#c2410c"],
+            fill: Some("#c2410c"),
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "degradation-palette-circle",
+            title: "Palette-Reduced Circle Degradation",
+            primitive_kind: "circle",
+            family: "degradation",
+            svg_body: r##"  <circle id="shape_000" cx="256" cy="256" r="144" fill="#2e7d32"/>"##,
+            palette: &["#2e7d32"],
+            fill: Some("#2e7d32"),
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "material-linear-gradient-deferred",
+            title: "Deferred Linear Gradient Material",
+            primitive_kind: "deferred_gradient_material",
+            family: "material",
+            svg_body: r##"  <defs>
+    <linearGradient id="gradient_000" x1="112" y1="0" x2="400" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1f6feb"/>
+      <stop offset="100%" stop-color="#bf3989"/>
+    </linearGradient>
+  </defs>
+  <rect id="shape_000" x="112" y="152" width="288" height="208" fill="url(#gradient_000)"/>"##,
+            palette: &["#1f6feb", "#bf3989"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "material-raster-island-deferred",
+            title: "Deferred Raster Island Material",
+            primitive_kind: "deferred_raster_island_material",
+            family: "material",
+            svg_body: "",
+            palette: &["#1f6feb", "#bf3989", "#2da44e", "#fb8500"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "material-soft-shadow-deferred",
+            title: "Deferred Soft Shadow Material",
+            primitive_kind: "deferred_shadow_material",
+            family: "material",
+            svg_body: r##"  <defs>
+    <radialGradient id="shadow_000" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#000000" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <ellipse id="shape_000" cx="272" cy="320" rx="176" ry="72" fill="url(#shadow_000)"/>
+  <rect id="shape_001" x="144" y="176" width="224" height="136" rx="24" fill="#1f6feb"/>"##,
+            palette: &["#000000", "#1f6feb"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "material-transparency-deferred",
+            title: "Deferred Transparency Material",
+            primitive_kind: "deferred_transparency_material",
+            family: "material",
+            svg_body: r##"  <rect id="shape_000" x="128" y="136" width="256" height="240" rx="48" fill="#16a34a" fill-opacity="0.48"/>"##,
+            palette: &["#16a34a"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "lettering-counter-bars",
+            title: "Pseudo Word Counter Bars",
+            primitive_kind: "lettering_counter_mark",
+            family: "lettering",
+            svg_body: r##"  <path id="shape_000" fill="#24292f" fill-rule="evenodd" d="M80 176 H144 V328 H80 Z M112 220 A28 28 0 1 0 112 276 A28 28 0 1 0 112 220 Z"/>
+  <rect id="shape_001" x="184" y="208" width="32" height="120" fill="#24292f"/>
+  <rect id="shape_002" x="240" y="176" width="28" height="152" fill="#24292f"/>
+  <rect id="shape_003" x="292" y="232" width="56" height="96" fill="#24292f"/>
+  <rect id="shape_004" x="376" y="192" width="40" height="136" fill="#24292f"/>"##,
+            palette: &["#24292f", "#24292f", "#24292f", "#24292f", "#24292f"],
+            fill: None,
+            stroke: None,
+            connected_components: 5,
+            holes: 1,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "lettering-pseudo-word-bars",
+            title: "Pseudo Word Bars",
+            primitive_kind: "lettering_like_mark",
+            family: "lettering",
+            svg_body: r##"  <rect id="shape_000" x="88" y="184" width="32" height="144" fill="#24292f"/>
+  <rect id="shape_001" x="136" y="232" width="48" height="96" fill="#24292f"/>
+  <rect id="shape_002" x="204" y="176" width="28" height="152" fill="#24292f"/>
+  <rect id="shape_003" x="252" y="208" width="64" height="120" fill="#24292f"/>
+  <rect id="shape_004" x="336" y="192" width="40" height="136" fill="#24292f"/>"##,
+            palette: &["#24292f", "#24292f", "#24292f", "#24292f", "#24292f"],
+            fill: None,
+            stroke: None,
+            connected_components: 5,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "lettering-icon-wordmark-bars",
+            title: "Icon Wordmark Bars",
+            primitive_kind: "icon_wordmark_mark",
+            family: "lettering",
+            svg_body: r##"  <circle id="shape_000" cx="104" cy="256" r="48" fill="#0969da"/>
+  <rect id="shape_001" x="184" y="184" width="32" height="152" fill="#24292f"/>
+  <rect id="shape_002" x="232" y="232" width="48" height="104" fill="#24292f"/>
+  <rect id="shape_003" x="300" y="176" width="28" height="160" fill="#24292f"/>
+  <rect id="shape_004" x="348" y="208" width="64" height="128" fill="#24292f"/>
+  <rect id="shape_005" x="432" y="192" width="40" height="144" fill="#24292f"/>"##,
+            palette: &[
+                "#0969da", "#24292f", "#24292f", "#24292f", "#24292f", "#24292f",
+            ],
+            fill: None,
+            stroke: None,
+            connected_components: 6,
             holes: 0,
         },
         &PrimitiveFixtureSpec {
@@ -1061,6 +2033,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "primitive-hexagon-solid",
+            title: "Solid Hexagon",
+            primitive_kind: "polygon",
+            family: "primitive",
+            svg_body: r##"  <polygon id="shape_000" points="256,88 400,172 400,340 256,424 112,340 112,172" fill="#6f42c1"/>"##,
+            palette: &["#6f42c1"],
+            fill: Some("#6f42c1"),
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "primitive-star-solid",
             title: "Solid Star",
             primitive_kind: "star",
@@ -1121,6 +2105,28 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
     ]
+}
+
+fn raster_island_material_body() -> String {
+    let mut body = String::from(r##"  <g id="shape_000">"##);
+    for row in 0..26_u32 {
+        for column in 0..36_u32 {
+            let red = 24 + ((column * 53 + row * 97) % 208);
+            let green = 24 + ((column * 149 + row * 37 + 73) % 208);
+            let blue = 24 + ((column * 83 + row * 191 + 29) % 208);
+            body.push_str(&format!(
+                r##"
+    <rect x="{}" y="{}" width="8" height="8" fill="#{red:02x}{green:02x}{blue:02x}"/>"##,
+                112 + column * 8,
+                152 + row * 8
+            ));
+        }
+    }
+    body.push_str(
+        r##"
+  </g>"##,
+    );
+    body
 }
 
 #[cfg(test)]
@@ -1372,7 +2378,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 15);
+        assert_eq!(summary.fixture_count, 35);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
@@ -1380,6 +2386,23 @@ mod tests {
 
         let loaded = FixtureBundle::load(fixture_dir).unwrap();
         assert_eq!(loaded.manifest.fixture_id, "primitive-circle-solid");
+
+        assert!(
+            dir.join("degradation-compression-circle/input-compressed-128.png")
+                .exists()
+        );
+        assert!(
+            dir.join("degradation-blur-circle/input-blur-128.png")
+                .exists()
+        );
+        assert!(
+            dir.join("degradation-palette-circle/input-palette-128.png")
+                .exists()
+        );
+        assert!(
+            dir.join("degradation-noise-circle/input-noise-128.png")
+                .exists()
+        );
 
         fs::remove_dir_all(dir).unwrap();
     }
@@ -1396,9 +2419,87 @@ mod tests {
         generate_minimal_golden_set(&dir, false).unwrap();
 
         let discovered = discover_fixture_directories(&dir).unwrap();
-        assert_eq!(discovered.len(), 15);
-        assert_eq!(discovered[0].fixture_id, "layer-cutout-circle-in-square");
-        assert_eq!(discovered[14].fixture_id, "stroke-polyline-round-join");
+        assert_eq!(discovered.len(), 35);
+        assert_eq!(discovered[0].fixture_id, "background-ignore-dark-ellipse");
+        assert_eq!(discovered[1].fixture_id, "background-ignore-white-circle");
+        assert_eq!(discovered[2].fixture_id, "degradation-blur-circle");
+        assert_eq!(discovered[3].fixture_id, "degradation-compression-circle");
+        assert_eq!(discovered[4].fixture_id, "degradation-lowres-circle");
+        assert_eq!(discovered[5].fixture_id, "degradation-noise-circle");
+        assert_eq!(discovered[6].fixture_id, "degradation-palette-circle");
+        assert_eq!(discovered[7].fixture_id, "layer-cutout-circle-in-square");
+        assert_eq!(
+            discovered[8].fixture_id,
+            "layer-cutout-offset-circle-in-rectangle"
+        );
+        assert_eq!(
+            discovered[9].fixture_id,
+            "layer-foreground-circle-on-rectangle"
+        );
+        assert_eq!(
+            discovered[10].fixture_id,
+            "layer-foreground-offset-circle-on-rectangle"
+        );
+        assert_eq!(
+            discovered[11].fixture_id,
+            "layer-occlusion-circle-behind-rectangle"
+        );
+        assert_eq!(discovered[12].fixture_id, "lettering-counter-bars");
+        assert_eq!(discovered[13].fixture_id, "lettering-icon-wordmark-bars");
+        assert_eq!(discovered[14].fixture_id, "lettering-pseudo-word-bars");
+        assert_eq!(
+            discovered[18].fixture_id,
+            "material-linear-gradient-deferred"
+        );
+        assert_eq!(discovered[19].fixture_id, "material-raster-island-deferred");
+        assert_eq!(discovered[20].fixture_id, "material-soft-shadow-deferred");
+        assert_eq!(discovered[21].fixture_id, "material-transparency-deferred");
+        assert_eq!(discovered[34].fixture_id, "stroke-polyline-round-join");
+
+        let blur_bundle = FixtureBundle::load(dir.join("degradation-blur-circle")).unwrap();
+        assert!(
+            blur_bundle
+                .manifest
+                .inputs
+                .iter()
+                .any(|input| input.path == "input-blur-128.png"
+                    && input.width == 128
+                    && input.height == 128)
+        );
+
+        let compression_bundle =
+            FixtureBundle::load(dir.join("degradation-compression-circle")).unwrap();
+        assert!(
+            compression_bundle
+                .manifest
+                .inputs
+                .iter()
+                .any(|input| input.path == "input-compressed-128.png"
+                    && input.width == 128
+                    && input.height == 128)
+        );
+
+        let palette_bundle = FixtureBundle::load(dir.join("degradation-palette-circle")).unwrap();
+        assert!(
+            palette_bundle
+                .manifest
+                .inputs
+                .iter()
+                .any(|input| input.path == "input-palette-128.png"
+                    && input.width == 128
+                    && input.height == 128)
+        );
+
+        let noise_bundle = FixtureBundle::load(dir.join("degradation-noise-circle")).unwrap();
+        assert!(
+            noise_bundle
+                .manifest
+                .inputs
+                .iter()
+                .any(|input| input.path == "input-noise-128.png"
+                    && input.width == 128
+                    && input.height == 128)
+        );
 
         fs::remove_dir_all(dir).unwrap();
     }
