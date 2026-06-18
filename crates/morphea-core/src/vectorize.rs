@@ -36,6 +36,15 @@ struct CircleRing {
     inner_r: f64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct AxisAlignedStroke {
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+    width: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BaselineVectorization {
     pub svg: String,
@@ -67,6 +76,11 @@ pub fn vectorize_visible_alpha_editable(
         return Ok(ellipse_vectorization(width, height, fill, ellipse));
     }
     if let Some(rounded_rect) = detect_solid_axis_aligned_rounded_rect(&mask, width, height) {
+        if let Some(stroke) = axis_aligned_stroke_from_rounded_rect(rounded_rect) {
+            return Ok(axis_aligned_stroke_vectorization(
+                width, height, fill, stroke,
+            ));
+        }
         return Ok(rounded_rect_vectorization(
             width,
             height,
@@ -176,6 +190,32 @@ fn rounded_rect_vectorization(
         svg,
         path_count: 1,
         node_count: 8,
+    }
+}
+
+fn axis_aligned_stroke_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    stroke_color: [u8; 4],
+    stroke: AxisAlignedStroke,
+) -> BaselineVectorization {
+    let path_data = format!(
+        "M {} {} L {} {}",
+        format_number(stroke.x1),
+        format_number(stroke.y1),
+        format_number(stroke.x2),
+        format_number(stroke.y2)
+    );
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}"><path d="{path_data}" fill="none" stroke="{}" stroke-width="{}" stroke-linecap="round"/></svg>
+"#,
+        rgba_to_css(stroke_color),
+        format_number(stroke.width),
+    );
+    BaselineVectorization {
+        svg,
+        path_count: 1,
+        node_count: 2,
     }
 }
 
@@ -348,6 +388,38 @@ fn detect_solid_axis_aligned_rounded_rect(
     } else {
         None
     }
+}
+
+fn axis_aligned_stroke_from_rounded_rect(rounded_rect: RoundedRect) -> Option<AxisAlignedStroke> {
+    let rect = rounded_rect.rect;
+    let width = f64::from(rect.width);
+    let height = f64::from(rect.height);
+    let center_x = f64::from(rect.x) + width / 2.0;
+    let center_y = f64::from(rect.y) + height / 2.0;
+
+    if width >= height * 4.0 && rounded_rect.rx >= height * 0.4 {
+        let radius = height / 2.0;
+        return Some(AxisAlignedStroke {
+            x1: f64::from(rect.x) + radius,
+            y1: center_y,
+            x2: f64::from(rect.x) + width - radius,
+            y2: center_y,
+            width: height,
+        });
+    }
+
+    if height >= width * 4.0 && rounded_rect.ry >= width * 0.4 {
+        let radius = width / 2.0;
+        return Some(AxisAlignedStroke {
+            x1: center_x,
+            y1: f64::from(rect.y) + radius,
+            x2: center_x,
+            y2: f64::from(rect.y) + height - radius,
+            width,
+        });
+    }
+
+    None
 }
 
 fn detect_simple_polygon(
@@ -1033,6 +1105,30 @@ mod tests {
         };
         assert!(point_inside_rounded_rect(10, 5, rounded_rect, 0.0));
         assert!(!point_inside_rounded_rect(0, 0, rounded_rect, 0.0));
+    }
+
+    #[test]
+    fn recovers_long_capsule_as_axis_aligned_stroke() {
+        let rounded_rect = RoundedRect {
+            rect: Rect {
+                x: 92,
+                y: 236,
+                width: 328,
+                height: 40,
+            },
+            rx: 20.0,
+            ry: 20.0,
+        };
+        assert_eq!(
+            axis_aligned_stroke_from_rounded_rect(rounded_rect),
+            Some(AxisAlignedStroke {
+                x1: 112.0,
+                y1: 256.0,
+                x2: 400.0,
+                y2: 256.0,
+                width: 40.0,
+            })
+        );
     }
 
     #[test]

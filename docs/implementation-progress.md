@@ -13,7 +13,7 @@ This document records implementation progress against [Implementation Milestones
 | M1a Fixture generator and schemas | Started | `morphea fixtures generate` creates twelve Golden fixture bundles with SVG, PNGs, visible masks, ground truth, and expected metrics, including the first two centerline-stroke fixtures. |
 | M1b Evaluation harness | Started | `eval` renders `source.svg` with `resvg`, compares it against the first fixture raster, reports pixel/local max/edge error, emits gate results, and can emit rendered-source, heatmap, and edge-diff artifacts. `eval --baseline-vectorize` records current vectorizer render/editability metrics and enforces baseline-specific gates. |
 | M2 Raster evidence and LayerMaskBundle baseline | Started | `analyze` emits exact palette evidence, dominant color-family segments, segment masks, segment/background/uncertainty/artifact-risk overlays, and visible segment IoU when fixture ground truth is provided. `analyze smoke` runs the pass across Golden fixtures with a best-visible-IoU gate. |
-| M3 Baseline Shape Vectorizer | Started | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks and reports path/node counts plus render metrics against the input raster. `--profile editable` currently recovers exact solid axis-aligned rectangles, rounded rectangles, pills, circles, ellipses, concentric ring cutouts, triangles, and transformed quadrilaterals, and otherwise falls back to faithful contours. |
+| M3 Baseline Shape Vectorizer | Started | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks and reports path/node counts plus render metrics against the input raster. `--profile editable` currently recovers exact solid axis-aligned rectangles, rounded rectangles, pills, circles, ellipses, concentric ring cutouts, axis-aligned round-cap strokes, triangles, and transformed quadrilaterals, and otherwise falls back to faithful contours. |
 
 ## Implemented Artifacts
 
@@ -134,6 +134,10 @@ No. A quick implementation pass showed that RDP can reduce the pentagon and star
 ### Should stroke fixtures be committed before stroke recovery exists?
 
 Yes. Centerline strokes are a strategic differentiator, and the evaluation harness should expose current behavior before the stroke vectorizer exists. The first stroke fixtures intentionally pass visual gates through the existing filled-contour fallback, while ground truth marks them as `centerline_stroke` so future work can measure whether Morphea recovers editable stroke width, caps, joins, and centerlines instead of merely matching pixels.
+
+### Should long capsule shapes become strokes automatically?
+
+Only when the shape is highly elongated and rounded enough to be a stroke-like capsule. The first editable stroke recovery handles axis-aligned round-cap strokes by converting long capsules into `<path fill="none" stroke=... stroke-linecap="round">`. Normal pills stay rounded rectangles because their aspect ratio is too low; ambiguous capsule/logo pills should remain shapes until grouping or user constraints provide better evidence.
 
 ## Next Implementation Steps
 
