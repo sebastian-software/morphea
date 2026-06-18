@@ -440,6 +440,8 @@ struct PrimitiveFixtureSpec {
     family: &'static str,
     svg_body: &'static str,
     palette: &'static [&'static str],
+    fill: Option<&'static str>,
+    stroke: Option<&'static str>,
     connected_components: u32,
     holes: u32,
 }
@@ -527,8 +529,8 @@ impl PrimitiveFixtureSpec {
                 kind: self.primitive_kind.to_owned(),
                 expected_strategy: format!("primitive-{}", self.primitive_kind),
                 params: Metadata::new(),
-                fill: self.palette.first().map(|color| (*color).to_owned()),
-                stroke: None,
+                fill: self.fill.map(|color| color.to_owned()),
+                stroke: self.stroke.map(|color| color.to_owned()),
                 visible_mask: Some("masks/visible_shape_000.png".to_owned()),
                 amodal_mask: None,
             }],
@@ -632,6 +634,8 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             family: "primitive",
             svg_body: r##"  <circle id="shape_000" cx="256" cy="256" r="144" fill="#1f6feb"/>"##,
             palette: &["#1f6feb"],
+            fill: Some("#1f6feb"),
+            stroke: None,
             connected_components: 1,
             holes: 0,
         },
@@ -642,6 +646,8 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             family: "primitive",
             svg_body: r##"  <rect id="shape_000" x="128" y="144" width="256" height="224" fill="#d73a49"/>"##,
             palette: &["#d73a49"],
+            fill: Some("#d73a49"),
+            stroke: None,
             connected_components: 1,
             holes: 0,
         },
@@ -652,6 +658,8 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             family: "primitive",
             svg_body: r##"  <ellipse id="shape_000" cx="256" cy="256" rx="168" ry="104" fill="#0969da"/>"##,
             palette: &["#0969da"],
+            fill: Some("#0969da"),
+            stroke: None,
             connected_components: 1,
             holes: 0,
         },
@@ -662,6 +670,8 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             family: "primitive",
             svg_body: r##"  <rect id="shape_000" x="104" y="160" width="304" height="192" rx="48" ry="48" fill="#2da44e"/>"##,
             palette: &["#2da44e"],
+            fill: Some("#2da44e"),
+            stroke: None,
             connected_components: 1,
             holes: 0,
         },
@@ -672,6 +682,8 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             family: "primitive",
             svg_body: r##"  <rect id="shape_000" x="80" y="192" width="352" height="128" rx="64" ry="64" fill="#8250df"/>"##,
             palette: &["#8250df"],
+            fill: Some("#8250df"),
+            stroke: None,
             connected_components: 1,
             holes: 0,
         },
@@ -682,6 +694,8 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             family: "primitive",
             svg_body: r##"  <polygon id="shape_000" points="256,96 416,400 96,400" fill="#bf3989"/>"##,
             palette: &["#bf3989"],
+            fill: Some("#bf3989"),
+            stroke: None,
             connected_components: 1,
             holes: 0,
         },
@@ -692,6 +706,8 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             family: "primitive",
             svg_body: r##"  <polygon id="shape_000" points="256,88 416,204 354,392 158,392 96,204" fill="#cf222e"/>"##,
             palette: &["#cf222e"],
+            fill: Some("#cf222e"),
+            stroke: None,
             connected_components: 1,
             holes: 0,
         },
@@ -702,6 +718,8 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             family: "primitive",
             svg_body: r##"  <polygon id="shape_000" points="256,72 300,196 432,198 326,276 364,400 256,326 148,400 186,276 80,198 212,196" fill="#fb8500"/>"##,
             palette: &["#fb8500"],
+            fill: Some("#fb8500"),
+            stroke: None,
             connected_components: 1,
             holes: 0,
         },
@@ -712,6 +730,8 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             family: "primitive",
             svg_body: r##"  <rect id="shape_000" x="152" y="176" width="208" height="160" rx="0" ry="0" fill="#0a7f83" transform="rotate(-24 256 256)"/>"##,
             palette: &["#0a7f83"],
+            fill: Some("#0a7f83"),
+            stroke: None,
             connected_components: 1,
             holes: 0,
         },
@@ -722,8 +742,34 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             family: "primitive",
             svg_body: r##"  <path id="shape_000" fill="#f59e0b" fill-rule="evenodd" d="M256 80a176 176 0 1 1 0 352 176 176 0 0 1 0-352Zm0 72a104 104 0 1 0 0 208 104 104 0 0 0 0-208Z"/>"##,
             palette: &["#f59e0b"],
+            fill: Some("#f59e0b"),
+            stroke: None,
             connected_components: 1,
             holes: 1,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-line-round-cap",
+            title: "Round-Capped Stroke Line",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M112 256 L400 256" fill="none" stroke="#0969da" stroke-width="40" stroke-linecap="round"/>"##,
+            palette: &["#0969da"],
+            fill: None,
+            stroke: Some("#0969da"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-polyline-round-join",
+            title: "Round-Join Stroke Polyline",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M128 352 L256 128 L384 352" fill="none" stroke="#2da44e" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>"##,
+            palette: &["#2da44e"],
+            fill: None,
+            stroke: Some("#2da44e"),
+            connected_components: 1,
+            holes: 0,
         },
     ]
 }
@@ -763,7 +809,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 10);
+        assert_eq!(summary.fixture_count, 12);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
@@ -787,9 +833,9 @@ mod tests {
         generate_minimal_golden_set(&dir, false).unwrap();
 
         let discovered = discover_fixture_directories(&dir).unwrap();
-        assert_eq!(discovered.len(), 10);
+        assert_eq!(discovered.len(), 12);
         assert_eq!(discovered[0].fixture_id, "primitive-circle-solid");
-        assert_eq!(discovered[9].fixture_id, "primitive-triangle-solid");
+        assert_eq!(discovered[11].fixture_id, "stroke-polyline-round-join");
 
         fs::remove_dir_all(dir).unwrap();
     }

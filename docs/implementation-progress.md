@@ -10,7 +10,7 @@ This document records implementation progress against [Implementation Milestones
 | Milestone | Status | Evidence |
 | --- | --- | --- |
 | M0 Repository and Runtime Foundation | In progress, runnable | Rust workspace, CLI skeleton, shared schemas, fixture validation, empty `EvaluationReport`, and tests exist. |
-| M1a Fixture generator and schemas | Started | `morphea fixtures generate` creates ten primitive Golden fixture bundles with SVG, PNGs, visible masks, ground truth, and expected metrics. |
+| M1a Fixture generator and schemas | Started | `morphea fixtures generate` creates twelve Golden fixture bundles with SVG, PNGs, visible masks, ground truth, and expected metrics, including the first two centerline-stroke fixtures. |
 | M1b Evaluation harness | Started | `eval` renders `source.svg` with `resvg`, compares it against the first fixture raster, reports pixel/local max/edge error, emits gate results, and can emit rendered-source, heatmap, and edge-diff artifacts. `eval --baseline-vectorize` records current vectorizer render/editability metrics and enforces baseline-specific gates. |
 | M2 Raster evidence and LayerMaskBundle baseline | Started | `analyze` emits exact palette evidence, dominant color-family segments, segment masks, segment/background/uncertainty/artifact-risk overlays, and visible segment IoU when fixture ground truth is provided. `analyze smoke` runs the pass across Golden fixtures with a best-visible-IoU gate. |
 | M3 Baseline Shape Vectorizer | Started | `vectorize` emits a deterministic faithful contour SVG from visible-alpha masks and reports path/node counts plus render metrics against the input raster. `--profile editable` currently recovers exact solid axis-aligned rectangles, rounded rectangles, pills, circles, ellipses, concentric ring cutouts, triangles, and transformed quadrilaterals, and otherwise falls back to faithful contours. |
@@ -55,7 +55,7 @@ For this first pass, Rust is used. The reason is practical: `resvg` is already p
 
 ### Should Golden PNGs be committed now?
 
-Yes. The first ten fixtures are small and directly support regression testing. Larger generated matrices should remain reproducible but uncommitted until promoted to Golden fixtures.
+Yes. The first committed fixtures are small and directly support regression testing. The current Golden set contains ten primitive fixtures plus two centerline-stroke fixtures. Larger generated matrices should remain reproducible but uncommitted until promoted to Golden fixtures.
 
 ### Should expected metric values be numeric now?
 
@@ -130,6 +130,10 @@ Yes. Ring-like cutouts are an early negative-space case, so a single compound pa
 ### Should five- and ten-point polygons be emitted from RDP alone?
 
 No. A quick implementation pass showed that RDP can reduce the pentagon and star fixtures to plausible editable polygons, but those candidates failed the renderer smoke gate (`pixel_error > 0.001`). The current polygon recovery therefore remains limited to the already passing triangle and transformed quadrilateral cases, with a stricter mask-verification guard. Higher-order polygons need line/corner fitting or renderer-verified candidate selection before they become editable outputs.
+
+### Should stroke fixtures be committed before stroke recovery exists?
+
+Yes. Centerline strokes are a strategic differentiator, and the evaluation harness should expose current behavior before the stroke vectorizer exists. The first stroke fixtures intentionally pass visual gates through the existing filled-contour fallback, while ground truth marks them as `centerline_stroke` so future work can measure whether Morphea recovers editable stroke width, caps, joins, and centerlines instead of merely matching pixels.
 
 ## Next Implementation Steps
 
