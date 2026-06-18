@@ -22,6 +22,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
+    process::Command as ProcessCommand,
     time::Instant,
 };
 
@@ -98,12 +99,33 @@ struct AiCommand {
 enum AiSubcommand {
     /// Validate an AI proposal bundle JSON artifact.
     ValidateProposals(ValidateAiProposalsArgs),
+    /// Execute a Python proposal provider and validate the emitted bundle.
+    RunProvider(RunAiProviderArgs),
 }
 
 #[derive(Debug, Args)]
 struct ValidateAiProposalsArgs {
     /// Path to an AiProposalBundle JSON artifact.
     bundle: PathBuf,
+}
+
+#[derive(Debug, Args)]
+struct RunAiProviderArgs {
+    /// Python provider script to execute.
+    #[arg(long)]
+    provider: PathBuf,
+    /// Input raster or fixture input identifier passed to the provider.
+    #[arg(long)]
+    input_id: String,
+    /// Output path where the provider must write an AiProposalBundle JSON artifact.
+    #[arg(long)]
+    output: PathBuf,
+    /// Python executable used to run the provider script.
+    #[arg(long, default_value = "python3")]
+    python: PathBuf,
+    /// Extra arguments forwarded after Morphea's required provider arguments.
+    #[arg(long = "provider-arg", allow_hyphen_values = true)]
+    provider_args: Vec<String>,
 }
 
 #[derive(Debug, Args)]
@@ -348,15 +370,12 @@ fn main() -> anyhow::Result<()> {
 fn ai_command(command: AiCommand) -> anyhow::Result<()> {
     match command.command {
         AiSubcommand::ValidateProposals(args) => validate_ai_proposals(args),
+        AiSubcommand::RunProvider(args) => run_ai_provider(args),
     }
 }
 
 fn validate_ai_proposals(args: ValidateAiProposalsArgs) -> anyhow::Result<()> {
-    let bundle: AiProposalBundle = read_json(&args.bundle)
-        .with_context(|| format!("failed to read {}", args.bundle.display()))?;
-    bundle
-        .validate()
-        .with_context(|| format!("invalid AI proposal bundle {}", args.bundle.display()))?;
+    let bundle = read_valid_ai_proposal_bundle(&args.bundle)?;
     println!(
         "{}",
         serde_json::to_string_pretty(&serde_json::json!({
@@ -369,6 +388,75 @@ fn validate_ai_proposals(args: ValidateAiProposalsArgs) -> anyhow::Result<()> {
         }))?
     );
     Ok(())
+}
+
+fn run_ai_provider(args: RunAiProviderArgs) -> anyhow::Result<()> {
+    if let Some(parent) = args.output.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("failed to create {}", parent.display()))?;
+    }
+
+    let started = Instant::now();
+    let process_output = ProcessCommand::new(&args.python)
+        .arg(&args.provider)
+        .arg("--input-id")
+        .arg(&args.input_id)
+        .arg("--output")
+        .arg(&args.output)
+        .args(&args.provider_args)
+        .output()
+        .with_context(|| {
+            format!(
+                "failed to run AI provider {} with {}",
+                args.provider.display(),
+                args.python.display()
+            )
+        })?;
+
+    let stdout = process_output_text(&process_output.stdout);
+    let stderr = process_output_text(&process_output.stderr);
+    if !process_output.status.success() {
+        anyhow::bail!(
+            "AI provider {} failed with status {}; stdout: {}; stderr: {}",
+            args.provider.display(),
+            process_output.status,
+            stdout,
+            stderr
+        );
+    }
+
+    let bundle = read_valid_ai_proposal_bundle(&args.output)?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&serde_json::json!({
+            "passed": true,
+            "command": "ai run-provider",
+            "provider_script": args.provider,
+            "python": args.python,
+            "bundle": args.output,
+            "input_id": bundle.input_id,
+            "provider": bundle.provider,
+            "proposal_count": bundle.proposals.len(),
+            "artifact_count": bundle.artifacts.len(),
+            "provider_elapsed_ms": started.elapsed().as_millis(),
+            "stdout": stdout,
+            "stderr": stderr,
+        }))?
+    );
+    Ok(())
+}
+
+fn read_valid_ai_proposal_bundle(path: &Path) -> anyhow::Result<AiProposalBundle> {
+    let bundle: AiProposalBundle =
+        read_json(path).with_context(|| format!("failed to read {}", path.display()))?;
+    bundle
+        .validate()
+        .with_context(|| format!("invalid AI proposal bundle {}", path.display()))?;
+    Ok(bundle)
+}
+
+fn process_output_text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).trim().to_owned()
 }
 
 fn generate_fixtures(_args: GenerateFixturesArgs) -> anyhow::Result<()> {
@@ -4101,6 +4189,52 @@ mod tests {
         })
         .expect("AI proposal bundle validates");
 
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn run_ai_provider_executes_python_boundary_provider() {
+        let python_available = ProcessCommand::new("python3")
+            .arg("--version")
+            .output()
+            .map(|output| output.status.success())
+            .unwrap_or(false);
+        if !python_available {
+            return;
+        }
+
+        let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .expect("crate lives under workspace root")
+            .to_path_buf();
+        let provider = workspace_root.join("research/python/empty_proposal_provider.py");
+        if !provider.exists() {
+            return;
+        }
+
+        let dir = std::env::temp_dir().join(format!(
+            "morphea-ai-run-provider-test-{}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            fs::remove_dir_all(&dir).unwrap();
+        }
+        let bundle_path = dir.join("ai_proposals.json");
+
+        run_ai_provider(RunAiProviderArgs {
+            provider,
+            input_id: "fixture/input-512.png".to_owned(),
+            output: bundle_path.clone(),
+            python: PathBuf::from("python3"),
+            provider_args: vec![],
+        })
+        .expect("AI provider emits a valid bundle");
+
+        let bundle = read_valid_ai_proposal_bundle(&bundle_path).unwrap();
+        assert_eq!(bundle.input_id, "fixture/input-512.png");
+        assert_eq!(bundle.provider.name, "morphea-empty-python-provider");
+        assert_eq!(bundle.proposals.len(), 0);
         fs::remove_dir_all(dir).unwrap();
     }
 
