@@ -205,6 +205,12 @@ struct VectorizeSmokeArgs {
     /// Maximum allowed pixel error for each fixture.
     #[arg(long, default_value_t = 0.001)]
     max_pixel_error: f64,
+    /// Maximum path count. Defaults to a strict editable-profile gate and report-only for faithful smoke.
+    #[arg(long)]
+    max_path_count: Option<u32>,
+    /// Maximum node count. Defaults to a strict editable-profile gate and report-only for faithful smoke.
+    #[arg(long)]
+    max_node_count: Option<u32>,
     /// Minimum expected primitive recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
     #[arg(long)]
     min_primitive_recovery: Option<f64>,
@@ -540,6 +546,12 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let min_cutout_recovery = args
         .min_cutout_recovery
         .unwrap_or_else(|| default_min_cutout_recovery(args.profile));
+    let max_path_count = args
+        .max_path_count
+        .or_else(|| default_max_path_count(args.profile));
+    let max_node_count = args
+        .max_node_count
+        .or_else(|| default_max_node_count(args.profile));
 
     let mut failed = Vec::new();
     let mut results = Vec::new();
@@ -573,9 +585,17 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
             let stroke_recovery = stroke_recovery(&bundle.ground_truth, &result.primitive_kinds);
             let cutout_recovery = cutout_recovery(&bundle.ground_truth, &result.scene_nodes);
             let topology_passed = topology_matches(&bundle.ground_truth, &result.topology_metrics);
+            let path_count_passed = max_path_count
+                .map(|max_path_count| result.path_count <= max_path_count)
+                .unwrap_or(true);
+            let node_count_passed = max_node_count
+                .map(|max_node_count| result.node_count <= max_node_count)
+                .unwrap_or(true);
             let passed = pixel_error
                 .map(|value| value <= max_pixel_error)
                 .unwrap_or(false)
+                && path_count_passed
+                && node_count_passed
                 && primitive_recovery >= min_primitive_recovery
                 && group_recovery >= min_group_recovery
                 && stroke_recovery >= min_stroke_recovery
@@ -610,6 +630,12 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "recovered_cutouts": recovered_cutout_count(&result.scene_nodes),
                 "cutout_recovery": cutout_recovery,
             });
+            summary["editability_gates"] = serde_json::json!({
+                "max_path_count": max_path_count,
+                "path_count_passed": path_count_passed,
+                "max_node_count": max_node_count,
+                "node_count_passed": node_count_passed,
+            });
             let report_path = fixture_output.join("report.json");
             fs::write(&report_path, serde_json::to_string_pretty(&summary)?)
                 .with_context(|| format!("failed to write {}", report_path.display()))?;
@@ -626,7 +652,11 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "cutout_recovery": cutout_recovery,
                 "topology_passed": topology_passed,
                 "path_count": result.path_count,
+                "max_path_count": max_path_count,
+                "path_count_passed": path_count_passed,
                 "node_count": result.node_count,
+                "max_node_count": max_node_count,
+                "node_count_passed": node_count_passed,
                 "passed": passed,
             }));
         }
@@ -639,6 +669,8 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
             "output": args.output,
             "profile": vectorize_profile_name(args.profile),
             "max_pixel_error": args.max_pixel_error,
+            "max_path_count": max_path_count,
+            "max_node_count": max_node_count,
             "min_primitive_recovery": min_primitive_recovery,
             "min_group_recovery": min_group_recovery,
             "min_stroke_recovery": min_stroke_recovery,
@@ -874,6 +906,20 @@ fn default_min_cutout_recovery(profile: VectorizeProfile) -> f64 {
     }
 }
 
+fn default_max_path_count(profile: VectorizeProfile) -> Option<u32> {
+    match profile {
+        VectorizeProfile::Faithful => None,
+        VectorizeProfile::Editable => Some(16),
+    }
+}
+
+fn default_max_node_count(profile: VectorizeProfile) -> Option<u32> {
+    match profile {
+        VectorizeProfile::Faithful => None,
+        VectorizeProfile::Editable => Some(64),
+    }
+}
+
 fn default_min_palette_assigned_ratio() -> f64 {
     0.98
 }
@@ -1098,6 +1144,18 @@ mod tests {
     #[test]
     fn editable_smoke_defaults_to_full_cutout_recovery_gate() {
         assert_eq!(default_min_cutout_recovery(VectorizeProfile::Editable), 1.0);
+    }
+
+    #[test]
+    fn faithful_smoke_defaults_to_reporting_editability_counts() {
+        assert_eq!(default_max_path_count(VectorizeProfile::Faithful), None);
+        assert_eq!(default_max_node_count(VectorizeProfile::Faithful), None);
+    }
+
+    #[test]
+    fn editable_smoke_defaults_to_strict_editability_count_gates() {
+        assert_eq!(default_max_path_count(VectorizeProfile::Editable), Some(16));
+        assert_eq!(default_max_node_count(VectorizeProfile::Editable), Some(64));
     }
 
     #[test]
