@@ -230,6 +230,10 @@ Current status update: editable stroke SceneGraph nodes also record basic stroke
 
 Yes. Topology gates can prove that a rendered SVG still has a hole, but they do not prove that Morphea represented the hole as an editable cutout/compound construction. `vectorize smoke` now reports `cutout_recovery` from ground-truth hole count against recovered SceneGraph `cutout_count` metadata. Editable smoke requires full cutout recovery by default; faithful smoke reports it without blocking because a contour profile may preserve visible topology without semantic cutout metadata.
 
+### Should vectorize smoke gate topology directly?
+
+Yes. `eval --baseline-vectorize` already enforces topology gates through `expected_metrics.json`, but `vectorize smoke` is the public vectorization command path and should not silently pass if a candidate loses a component or hole. It now requires rendered connected-component and hole counts to match fixture ground truth for every Golden input, while still reporting separate `cutout_recovery` for editable negative-space construction quality.
+
 ### Should LayerMaskBundle expose antialias ratios directly?
 
 Yes. Raw `uncertain_pixels` and `artifact_risk_pixels` are useful, but reviewers and later scorers should not have to infer coverage severity by hand. `ImageEvidence.antialias` now reports opaque visible pixels, partial-alpha pixels, partial-alpha ratio, and artifact-risk ratio against visible pixels. `analyze smoke` also surfaces the ratio fields in its fixture summary so coverage regressions are visible without opening every bundle. This keeps M2's "effective raster evidence" explicit before low-resolution or noisy-input heuristics are added.

@@ -2,7 +2,7 @@ use anyhow::Context;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use morphea_core::{
     SCHEMA_VERSION,
-    eval::{EvaluationOptions, EvaluationReport, compare_svg_to_raster},
+    eval::{EvaluationOptions, EvaluationReport, TopologyMetrics, compare_svg_to_raster},
     fixtures::{
         FixtureBundle, GroundTruth, GroupTruth, discover_fixture_directories,
         generate_minimal_golden_set, read_json,
@@ -558,13 +558,15 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
             let group_recovery = group_recovery(&bundle.ground_truth.groups, &result.scene_groups);
             let stroke_recovery = stroke_recovery(&bundle.ground_truth, &result.primitive_kinds);
             let cutout_recovery = cutout_recovery(&bundle.ground_truth, &result.scene_nodes);
+            let topology_passed = topology_matches(&bundle.ground_truth, &result.topology_metrics);
             let passed = pixel_error
                 .map(|value| value <= max_pixel_error)
                 .unwrap_or(false)
                 && primitive_recovery >= min_primitive_recovery
                 && group_recovery >= min_group_recovery
                 && stroke_recovery >= min_stroke_recovery
-                && cutout_recovery >= min_cutout_recovery;
+                && cutout_recovery >= min_cutout_recovery
+                && topology_passed;
             if !passed {
                 failed.push(format!("{}:{}", fixture.fixture_id, input.path));
             }
@@ -608,6 +610,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "group_recovery": group_recovery,
                 "stroke_recovery": stroke_recovery,
                 "cutout_recovery": cutout_recovery,
+                "topology_passed": topology_passed,
                 "path_count": result.path_count,
                 "node_count": result.node_count,
                 "passed": passed,
@@ -645,6 +648,7 @@ struct VectorizeOutput {
     primitive_kinds: Vec<String>,
     scene_nodes: Vec<SceneNode>,
     scene_groups: Vec<SceneGroup>,
+    topology_metrics: TopologyMetrics,
 }
 
 fn vectorize_to_output(
@@ -681,12 +685,13 @@ fn vectorize_to_output(
         height: None,
         sha256: None,
     });
+    let topology_metrics = comparison.topology_metrics.clone();
     let summary = serde_json::json!({
             "output": output,
             "scene_graph": scene_graph_path,
             "profile": vectorize_profile_name(profile),
             "render_metrics": comparison.metrics,
-            "topology_metrics": comparison.topology_metrics,
+            "topology_metrics": topology_metrics,
             "editability_metrics": {
                 "path_count": vectorization.path_count,
                 "node_count": vectorization.node_count,
@@ -705,6 +710,7 @@ fn vectorize_to_output(
         primitive_kinds,
         scene_nodes,
         scene_groups,
+        topology_metrics,
     })
 }
 
@@ -819,6 +825,11 @@ fn recovered_cutout_count(scene_nodes: &[SceneNode]) -> usize {
         .filter_map(|value| value.as_u64())
         .map(|value| value as usize)
         .sum()
+}
+
+fn topology_matches(ground_truth: &GroundTruth, actual: &TopologyMetrics) -> bool {
+    actual.connected_components_actual == Some(ground_truth.topology.connected_components)
+        && actual.holes_actual == Some(ground_truth.topology.holes)
 }
 
 fn default_min_primitive_recovery(profile: VectorizeProfile) -> f64 {
@@ -988,6 +999,41 @@ mod tests {
 
         assert_eq!(cutout_recovery(&ground_truth, &recovered), 1.0);
         assert_eq!(cutout_recovery(&ground_truth, &[]), 0.0);
+    }
+
+    #[test]
+    fn topology_match_requires_components_and_holes() {
+        let mut ground_truth = GroundTruth {
+            schema_version: SCHEMA_VERSION.to_owned(),
+            fixture_id: "topology-test".to_owned(),
+            viewport: Default::default(),
+            palette: vec![],
+            shapes: vec![],
+            groups: vec![],
+            topology: Default::default(),
+            metadata: Default::default(),
+        };
+        ground_truth.topology.connected_components = 1;
+        ground_truth.topology.holes = 1;
+
+        assert!(topology_matches(
+            &ground_truth,
+            &TopologyMetrics {
+                connected_components_expected: None,
+                connected_components_actual: Some(1),
+                holes_expected: None,
+                holes_actual: Some(1),
+            }
+        ));
+        assert!(!topology_matches(
+            &ground_truth,
+            &TopologyMetrics {
+                connected_components_expected: None,
+                connected_components_actual: Some(1),
+                holes_expected: None,
+                holes_actual: Some(0),
+            }
+        ));
     }
 
     #[test]
