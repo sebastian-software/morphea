@@ -659,6 +659,7 @@ fn eval_smoke(args: EvalSmokeArgs) -> anyhow::Result<()> {
     let mut failed = Vec::new();
     let mut results = Vec::new();
     let mut family_records = Vec::new();
+    let mut gate_records = Vec::new();
     let mut timing_records = Vec::new();
     for fixture in fixtures {
         let bundle = FixtureBundle::load(&fixture.path)
@@ -685,6 +686,10 @@ fn eval_smoke(args: EvalSmokeArgs) -> anyhow::Result<()> {
         if !report.passed {
             failed.push(fixture_id.clone());
         }
+        gate_records.push(SmokeGateRecord::measured(
+            "evaluation_report",
+            report.passed,
+        ));
         timing_records.push(SmokeTimingRecord::measured(
             report.timing.elapsed_ms,
             Some(report.timing.render_calls),
@@ -718,6 +723,7 @@ fn eval_smoke(args: EvalSmokeArgs) -> anyhow::Result<()> {
         "baseline_vectorize": args.baseline_vectorize,
         "fixture_count": fixture_count,
         "family_summary": smoke_family_summary(&family_records),
+        "gate_summary": smoke_gate_summary(&gate_records),
         "timing_summary": smoke_timing_summary(&timing_records),
         "failed": failed,
         "fixtures": results,
@@ -823,6 +829,7 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
     let mut failed = Vec::new();
     let mut results = Vec::new();
     let mut family_records = Vec::new();
+    let mut gate_records = Vec::new();
     let mut timing_records = Vec::new();
 
     for fixture in fixtures {
@@ -882,6 +889,21 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
             };
             let passed =
                 visible_iou_passed && palette_assignment_passed && material_deferred_passed;
+            gate_records.push(if is_material_fixture {
+                SmokeGateRecord::skipped("visible_iou")
+            } else {
+                SmokeGateRecord::measured("visible_iou", visible_iou_passed)
+            });
+            gate_records.push(if is_material_fixture {
+                SmokeGateRecord::skipped("palette_assignment")
+            } else {
+                SmokeGateRecord::measured("palette_assignment", palette_assignment_passed)
+            });
+            gate_records.push(if is_material_fixture {
+                SmokeGateRecord::measured("deferred_material", material_deferred_passed)
+            } else {
+                SmokeGateRecord::skipped("deferred_material")
+            });
             if !passed {
                 failed.push(format!("{}:{}", fixture.fixture_id, input.path));
             }
@@ -930,6 +952,7 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
         "min_visible_iou": args.min_visible_iou,
         "min_palette_assigned_ratio": args.min_palette_assigned_ratio,
         "family_summary": smoke_family_summary(&family_records),
+        "gate_summary": smoke_gate_summary(&gate_records),
         "timing_summary": smoke_timing_summary(&timing_records),
         "failed": failed,
         "fixtures": results,
@@ -1130,6 +1153,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let mut failed = Vec::new();
     let mut results = Vec::new();
     let mut family_records = Vec::new();
+    let mut gate_records = Vec::new();
     let mut compatibility_records = Vec::new();
     let mut amodal_records = Vec::new();
     let mut layer_order_records = Vec::new();
@@ -1148,6 +1172,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         }
         if bundle.manifest.family == "material" {
             for input in &bundle.manifest.inputs {
+                push_skipped_gate_records(&mut gate_records, VECTORIZE_SMOKE_GATE_NAMES);
                 family_records.push(SmokeFamilyRecord {
                     family: bundle.manifest.family.clone(),
                     fixture_id: fixture.fixture_id.clone(),
@@ -1354,22 +1379,65 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
             let node_count_passed = fixture_max_node_count
                 .map(|max_node_count| result.node_count <= max_node_count)
                 .unwrap_or(true);
-            let passed = pixel_error
+            let pixel_error_passed = pixel_error
                 .map(|value| value <= max_pixel_error)
-                .unwrap_or(false)
+                .unwrap_or(false);
+            let primitive_recovery_passed = primitive_recovery >= min_primitive_recovery;
+            let group_recovery_passed = group_recovery >= min_group_recovery;
+            let lettering_group_recovery_passed =
+                lettering_group_recovery >= min_lettering_group_recovery;
+            let instance_recovery_passed = instance_recovery >= min_instance_recovery;
+            let stroke_recovery_passed = stroke_recovery >= min_stroke_recovery;
+            let stroke_detail_recovery_passed =
+                stroke_detail_recovery >= min_stroke_detail_recovery;
+            let cutout_recovery_passed = cutout_recovery >= min_cutout_recovery;
+            let amodal_recovery_passed = amodal_recovery >= min_amodal_recovery;
+            let layer_order_recovery_passed = layer_order_recovery >= min_layer_order_recovery;
+            let export_equivalence_recovery_passed =
+                export_equivalence_recovery >= min_export_equivalence_recovery;
+            let same_color_ambiguity_recovery_passed =
+                same_color_ambiguity_recovery >= min_same_color_ambiguity_recovery;
+            gate_records.extend([
+                SmokeGateRecord::measured("render_pixel_error", pixel_error_passed),
+                SmokeGateRecord::measured("path_count", path_count_passed),
+                SmokeGateRecord::measured("node_count", node_count_passed),
+                SmokeGateRecord::measured("primitive_recovery", primitive_recovery_passed),
+                SmokeGateRecord::measured("group_recovery", group_recovery_passed),
+                SmokeGateRecord::measured(
+                    "lettering_group_recovery",
+                    lettering_group_recovery_passed,
+                ),
+                SmokeGateRecord::measured("instance_recovery", instance_recovery_passed),
+                SmokeGateRecord::measured("stroke_recovery", stroke_recovery_passed),
+                SmokeGateRecord::measured("stroke_detail_recovery", stroke_detail_recovery_passed),
+                SmokeGateRecord::measured("cutout_recovery", cutout_recovery_passed),
+                SmokeGateRecord::measured("amodal_recovery", amodal_recovery_passed),
+                SmokeGateRecord::measured("layer_order_recovery", layer_order_recovery_passed),
+                SmokeGateRecord::measured(
+                    "export_equivalence_recovery",
+                    export_equivalence_recovery_passed,
+                ),
+                SmokeGateRecord::measured(
+                    "same_color_ambiguity_recovery",
+                    same_color_ambiguity_recovery_passed,
+                ),
+                SmokeGateRecord::measured("topology", topology_passed),
+                SmokeGateRecord::measured("compatibility", compatibility_passed),
+            ]);
+            let passed = pixel_error_passed
                 && path_count_passed
                 && node_count_passed
-                && primitive_recovery >= min_primitive_recovery
-                && group_recovery >= min_group_recovery
-                && lettering_group_recovery >= min_lettering_group_recovery
-                && instance_recovery >= min_instance_recovery
-                && stroke_recovery >= min_stroke_recovery
-                && stroke_detail_recovery >= min_stroke_detail_recovery
-                && cutout_recovery >= min_cutout_recovery
-                && amodal_recovery >= min_amodal_recovery
-                && layer_order_recovery >= min_layer_order_recovery
-                && export_equivalence_recovery >= min_export_equivalence_recovery
-                && same_color_ambiguity_recovery >= min_same_color_ambiguity_recovery
+                && primitive_recovery_passed
+                && group_recovery_passed
+                && lettering_group_recovery_passed
+                && instance_recovery_passed
+                && stroke_recovery_passed
+                && stroke_detail_recovery_passed
+                && cutout_recovery_passed
+                && amodal_recovery_passed
+                && layer_order_recovery_passed
+                && export_equivalence_recovery_passed
+                && same_color_ambiguity_recovery_passed
                 && topology_passed
                 && compatibility_passed;
             if !passed {
@@ -1536,6 +1604,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         "min_export_equivalence_recovery": min_export_equivalence_recovery,
         "min_same_color_ambiguity_recovery": min_same_color_ambiguity_recovery,
         "family_summary": smoke_family_summary(&family_records),
+        "gate_summary": smoke_gate_summary(&gate_records),
         "compatibility_summary": smoke_compatibility_summary(args.profile, &compatibility_records),
         "construction_summary": smoke_construction_summary(&batch_construction_decisions),
         "amodal_summary": smoke_amodal_summary(&amodal_records),
@@ -1577,6 +1646,102 @@ struct SmokeFamilyRecord {
     fixture_id: String,
     passed: bool,
     skipped: bool,
+}
+
+const VECTORIZE_SMOKE_GATE_NAMES: &[&str] = &[
+    "render_pixel_error",
+    "path_count",
+    "node_count",
+    "primitive_recovery",
+    "group_recovery",
+    "lettering_group_recovery",
+    "instance_recovery",
+    "stroke_recovery",
+    "stroke_detail_recovery",
+    "cutout_recovery",
+    "amodal_recovery",
+    "layer_order_recovery",
+    "export_equivalence_recovery",
+    "same_color_ambiguity_recovery",
+    "topology",
+    "compatibility",
+];
+
+struct SmokeGateRecord {
+    name: &'static str,
+    passed: bool,
+    skipped: bool,
+}
+
+impl SmokeGateRecord {
+    fn measured(name: &'static str, passed: bool) -> Self {
+        Self {
+            name,
+            passed,
+            skipped: false,
+        }
+    }
+
+    fn skipped(name: &'static str) -> Self {
+        Self {
+            name,
+            passed: true,
+            skipped: true,
+        }
+    }
+}
+
+fn push_skipped_gate_records(records: &mut Vec<SmokeGateRecord>, names: &[&'static str]) {
+    records.extend(names.iter().map(|name| SmokeGateRecord::skipped(name)));
+}
+
+#[derive(Default)]
+struct SmokeGateAccumulator {
+    case_count: usize,
+    passed_count: usize,
+    failed_count: usize,
+    skipped_count: usize,
+}
+
+fn smoke_gate_summary(records: &[SmokeGateRecord]) -> serde_json::Value {
+    let mut gates = BTreeMap::<String, SmokeGateAccumulator>::new();
+    for record in records {
+        let gate = gates.entry(record.name.to_owned()).or_default();
+        gate.case_count += 1;
+        if record.skipped {
+            gate.skipped_count += 1;
+        } else if record.passed {
+            gate.passed_count += 1;
+        } else {
+            gate.failed_count += 1;
+        }
+    }
+
+    let mut failed_gates = Vec::new();
+    let checks = gates
+        .into_iter()
+        .map(|(name, summary)| {
+            if summary.failed_count > 0 {
+                failed_gates.push(name.clone());
+            }
+            serde_json::json!({
+                "name": name,
+                "case_count": summary.case_count,
+                "passed_count": summary.passed_count,
+                "failed_count": summary.failed_count,
+                "skipped_count": summary.skipped_count,
+            })
+        })
+        .collect::<Vec<_>>();
+
+    serde_json::json!({
+        "passed": failed_gates.is_empty(),
+        "gate_count": checks.len(),
+        "record_count": records.len(),
+        "failed_gate_count": failed_gates.len(),
+        "failed_gates": failed_gates,
+        "checks": checks,
+    })
 }
 
 struct SmokeTimingRecord {
@@ -4120,6 +4285,29 @@ mod tests {
         assert_eq!(summary[1]["passed_count"], 0);
         assert_eq!(summary[1]["failed_count"], 0);
         assert_eq!(summary[1]["skipped_count"], 1);
+    }
+
+    #[test]
+    fn smoke_gate_summary_counts_pass_fail_and_skip() {
+        let summary = smoke_gate_summary(&[
+            SmokeGateRecord::measured("render_pixel_error", true),
+            SmokeGateRecord::measured("render_pixel_error", false),
+            SmokeGateRecord::skipped("render_pixel_error"),
+            SmokeGateRecord::measured("topology", true),
+        ]);
+
+        assert_eq!(summary["passed"], false);
+        assert_eq!(summary["gate_count"], 2);
+        assert_eq!(summary["record_count"], 4);
+        assert_eq!(summary["failed_gate_count"], 1);
+        assert_eq!(summary["failed_gates"][0], "render_pixel_error");
+        assert_eq!(summary["checks"][0]["name"], "render_pixel_error");
+        assert_eq!(summary["checks"][0]["case_count"], 3);
+        assert_eq!(summary["checks"][0]["passed_count"], 1);
+        assert_eq!(summary["checks"][0]["failed_count"], 1);
+        assert_eq!(summary["checks"][0]["skipped_count"], 1);
+        assert_eq!(summary["checks"][1]["name"], "topology");
+        assert_eq!(summary["checks"][1]["failed_count"], 0);
     }
 
     #[test]

@@ -814,6 +814,12 @@ foreground shape as a polygon with `point_count = 4`, keeps the hidden base as
 an amodal rectangle, and gates primitive, amodal, topology, layer-order, and
 compatibility recovery in editable smoke.
 
+Current status update: `eval smoke`, `analyze smoke`, and `vectorize smoke` now
+write a stable `gate_summary` block into their batch reports. The summary
+aggregates pass/fail/skip counts per gate name, records failed gate names, and
+keeps M7c CI/API consumers from special-casing every report-specific metric
+field just to identify which gate family regressed.
+
 ### Should the current CI path include clippy and generated fixtures?
 
 Yes. The GitHub Actions smoke workflow is now the authoritative cheap gate for
