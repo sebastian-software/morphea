@@ -9,6 +9,7 @@ use crate::{
         ProducerInfo, Warning, default_schema_version,
     },
 };
+use resvg::usvg;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::VecDeque,
@@ -189,6 +190,12 @@ impl EvaluationReport {
         let started = std::time::Instant::now();
         let bundle = FixtureBundle::load(path)?;
         let mut report = Self::empty_for_fixture(&bundle, started.elapsed());
+        let input = bundle.manifest.inputs.first().ok_or_else(|| {
+            FixtureError::MissingArtifact("fixture has no raster inputs".to_owned())
+        })?;
+        let input_path = bundle.base_path.join(&input.path);
+        let background = parse_optional_background(input.background.as_deref())?;
+        let active_gates: Vec<MetricGate>;
         if options.baseline_vectorize {
             let comparison =
                 compare_baseline_vectorization(&bundle, options.artifacts_dir.as_deref())?;
@@ -199,13 +206,13 @@ impl EvaluationReport {
             report.editability_metrics = comparison.editability_metrics;
             report.timing.render_calls = 1;
             report.artifacts = comparison.artifacts;
-            let gates = gates_for_family(&bundle.expected_metrics.gates, "baseline_vectorize");
-            report.gate_results = evaluate_metric_gates(&gates, &report);
+            active_gates = gates_for_family(&bundle.expected_metrics.gates, "baseline_vectorize");
+            report.gate_results = evaluate_metric_gates(&active_gates, &report);
             report.passed = !report
                 .gate_results
                 .iter()
                 .any(|gate| gate.blocking && matches!(gate.status, MetricGateStatus::Failed));
-            if gates.is_empty() {
+            if active_gates.is_empty() {
                 report.warnings = vec![missing_baseline_gate_warning()];
             } else {
                 report.warnings = vec![];
@@ -217,25 +224,29 @@ impl EvaluationReport {
                 .with_actual(comparison.topology_metrics);
             report.timing.render_calls = 1;
             report.artifacts = comparison.artifacts;
-            let gates =
+            active_gates =
                 gates_excluding_family(&bundle.expected_metrics.gates, "baseline_vectorize");
-            report.gate_results = evaluate_metric_gates(&gates, &report);
+            report.gate_results = evaluate_metric_gates(&active_gates, &report);
             report.passed = !report
                 .gate_results
                 .iter()
                 .any(|gate| gate.blocking && matches!(gate.status, MetricGateStatus::Failed));
         }
         if let Some(ai_proposals) = &options.ai_proposals {
-            apply_ai_proposal_bundle(&mut report, ai_proposals)?;
+            apply_ai_proposal_bundle(
+                &mut report,
+                ai_proposals,
+                AiProposalScoringContext {
+                    input_path: &input_path,
+                    background,
+                    gates: &active_gates,
+                },
+            )?;
         }
-        let input = bundle.manifest.inputs.first().ok_or_else(|| {
-            FixtureError::MissingArtifact("fixture has no raster inputs".to_owned())
-        })?;
-        let background = parse_optional_background(input.background.as_deref())?;
         attach_region_graph_evidence(
             &mut report,
             &input.path,
-            &bundle.base_path.join(&input.path),
+            &input_path,
             background,
             options.artifacts_dir.as_deref(),
         )?;
@@ -289,6 +300,7 @@ fn attach_region_graph_evidence(
 fn apply_ai_proposal_bundle(
     report: &mut EvaluationReport,
     path: &Path,
+    context: AiProposalScoringContext<'_>,
 ) -> Result<(), FixtureError> {
     let bundle: AiProposalBundle = read_json(path)?;
     bundle.validate()?;
@@ -296,17 +308,42 @@ fn apply_ai_proposal_bundle(
     let deterministic_render_metrics = report.render_metrics.clone();
     let deterministic_topology_metrics = report.topology_metrics.clone();
     let deterministic_editability_metrics = report.editability_metrics.clone();
-    let rejected = bundle.proposals.len() as u32;
-    let proposal_decisions = bundle
-        .proposals
-        .iter()
-        .map(|proposal| ai_proposal_rejection_decision(proposal, report))
-        .collect::<Vec<_>>();
+    let proposal_bundle_dir = path.parent();
+    let mut accepted = 0_u32;
+    let mut rejected = 0_u32;
+    let mut harmful = 0_u32;
+    let mut ai_render_calls = 0_u32;
+    let mut deterministic_plus_ai_passed = report.passed;
+    let mut deterministic_plus_ai_render_metrics = report.render_metrics.clone();
+    let mut deterministic_plus_ai_topology_metrics = report.topology_metrics.clone();
+    let mut deterministic_plus_ai_editability_metrics = report.editability_metrics.clone();
+    let mut proposal_decisions = Vec::with_capacity(bundle.proposals.len());
+
+    for proposal in &bundle.proposals {
+        let outcome = ai_proposal_decision(proposal, report, proposal_bundle_dir, &context)?;
+        ai_render_calls += outcome.render_calls;
+        if outcome.accepted {
+            accepted += 1;
+            if let Some(candidate) = &outcome.candidate {
+                deterministic_plus_ai_passed = candidate.passed_gates;
+                deterministic_plus_ai_render_metrics = candidate.render_metrics.clone();
+                deterministic_plus_ai_topology_metrics = candidate.topology_metrics.clone();
+                deterministic_plus_ai_editability_metrics = candidate.editability_metrics.clone();
+            }
+        } else if outcome.harmful {
+            harmful += 1;
+        } else {
+            rejected += 1;
+        }
+        proposal_decisions.push(outcome.value);
+    }
+
+    report.timing.render_calls += ai_render_calls;
     report.ai_proposal_metrics = AiProposalMetrics {
         enabled: true,
-        accepted: 0,
+        accepted,
         rejected,
-        harmful: 0,
+        harmful,
     };
     report.artifacts.push(ArtifactRef {
         kind: ArtifactKind::AiProposalBundle,
@@ -331,12 +368,16 @@ fn apply_ai_proposal_bundle(
     report.metadata.insert(
         "ai_ablation".to_owned(),
         serde_json::json!({
-            "mode": "report_only_rejected_proposals",
+            "mode": if accepted > 0 {
+                "verified_candidate_svg_proposals"
+            } else {
+                "report_only_rejected_proposals"
+            },
             "scoring_status": {
                 "implemented": true,
-                "mode": "report_only_rejection_scoring",
-                "acceptance_enabled": false,
-                "acceptance_blocker": "proposal_application_not_implemented",
+                "mode": "renderer_verified_candidate_svg_scoring",
+                "acceptance_enabled": true,
+                "accepted_artifact_kind": "vectorized_svg",
                 "criteria": ai_proposal_required_scoring(),
             },
             "deterministic_only": {
@@ -346,40 +387,41 @@ fn apply_ai_proposal_bundle(
                 "editability_metrics": deterministic_editability_metrics,
             },
             "deterministic_plus_ai": {
-                "passed": report.passed,
-                "render_metrics": report.render_metrics,
-                "topology_metrics": report.topology_metrics,
-                "editability_metrics": report.editability_metrics,
-                "accepted": 0,
+                "passed": deterministic_plus_ai_passed,
+                "render_metrics": deterministic_plus_ai_render_metrics,
+                "topology_metrics": deterministic_plus_ai_topology_metrics,
+                "editability_metrics": deterministic_plus_ai_editability_metrics,
+                "accepted": accepted,
                 "rejected": rejected,
-                "harmful": 0,
+                "harmful": harmful,
             },
             "delta": {
-                "accepted_proposals": 0,
+                "accepted_proposals": accepted,
                 "rejected_proposals": rejected,
+                "harmful_proposals": harmful,
                 "pixel_error": render_metric_delta(
                     deterministic_render_metrics.pixel_error,
-                    report.render_metrics.pixel_error,
+                    deterministic_plus_ai_render_metrics.pixel_error,
                 ),
                 "edge_error": render_metric_delta(
                     deterministic_render_metrics.edge_error,
-                    report.render_metrics.edge_error,
+                    deterministic_plus_ai_render_metrics.edge_error,
                 ),
                 "local_max_error": render_metric_delta(
                     deterministic_render_metrics.local_max_error,
-                    report.render_metrics.local_max_error,
+                    deterministic_plus_ai_render_metrics.local_max_error,
                 ),
                 "connected_components_actual": optional_u32_delta(
                     deterministic_topology_metrics.connected_components_actual,
-                    report.topology_metrics.connected_components_actual,
+                    deterministic_plus_ai_topology_metrics.connected_components_actual,
                 ),
                 "holes_actual": optional_u32_delta(
                     deterministic_topology_metrics.holes_actual,
-                    report.topology_metrics.holes_actual,
+                    deterministic_plus_ai_topology_metrics.holes_actual,
                 ),
                 "editability_cost": optional_u32_delta(
                     editability_cost_from_metrics(&deterministic_editability_metrics),
-                    editability_cost_from_metrics(&report.editability_metrics),
+                    editability_cost_from_metrics(&deterministic_plus_ai_editability_metrics),
                 ),
             },
         }),
@@ -387,104 +429,297 @@ fn apply_ai_proposal_bundle(
     Ok(())
 }
 
-fn ai_proposal_rejection_decision(
+struct AiProposalScoringContext<'a> {
+    input_path: &'a Path,
+    background: Option<[u8; 3]>,
+    gates: &'a [MetricGate],
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct CandidateSvgScore {
+    artifact_path: String,
+    render_metrics: RenderMetrics,
+    topology_metrics: TopologyMetrics,
+    editability_metrics: EditabilityMetrics,
+    gate_results: Vec<MetricGateResult>,
+    passed_gates: bool,
+}
+
+struct AiProposalDecisionOutcome {
+    value: serde_json::Value,
+    accepted: bool,
+    harmful: bool,
+    render_calls: u32,
+    candidate: Option<CandidateSvgScore>,
+}
+
+fn ai_proposal_decision(
     proposal: &AiProposal,
     report: &EvaluationReport,
+    proposal_bundle_dir: Option<&Path>,
+    context: &AiProposalScoringContext<'_>,
+) -> Result<AiProposalDecisionOutcome, FixtureError> {
+    let candidate = score_candidate_svg_artifact(proposal, report, proposal_bundle_dir, context)?;
+    let render_calls = u32::from(candidate.is_some());
+    let (decision, decision_reason, accepted, harmful) = match &candidate {
+        Some(candidate) if candidate_worsens_render_metrics(&report.render_metrics, candidate) => {
+            ("harmful", "candidate_worsens_render_metrics", false, true)
+        }
+        Some(candidate)
+            if candidate_worsens_editability_cost(&report.editability_metrics, candidate) =>
+        {
+            (
+                "rejected",
+                "candidate_worsens_editability_cost",
+                false,
+                false,
+            )
+        }
+        Some(candidate) if !candidate.passed_gates => {
+            ("rejected", "candidate_fails_metric_gates", false, false)
+        }
+        Some(_) => ("accepted", "renderer_verified_candidate", true, false),
+        None => (
+            "rejected",
+            "proposal_has_no_applied_candidate",
+            false,
+            false,
+        ),
+    };
+    let proposal_effect = if accepted {
+        "candidate_svg_verified"
+    } else if candidate.is_some() {
+        "candidate_svg_rejected"
+    } else {
+        "not_applied_report_only"
+    };
+
+    Ok(AiProposalDecisionOutcome {
+        value: serde_json::json!({
+            "proposal_id": &proposal.proposal_id,
+            "proposal_type": &proposal.proposal_type,
+            "source": &proposal.source,
+            "confidence": proposal.confidence,
+            "target_count": proposal.targets.len(),
+            "artifact_count": proposal.artifacts.len(),
+            "decision": decision,
+            "decision_reason": decision_reason,
+            "rejection_reason": (!accepted).then_some(decision_reason),
+            "proposal_effect": proposal_effect,
+            "harmful": harmful,
+            "scoring": ai_proposal_scoring(proposal, report, candidate.as_ref()),
+        }),
+        accepted,
+        harmful,
+        render_calls,
+        candidate,
+    })
+}
+
+fn ai_proposal_scoring(
+    proposal: &AiProposal,
+    report: &EvaluationReport,
+    candidate: Option<&CandidateSvgScore>,
 ) -> serde_json::Value {
     serde_json::json!({
         "proposal_id": &proposal.proposal_id,
-        "proposal_type": &proposal.proposal_type,
-        "source": &proposal.source,
-        "confidence": proposal.confidence,
-        "target_count": proposal.targets.len(),
-        "artifact_count": proposal.artifacts.len(),
-        "decision": "rejected",
-        "rejection_reason": "proposal_has_no_applied_candidate",
-        "proposal_effect": "not_applied_report_only",
-        "harmful": false,
-        "scoring": ai_proposal_report_only_scoring(proposal, report),
+        "mode": if candidate.is_some() {
+            "candidate_svg_scoring"
+        } else {
+            "report_only_rejection"
+        },
+        "acceptance_enabled": candidate.is_some(),
+        "renderer_verified_render_delta": render_delta_score(
+            &report.render_metrics,
+            candidate.map(|candidate| &candidate.render_metrics),
+        ),
+        "topology_recovery_delta": topology_delta_score(
+            &report.topology_metrics,
+            candidate.map(|candidate| &candidate.topology_metrics),
+        ),
+        "editability_cost_delta": editability_delta_score(
+            &report.editability_metrics,
+            candidate.map(|candidate| &candidate.editability_metrics),
+        ),
+        "target_geometry_verification": target_geometry_verification_score(proposal, candidate),
+        "candidate_gate_results": candidate.map(|candidate| &candidate.gate_results),
+        "candidate_gates_passed": candidate.map(|candidate| candidate.passed_gates),
     })
 }
 
-fn ai_proposal_report_only_scoring(
+fn score_candidate_svg_artifact(
     proposal: &AiProposal,
     report: &EvaluationReport,
-) -> serde_json::Value {
-    serde_json::json!({
-        "mode": "report_only_rejection",
-        "acceptance_enabled": false,
-        "renderer_verified_render_delta": render_delta_score(&report.render_metrics),
-        "topology_recovery_delta": topology_delta_score(&report.topology_metrics),
-        "editability_cost_delta": editability_delta_score(&report.editability_metrics),
-        "target_geometry_verification": target_geometry_verification_score(proposal),
-    })
+    proposal_bundle_dir: Option<&Path>,
+    context: &AiProposalScoringContext<'_>,
+) -> Result<Option<CandidateSvgScore>, FixtureError> {
+    let Some(artifact) = proposal
+        .artifacts
+        .iter()
+        .find(|artifact| artifact.kind == ArtifactKind::VectorizedSvg)
+    else {
+        return Ok(None);
+    };
+
+    let artifact_path = resolve_proposal_artifact_path(&artifact.path, proposal_bundle_dir);
+    let svg = fs::read_to_string(&artifact_path)?;
+    let comparison = compare_svg_to_raster(&svg, context.input_path, None, context.background)?;
+    let editability_metrics = svg_editability_metrics(&svg)?;
+    let mut candidate_report = report.clone();
+    candidate_report.render_metrics = comparison.metrics.clone();
+    candidate_report.topology_metrics = report
+        .topology_metrics
+        .clone()
+        .with_actual(comparison.topology_metrics.clone());
+    candidate_report.editability_metrics = editability_metrics.clone();
+    let gate_results = evaluate_metric_gates(context.gates, &candidate_report);
+    let passed_gates = !gate_results
+        .iter()
+        .any(|gate| gate.blocking && matches!(gate.status, MetricGateStatus::Failed));
+
+    Ok(Some(CandidateSvgScore {
+        artifact_path: artifact_path.display().to_string(),
+        render_metrics: comparison.metrics,
+        topology_metrics: candidate_report.topology_metrics,
+        editability_metrics,
+        gate_results,
+        passed_gates,
+    }))
 }
 
-fn render_delta_score(metrics: &RenderMetrics) -> serde_json::Value {
-    let measured = metrics.pixel_error.is_some()
-        && metrics.edge_error.is_some()
-        && metrics.local_max_error.is_some();
+fn resolve_proposal_artifact_path(
+    artifact_path: &str,
+    proposal_bundle_dir: Option<&Path>,
+) -> PathBuf {
+    let path = PathBuf::from(artifact_path);
+    if path.is_absolute() {
+        path
+    } else if let Some(bundle_dir) = proposal_bundle_dir {
+        bundle_dir.join(path)
+    } else {
+        path
+    }
+}
+
+fn candidate_worsens_render_metrics(
+    baseline: &RenderMetrics,
+    candidate: &CandidateSvgScore,
+) -> bool {
+    metric_worse(baseline.pixel_error, candidate.render_metrics.pixel_error)
+        || metric_worse(baseline.edge_error, candidate.render_metrics.edge_error)
+        || metric_worse(
+            baseline.local_max_error,
+            candidate.render_metrics.local_max_error,
+        )
+}
+
+fn metric_worse(baseline: Option<f64>, candidate: Option<f64>) -> bool {
+    let Some(baseline) = baseline else {
+        return false;
+    };
+    let Some(candidate) = candidate else {
+        return false;
+    };
+    candidate > baseline + f64::EPSILON
+}
+
+fn candidate_worsens_editability_cost(
+    baseline: &EditabilityMetrics,
+    candidate: &CandidateSvgScore,
+) -> bool {
+    let Some(baseline_cost) = editability_cost_from_metrics(baseline) else {
+        return false;
+    };
+    let Some(candidate_cost) = editability_cost_from_metrics(&candidate.editability_metrics) else {
+        return false;
+    };
+    candidate_cost > baseline_cost
+}
+
+fn render_delta_score(
+    baseline: &RenderMetrics,
+    candidate: Option<&RenderMetrics>,
+) -> serde_json::Value {
+    let candidate = candidate.unwrap_or(baseline);
+    let measured = candidate.pixel_error.is_some()
+        && candidate.edge_error.is_some()
+        && candidate.local_max_error.is_some();
     serde_json::json!({
         "status": if measured {
-            "measured_report_only"
+            "measured"
         } else {
             "unavailable_without_render_metrics"
         },
         "renderer_verified": measured,
-        "baseline": metrics,
-        "candidate": metrics,
+        "baseline": baseline,
+        "candidate": candidate,
         "delta": {
-            "pixel_error": render_metric_delta(metrics.pixel_error, metrics.pixel_error),
-            "edge_error": render_metric_delta(metrics.edge_error, metrics.edge_error),
+            "pixel_error": render_metric_delta(baseline.pixel_error, candidate.pixel_error),
+            "edge_error": render_metric_delta(baseline.edge_error, candidate.edge_error),
             "local_max_error": render_metric_delta(
-                metrics.local_max_error,
-                metrics.local_max_error,
+                baseline.local_max_error,
+                candidate.local_max_error,
             ),
         },
     })
 }
 
-fn topology_delta_score(metrics: &TopologyMetrics) -> serde_json::Value {
-    let measured = metrics.connected_components_actual.is_some() && metrics.holes_actual.is_some();
+fn topology_delta_score(
+    baseline: &TopologyMetrics,
+    candidate: Option<&TopologyMetrics>,
+) -> serde_json::Value {
+    let candidate = candidate.unwrap_or(baseline);
+    let measured =
+        candidate.connected_components_actual.is_some() && candidate.holes_actual.is_some();
     serde_json::json!({
         "status": if measured {
-            "measured_report_only"
+            "measured"
         } else {
             "unavailable_without_topology_metrics"
         },
-        "baseline": metrics,
-        "candidate": metrics,
+        "baseline": baseline,
+        "candidate": candidate,
         "delta": {
             "connected_components_actual": optional_u32_delta(
-                metrics.connected_components_actual,
-                metrics.connected_components_actual,
+                baseline.connected_components_actual,
+                candidate.connected_components_actual,
             ),
-            "holes_actual": optional_u32_delta(metrics.holes_actual, metrics.holes_actual),
+            "holes_actual": optional_u32_delta(baseline.holes_actual, candidate.holes_actual),
         },
     })
 }
 
-fn editability_delta_score(metrics: &EditabilityMetrics) -> serde_json::Value {
-    let baseline_cost = editability_cost_from_metrics(metrics);
+fn editability_delta_score(
+    baseline: &EditabilityMetrics,
+    candidate: Option<&EditabilityMetrics>,
+) -> serde_json::Value {
+    let candidate = candidate.unwrap_or(baseline);
+    let baseline_cost = editability_cost_from_metrics(baseline);
+    let candidate_cost = editability_cost_from_metrics(candidate);
     serde_json::json!({
-        "status": if baseline_cost.is_some() {
-            "measured_report_only"
+        "status": if baseline_cost.is_some() && candidate_cost.is_some() {
+            "measured"
         } else {
             "unavailable_without_editability_metrics"
         },
         "model": "node_count + 4 * path_count",
-        "baseline_path_count": metrics.path_count,
-        "baseline_node_count": metrics.node_count,
+        "baseline_path_count": baseline.path_count,
+        "baseline_node_count": baseline.node_count,
         "baseline_cost": baseline_cost,
-        "candidate_path_count": metrics.path_count,
-        "candidate_node_count": metrics.node_count,
-        "candidate_cost": baseline_cost,
-        "delta": optional_u32_delta(baseline_cost, baseline_cost),
+        "candidate_path_count": candidate.path_count,
+        "candidate_node_count": candidate.node_count,
+        "candidate_cost": candidate_cost,
+        "delta": optional_u32_delta(baseline_cost, candidate_cost),
     })
 }
 
-fn target_geometry_verification_score(proposal: &AiProposal) -> serde_json::Value {
-    let status = if proposal.targets.is_empty() && proposal.artifacts.is_empty() {
+fn target_geometry_verification_score(
+    proposal: &AiProposal,
+    candidate: Option<&CandidateSvgScore>,
+) -> serde_json::Value {
+    let status = if candidate.is_some() {
+        "verified_candidate_svg_artifact"
+    } else if proposal.targets.is_empty() && proposal.artifacts.is_empty() {
         "unavailable_no_targets_or_candidate_geometry"
     } else if proposal.artifacts.is_empty() {
         "failed_missing_candidate_geometry_artifact"
@@ -493,11 +728,51 @@ fn target_geometry_verification_score(proposal: &AiProposal) -> serde_json::Valu
     };
     serde_json::json!({
         "status": status,
-        "passed": false,
+        "passed": candidate.is_some(),
         "target_count": proposal.targets.len(),
         "artifact_count": proposal.artifacts.len(),
-        "verified_target_count": 0,
+        "verified_target_count": if candidate.is_some() {
+            proposal.targets.len()
+        } else {
+            0
+        },
+        "candidate_artifact": candidate.map(|candidate| candidate.artifact_path.as_str()),
     })
+}
+
+fn svg_editability_metrics(svg: &str) -> Result<EditabilityMetrics, FixtureError> {
+    let tree = usvg::Tree::from_data(svg.as_bytes(), &usvg::Options::default())
+        .map_err(|err| FixtureError::Render(err.to_string()))?;
+    let mut path_count = 0_u32;
+    let mut node_count = 0_u32;
+    collect_usvg_group_metrics(tree.root(), &mut path_count, &mut node_count);
+    Ok(EditabilityMetrics {
+        path_count: Some(path_count),
+        node_count: Some(node_count),
+    })
+}
+
+fn collect_usvg_group_metrics(group: &usvg::Group, path_count: &mut u32, node_count: &mut u32) {
+    for node in group.children() {
+        match node {
+            usvg::Node::Group(group) => {
+                collect_usvg_group_metrics(group, path_count, node_count);
+            }
+            usvg::Node::Path(path) => {
+                *path_count = path_count.saturating_add(1);
+                *node_count = node_count
+                    .saturating_add(saturating_usize_to_u32(path.data().segments().count()));
+            }
+            usvg::Node::Image(_) | usvg::Node::Text(_) => {
+                *path_count = path_count.saturating_add(1);
+                *node_count = node_count.saturating_add(1);
+            }
+        }
+    }
+}
+
+fn saturating_usize_to_u32(value: usize) -> u32 {
+    value.min(u32::MAX as usize) as u32
 }
 
 fn ai_proposal_required_scoring() -> Vec<&'static str> {
@@ -1275,7 +1550,16 @@ mod tests {
             path_count: Some(2),
             node_count: Some(8),
         };
-        apply_ai_proposal_bundle(&mut report, &bundle_path).unwrap();
+        apply_ai_proposal_bundle(
+            &mut report,
+            &bundle_path,
+            AiProposalScoringContext {
+                input_path: Path::new("unused.png"),
+                background: None,
+                gates: &[],
+            },
+        )
+        .unwrap();
 
         assert!(report.ai_proposal_metrics.enabled);
         assert_eq!(report.ai_proposal_metrics.accepted, 0);
@@ -1299,7 +1583,7 @@ mod tests {
         );
         assert_eq!(
             report.metadata["ai_ablation"]["scoring_status"]["acceptance_enabled"],
-            false
+            true
         );
         assert_eq!(
             report.metadata["ai_ablation"]["scoring_status"]["criteria"][0],
@@ -1332,7 +1616,7 @@ mod tests {
         assert_eq!(
             report.metadata["ai_proposal_decisions"][0]["scoring"]["renderer_verified_render_delta"]
                 ["status"],
-            "measured_report_only"
+            "measured"
         );
         assert_eq!(
             report.metadata["ai_proposal_decisions"][0]["scoring"]["renderer_verified_render_delta"]
@@ -1356,6 +1640,136 @@ mod tests {
             report.metadata["ai_proposal_decisions"][0]["scoring"]["target_geometry_verification"]
                 ["status"],
             "failed_missing_candidate_geometry_artifact"
+        );
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn accepts_ai_proposal_candidate_svg_when_renderer_verified() {
+        let dir = std::env::temp_dir().join(format!(
+            "morphea-ai-proposal-candidate-test-{}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            fs::remove_dir_all(&dir).unwrap();
+        }
+        fs::create_dir_all(&dir).unwrap();
+        let candidate_svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4" viewBox="0 0 4 4"><rect width="4" height="4" fill="#ff0000"/></svg>"##;
+        let rendered = render_svg_to_rgba(candidate_svg, 4, 4).unwrap();
+        let input_path = dir.join("input.png");
+        image::save_buffer_with_format(
+            &input_path,
+            &rendered,
+            4,
+            4,
+            image::ColorType::Rgba8,
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+        let candidate_path = dir.join("candidate.svg");
+        fs::write(&candidate_path, candidate_svg).unwrap();
+        let bundle_path = dir.join("ai_proposals.json");
+        let bundle = crate::schema::AiProposalBundle {
+            schema_version: default_schema_version(),
+            input_id: "input.png".to_owned(),
+            provider: crate::schema::AiProposalProvider {
+                name: "deterministic-test-provider".to_owned(),
+                version: "0.1.0".to_owned(),
+                model: None,
+                model_revision: None,
+            },
+            proposals: vec![crate::schema::AiProposal {
+                proposal_id: "proposal_svg_000".to_owned(),
+                proposal_type: crate::schema::AiProposalType::Repair,
+                source: crate::schema::AiProposalSource::Deterministic,
+                confidence: Some(0.9),
+                targets: vec![crate::schema::CorrectionTarget {
+                    target_id: "visible_shape_000".to_owned(),
+                    kind: crate::schema::CorrectionTargetKind::Mask,
+                }],
+                artifacts: vec![ArtifactRef {
+                    kind: ArtifactKind::VectorizedSvg,
+                    path: "candidate.svg".to_owned(),
+                    width: Some(4),
+                    height: Some(4),
+                    sha256: None,
+                }],
+                metadata: Metadata::new(),
+            }],
+            artifacts: vec![],
+            metadata: Metadata::new(),
+        };
+        fs::write(&bundle_path, serde_json::to_string_pretty(&bundle).unwrap()).unwrap();
+
+        let mut report = EvaluationReport::empty_for_fixture(&test_bundle(), Duration::ZERO);
+        report.render_metrics = RenderMetrics {
+            pixel_error: Some(0.5),
+            edge_error: Some(0.5),
+            local_max_error: Some(0.5),
+        };
+        report.topology_metrics.connected_components_actual = Some(2);
+        report.topology_metrics.holes_actual = Some(1);
+        report.editability_metrics = EditabilityMetrics {
+            path_count: Some(10),
+            node_count: Some(100),
+        };
+        let gates = vec![
+            MetricGate {
+                metric: "pixel_error".to_owned(),
+                direction: MetricDirection::Max,
+                value: Some(0.0),
+                family: "visual".to_owned(),
+                blocking: true,
+            },
+            MetricGate {
+                metric: "connected_components_actual".to_owned(),
+                direction: MetricDirection::Equal,
+                value: Some(1.0),
+                family: "topology".to_owned(),
+                blocking: true,
+            },
+        ];
+
+        apply_ai_proposal_bundle(
+            &mut report,
+            &bundle_path,
+            AiProposalScoringContext {
+                input_path: &input_path,
+                background: None,
+                gates: &gates,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(report.ai_proposal_metrics.accepted, 1);
+        assert_eq!(report.ai_proposal_metrics.rejected, 0);
+        assert_eq!(report.ai_proposal_metrics.harmful, 0);
+        assert_eq!(
+            report.metadata["ai_ablation"]["mode"],
+            "verified_candidate_svg_proposals"
+        );
+        assert_eq!(
+            report.metadata["ai_ablation"]["deterministic_plus_ai"]["passed"],
+            true
+        );
+        assert_eq!(report.metadata["ai_ablation"]["delta"]["pixel_error"], -0.5);
+        assert_eq!(
+            report.metadata["ai_ablation"]["delta"]["connected_components_actual"],
+            -1
+        );
+        assert_eq!(
+            report.metadata["ai_proposal_decisions"][0]["decision"],
+            "accepted"
+        );
+        assert_eq!(
+            report.metadata["ai_proposal_decisions"][0]["scoring"]["target_geometry_verification"]
+                ["status"],
+            "verified_candidate_svg_artifact"
+        );
+        assert_eq!(
+            report.metadata["ai_proposal_decisions"][0]["scoring"]["editability_cost_delta"]["candidate_path_count"],
+            1
         );
 
         fs::remove_dir_all(dir).unwrap();

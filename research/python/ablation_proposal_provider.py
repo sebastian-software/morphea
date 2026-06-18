@@ -16,7 +16,24 @@ PROVIDER_NAME = "morphea-ablation-python-provider"
 PROVIDER_VERSION = "0.1.0"
 
 
-def build_bundle(input_id: str, proposal_id: str, confidence: float) -> dict:
+def build_bundle(
+    input_id: str,
+    proposal_id: str,
+    confidence: float,
+    candidate_svg: Path | None = None,
+) -> dict:
+    proposal_artifacts = []
+    if candidate_svg is not None:
+        proposal_artifacts.append(
+            {
+                "kind": "vectorized_svg",
+                "path": str(candidate_svg.resolve()),
+                "width": None,
+                "height": None,
+                "sha256": None,
+            }
+        )
+
     return {
         "schema_version": SCHEMA_VERSION,
         "input_id": input_id,
@@ -42,7 +59,7 @@ def build_bundle(input_id: str, proposal_id: str, confidence: float) -> dict:
                         "kind": "mask",
                     },
                 ],
-                "artifacts": [],
+                "artifacts": proposal_artifacts,
                 "metadata": {
                     "hypothesis": "same_color_repetition_group",
                     "mode": "report_only_ablation_input",
@@ -83,12 +100,22 @@ def main() -> None:
         type=confidence_ratio,
         help="Proposal confidence ratio in [0, 1].",
     )
+    parser.add_argument(
+        "--candidate-svg",
+        type=Path,
+        help="Optional candidate SVG artifact to verify through Rust scoring.",
+    )
     args = parser.parse_args()
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(
         json.dumps(
-            build_bundle(args.input_id, args.proposal_id, args.confidence),
+            build_bundle(
+                args.input_id,
+                args.proposal_id,
+                args.confidence,
+                args.candidate_svg,
+            ),
             indent=2,
         )
         + "\n",
