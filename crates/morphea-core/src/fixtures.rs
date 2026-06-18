@@ -2535,6 +2535,30 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "stroke-line-vertical-butt-cap",
+            title: "Vertical Butt-Capped Stroke Line",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M256 112 L256 400" fill="none" stroke="#0969da" stroke-width="40" stroke-linecap="butt"/>"##,
+            palette: &["#0969da"],
+            fill: None,
+            stroke: Some("#0969da"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-line-vertical-round-cap",
+            title: "Vertical Round-Capped Stroke Line",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M256 112 L256 400" fill="none" stroke="#0969da" stroke-width="40" stroke-linecap="round"/>"##,
+            palette: &["#0969da"],
+            fill: None,
+            stroke: Some("#0969da"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "stroke-polyline-round-join",
             title: "Round-Join Stroke Polyline",
             primitive_kind: "centerline_stroke",
@@ -2823,7 +2847,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 43);
+        assert_eq!(summary.fixture_count, 45);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
@@ -2864,7 +2888,7 @@ mod tests {
         generate_minimal_golden_set(&dir, false).unwrap();
 
         let discovered = discover_fixture_directories(&dir).unwrap();
-        assert_eq!(discovered.len(), 43);
+        assert_eq!(discovered.len(), 45);
         assert_eq!(discovered[0].fixture_id, "background-ignore-dark-ellipse");
         assert_eq!(discovered[1].fixture_id, "background-ignore-white-circle");
         assert_eq!(
@@ -2929,7 +2953,9 @@ mod tests {
         assert_eq!(discovered[28].fixture_id, "material-transparency-deferred");
         assert_eq!(discovered[40].fixture_id, "stroke-line-butt-cap");
         assert_eq!(discovered[41].fixture_id, "stroke-line-round-cap");
-        assert_eq!(discovered[42].fixture_id, "stroke-polyline-round-join");
+        assert_eq!(discovered[42].fixture_id, "stroke-line-vertical-butt-cap");
+        assert_eq!(discovered[43].fixture_id, "stroke-line-vertical-round-cap");
+        assert_eq!(discovered[44].fixture_id, "stroke-polyline-round-join");
 
         let blur_bundle = FixtureBundle::load(dir.join("degradation-blur-circle")).unwrap();
         assert!(
