@@ -838,6 +838,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let mut failed = Vec::new();
     let mut results = Vec::new();
     let mut family_records = Vec::new();
+    let mut compatibility_records = Vec::new();
     let mut compatibility_samples = Vec::new();
     for fixture in fixtures {
         let bundle = FixtureBundle::load(&fixture.path)
@@ -852,6 +853,11 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                     fixture_id: fixture.fixture_id.clone(),
                     passed: true,
                     skipped: true,
+                });
+                compatibility_records.push(SmokeCompatibilityRecord {
+                    passed: true,
+                    skipped: true,
+                    checks: Vec::new(),
                 });
                 results.push(serde_json::json!({
                     "fixture_id": fixture.fixture_id,
@@ -1012,6 +1018,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 svg_path: format!("{}/{input_stem}/output.svg", fixture.fixture_id),
                 passed,
             });
+            compatibility_records.push(smoke_compatibility_record(&result.compatibility));
             family_records.push(SmokeFamilyRecord {
                 family: bundle.manifest.family.clone(),
                 fixture_id: fixture.fixture_id.clone(),
@@ -1078,6 +1085,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         "min_export_equivalence_recovery": min_export_equivalence_recovery,
         "min_same_color_ambiguity_recovery": min_same_color_ambiguity_recovery,
         "family_summary": smoke_family_summary(&family_records),
+        "compatibility_summary": smoke_compatibility_summary(args.profile, &compatibility_records),
         "failed": failed,
         "fixtures": results,
     });
@@ -1149,6 +1157,101 @@ fn smoke_family_summary(records: &[SmokeFamilyRecord]) -> Vec<serde_json::Value>
             })
         })
         .collect()
+}
+
+struct SmokeCompatibilityRecord {
+    passed: bool,
+    skipped: bool,
+    checks: Vec<SmokeCompatibilityCheckRecord>,
+}
+
+struct SmokeCompatibilityCheckRecord {
+    name: String,
+    passed: bool,
+}
+
+#[derive(Default)]
+struct SmokeCompatibilityAccumulator {
+    passed_count: usize,
+    failed_count: usize,
+}
+
+fn smoke_compatibility_record(report: &serde_json::Value) -> SmokeCompatibilityRecord {
+    let passed = report
+        .get("passed")
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
+    let checks = report
+        .get("checks")
+        .and_then(|value| value.as_array())
+        .map(|checks| {
+            checks
+                .iter()
+                .filter_map(|check| {
+                    Some(SmokeCompatibilityCheckRecord {
+                        name: check.get("name")?.as_str()?.to_owned(),
+                        passed: check.get("passed")?.as_bool()?,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    SmokeCompatibilityRecord {
+        passed,
+        skipped: false,
+        checks,
+    }
+}
+
+fn smoke_compatibility_summary(
+    profile: VectorizeProfile,
+    records: &[SmokeCompatibilityRecord],
+) -> serde_json::Value {
+    let mut passed_count = 0;
+    let mut failed_count = 0;
+    let mut skipped_count = 0;
+    let mut checks = BTreeMap::<String, SmokeCompatibilityAccumulator>::new();
+
+    for record in records {
+        if record.skipped {
+            skipped_count += 1;
+            continue;
+        }
+        if record.passed {
+            passed_count += 1;
+        } else {
+            failed_count += 1;
+        }
+        for check in &record.checks {
+            let accumulator = checks.entry(check.name.clone()).or_default();
+            if check.passed {
+                accumulator.passed_count += 1;
+            } else {
+                accumulator.failed_count += 1;
+            }
+        }
+    }
+
+    let checks = checks
+        .into_iter()
+        .map(|(name, accumulator)| {
+            serde_json::json!({
+                "name": name,
+                "passed_count": accumulator.passed_count,
+                "failed_count": accumulator.failed_count,
+            })
+        })
+        .collect::<Vec<_>>();
+
+    serde_json::json!({
+        "profile": vectorize_profile_name(profile),
+        "case_count": records.len(),
+        "passed_count": passed_count,
+        "failed_count": failed_count,
+        "skipped_count": skipped_count,
+        "checks": checks,
+    })
 }
 
 struct VectorizeCompatibilitySample {
@@ -1228,6 +1331,7 @@ struct VectorizeOutput {
     scene_groups: Vec<SceneGroup>,
     construction_decisions: serde_json::Value,
     topology_metrics: TopologyMetrics,
+    compatibility: serde_json::Value,
     compatibility_passed: bool,
 }
 
@@ -1345,6 +1449,7 @@ fn vectorize_to_output(
         scene_groups,
         construction_decisions,
         topology_metrics,
+        compatibility,
         compatibility_passed,
     })
 }
@@ -2903,5 +3008,59 @@ mod tests {
             VectorizeProfile::Faithful,
         );
         assert_eq!(report["passed"].as_bool(), Some(false));
+    }
+
+    #[test]
+    fn smoke_compatibility_summary_counts_checks_and_skips() {
+        let summary = smoke_compatibility_summary(
+            VectorizeProfile::Editable,
+            &[
+                SmokeCompatibilityRecord {
+                    passed: true,
+                    skipped: false,
+                    checks: vec![
+                        SmokeCompatibilityCheckRecord {
+                            name: "svg_root".to_owned(),
+                            passed: true,
+                        },
+                        SmokeCompatibilityCheckRecord {
+                            name: "no_script".to_owned(),
+                            passed: true,
+                        },
+                    ],
+                },
+                SmokeCompatibilityRecord {
+                    passed: false,
+                    skipped: false,
+                    checks: vec![
+                        SmokeCompatibilityCheckRecord {
+                            name: "svg_root".to_owned(),
+                            passed: true,
+                        },
+                        SmokeCompatibilityCheckRecord {
+                            name: "no_script".to_owned(),
+                            passed: false,
+                        },
+                    ],
+                },
+                SmokeCompatibilityRecord {
+                    passed: true,
+                    skipped: true,
+                    checks: Vec::new(),
+                },
+            ],
+        );
+
+        assert_eq!(summary["profile"], "editable_conservative");
+        assert_eq!(summary["case_count"], 3);
+        assert_eq!(summary["passed_count"], 1);
+        assert_eq!(summary["failed_count"], 1);
+        assert_eq!(summary["skipped_count"], 1);
+        assert_eq!(summary["checks"][0]["name"], "no_script");
+        assert_eq!(summary["checks"][0]["passed_count"], 1);
+        assert_eq!(summary["checks"][0]["failed_count"], 1);
+        assert_eq!(summary["checks"][1]["name"], "svg_root");
+        assert_eq!(summary["checks"][1]["passed_count"], 2);
+        assert_eq!(summary["checks"][1]["failed_count"], 0);
     }
 }
