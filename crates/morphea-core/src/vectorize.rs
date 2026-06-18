@@ -404,7 +404,7 @@ fn rectangles_vectorization(
             scene_node_in_group(&format!("node_{index:03}"), "rectangle", group_id)
         })
         .collect::<Vec<_>>();
-    let group = scene_group_with_metadata(
+    let mut group = scene_group_with_metadata(
         group_id,
         nodes.iter().map(|node| node.node_id.clone()).collect(),
         [
@@ -412,6 +412,7 @@ fn rectangles_vectorization(
             ("repeat_count", serde_json::json!(rects.len())),
         ],
     );
+    annotate_rectangle_repetition_group(&mut group, rects);
     let svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{elements}</svg>
 "#,
@@ -781,6 +782,70 @@ fn scene_group_with_metadata<const N: usize>(
             .map(|(key, value)| (key.to_owned(), value))
             .collect(),
     }
+}
+
+fn annotate_rectangle_repetition_group(group: &mut SceneGroup, rects: &[Rect]) {
+    let Some(first_rect) = rects.first() else {
+        return;
+    };
+    let Some(first_child) = group.children.first() else {
+        return;
+    };
+
+    let uniform_size = rects
+        .iter()
+        .all(|rect| rect.width == first_rect.width && rect.height == first_rect.height);
+    let spacing = uniform_spacing(rects);
+    let instance_candidate = uniform_size && spacing.is_some() && rects.len() > 1;
+
+    group.metadata.insert(
+        "instance_candidate".to_owned(),
+        serde_json::json!(instance_candidate),
+    );
+    group
+        .metadata
+        .insert("prototype_node".to_owned(), serde_json::json!(first_child));
+    group
+        .metadata
+        .insert("instance_count".to_owned(), serde_json::json!(rects.len()));
+    group
+        .metadata
+        .insert("uniform_size".to_owned(), serde_json::json!(uniform_size));
+
+    if let Some((dx, dy)) = spacing {
+        group
+            .metadata
+            .insert("uniform_spacing".to_owned(), serde_json::json!(true));
+        group
+            .metadata
+            .insert("spacing_dx".to_owned(), serde_json::json!(dx));
+        group
+            .metadata
+            .insert("spacing_dy".to_owned(), serde_json::json!(dy));
+    } else {
+        group
+            .metadata
+            .insert("uniform_spacing".to_owned(), serde_json::json!(false));
+    }
+}
+
+fn uniform_spacing(rects: &[Rect]) -> Option<(i64, i64)> {
+    if rects.len() < 2 {
+        return None;
+    }
+
+    let first = rects[0];
+    let second = rects[1];
+    let dx = i64::from(second.x) - i64::from(first.x);
+    let dy = i64::from(second.y) - i64::from(first.y);
+
+    rects
+        .windows(2)
+        .all(|pair| {
+            i64::from(pair[1].x) - i64::from(pair[0].x) == dx
+                && i64::from(pair[1].y) - i64::from(pair[0].y) == dy
+        })
+        .then_some((dx, dy))
 }
 
 fn detect_solid_axis_aligned_rectangle(mask: &[u8], width: u32, height: u32) -> Option<Rect> {
@@ -1908,6 +1973,74 @@ mod tests {
             vectorization.scene_graph.groups[0].metadata["repeat_count"],
             2
         );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["instance_candidate"],
+            true
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["prototype_node"],
+            "node_000"
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["instance_count"],
+            2
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["uniform_size"],
+            true
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["uniform_spacing"],
+            true
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["spacing_dx"],
+            4
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["spacing_dy"],
+            0
+        );
+    }
+
+    #[test]
+    fn repetition_group_rejects_non_uniform_spacing_as_instance_candidate() {
+        let rects = vec![
+            Rect {
+                x: 1,
+                y: 1,
+                width: 2,
+                height: 2,
+            },
+            Rect {
+                x: 4,
+                y: 1,
+                width: 2,
+                height: 2,
+            },
+            Rect {
+                x: 9,
+                y: 1,
+                width: 2,
+                height: 2,
+            },
+        ];
+        let mut group = scene_group_with_metadata(
+            "group_000",
+            vec![
+                "node_000".to_owned(),
+                "node_001".to_owned(),
+                "node_002".to_owned(),
+            ],
+            [("relationship", serde_json::json!("same_color_repetition"))],
+        );
+
+        annotate_rectangle_repetition_group(&mut group, &rects);
+
+        assert_eq!(group.metadata["uniform_size"], true);
+        assert_eq!(group.metadata["uniform_spacing"], false);
+        assert_eq!(group.metadata["instance_candidate"], false);
+        assert_eq!(group.metadata["prototype_node"], "node_000");
     }
 
     #[test]
