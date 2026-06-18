@@ -8,6 +8,7 @@ use resvg::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeSet,
     fs,
     path::{Path, PathBuf},
 };
@@ -186,6 +187,40 @@ impl ExpectedMetrics {
     }
 }
 
+impl GroundTruth {
+    pub fn validate(&self) -> Result<(), SchemaError> {
+        validate_schema_version(&self.schema_version)?;
+
+        let mut shape_ids = BTreeSet::new();
+        for shape in &self.shapes {
+            if !shape_ids.insert(shape.shape_id.clone()) {
+                return Err(SchemaError::DuplicateGroundTruthShapeId {
+                    shape_id: shape.shape_id.clone(),
+                });
+            }
+        }
+
+        let mut group_ids = BTreeSet::new();
+        for group in &self.groups {
+            if !group_ids.insert(group.group_id.clone()) {
+                return Err(SchemaError::DuplicateGroundTruthGroupId {
+                    group_id: group.group_id.clone(),
+                });
+            }
+            for child in &group.children {
+                if !shape_ids.contains(child) {
+                    return Err(SchemaError::UnknownGroundTruthGroupChild {
+                        group_id: group.group_id.clone(),
+                        shape_id: child.clone(),
+                    });
+                }
+            }
+        }
+
+        Ok(())
+    }
+}
+
 pub struct FixtureBundle {
     pub base_path: PathBuf,
     pub manifest: FixtureManifest,
@@ -233,7 +268,7 @@ impl FixtureBundle {
         }
 
         let ground_truth: GroundTruth = read_json(path.join(&manifest.ground_truth))?;
-        validate_schema_version(&ground_truth.schema_version)?;
+        ground_truth.validate()?;
         let expected_metrics: ExpectedMetrics = read_json(path.join(&manifest.expected_metrics))?;
         expected_metrics.validate()?;
 
@@ -1025,6 +1060,110 @@ mod tests {
         assert!(matches!(
             err,
             SchemaError::InvalidExpectedMetricGateValue { metric } if metric == "edge_error"
+        ));
+    }
+
+    #[test]
+    fn ground_truth_rejects_duplicate_shape_ids() {
+        let truth = GroundTruth {
+            schema_version: default_schema_version(),
+            fixture_id: "fixture".to_owned(),
+            viewport: Viewport::default(),
+            palette: vec![],
+            shapes: vec![
+                ShapeTruth {
+                    shape_id: "shape_000".to_owned(),
+                    kind: "circle".to_owned(),
+                    expected_strategy: String::new(),
+                    params: Metadata::new(),
+                    fill: None,
+                    stroke: None,
+                    visible_mask: None,
+                    amodal_mask: None,
+                },
+                ShapeTruth {
+                    shape_id: "shape_000".to_owned(),
+                    kind: "rectangle".to_owned(),
+                    expected_strategy: String::new(),
+                    params: Metadata::new(),
+                    fill: None,
+                    stroke: None,
+                    visible_mask: None,
+                    amodal_mask: None,
+                },
+            ],
+            groups: vec![],
+            topology: TopologyTruth::default(),
+            metadata: Metadata::new(),
+        };
+
+        let err = truth.validate().unwrap_err();
+        assert!(matches!(
+            err,
+            SchemaError::DuplicateGroundTruthShapeId { shape_id } if shape_id == "shape_000"
+        ));
+    }
+
+    #[test]
+    fn ground_truth_rejects_duplicate_groups_and_unknown_children() {
+        let shape = ShapeTruth {
+            shape_id: "shape_000".to_owned(),
+            kind: "circle".to_owned(),
+            expected_strategy: String::new(),
+            params: Metadata::new(),
+            fill: None,
+            stroke: None,
+            visible_mask: None,
+            amodal_mask: None,
+        };
+        let truth = GroundTruth {
+            schema_version: default_schema_version(),
+            fixture_id: "fixture".to_owned(),
+            viewport: Viewport::default(),
+            palette: vec![],
+            shapes: vec![shape.clone()],
+            groups: vec![
+                GroupTruth {
+                    group_id: "group_000".to_owned(),
+                    children: vec!["shape_000".to_owned()],
+                    kind: "same_color_repetition".to_owned(),
+                },
+                GroupTruth {
+                    group_id: "group_000".to_owned(),
+                    children: vec!["shape_000".to_owned()],
+                    kind: "same_color_repetition".to_owned(),
+                },
+            ],
+            topology: TopologyTruth::default(),
+            metadata: Metadata::new(),
+        };
+
+        let err = truth.validate().unwrap_err();
+        assert!(matches!(
+            err,
+            SchemaError::DuplicateGroundTruthGroupId { group_id } if group_id == "group_000"
+        ));
+
+        let truth = GroundTruth {
+            schema_version: default_schema_version(),
+            fixture_id: "fixture".to_owned(),
+            viewport: Viewport::default(),
+            palette: vec![],
+            shapes: vec![shape],
+            groups: vec![GroupTruth {
+                group_id: "group_000".to_owned(),
+                children: vec!["missing_shape".to_owned()],
+                kind: "same_color_repetition".to_owned(),
+            }],
+            topology: TopologyTruth::default(),
+            metadata: Metadata::new(),
+        };
+
+        let err = truth.validate().unwrap_err();
+        assert!(matches!(
+            err,
+            SchemaError::UnknownGroundTruthGroupChild { group_id, shape_id }
+                if group_id == "group_000" && shape_id == "missing_shape"
         ));
     }
 

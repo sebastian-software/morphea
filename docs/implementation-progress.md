@@ -68,6 +68,10 @@ Only for self-render gates. The generated `expected_metrics.json` files use stri
 Current status update: fixture loading now validates ExpectedMetrics gate values
 and rejects non-finite or negative gate values before evaluation runs.
 
+Current status update: fixture loading now validates GroundTruth references and
+rejects duplicate shape IDs, duplicate group IDs, and group children that
+reference unknown shapes.
+
 ### Should `morphea eval` fail expected metric gates now?
 
 Not yet. M0 validates fixture metadata and emits a schema-valid report. Gate enforcement belongs to M1b once render comparison and metric values exist.

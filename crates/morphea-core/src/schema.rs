@@ -31,6 +31,12 @@ pub enum SchemaError {
     InvalidAiProposalConfidence { proposal_id: String },
     #[error("expected metric gate `{metric}` value must be finite and non-negative")]
     InvalidExpectedMetricGateValue { metric: String },
+    #[error("duplicate ground truth shape id `{shape_id}`")]
+    DuplicateGroundTruthShapeId { shape_id: String },
+    #[error("duplicate ground truth group id `{group_id}`")]
+    DuplicateGroundTruthGroupId { group_id: String },
+    #[error("ground truth group `{group_id}` references unknown shape `{shape_id}`")]
+    UnknownGroundTruthGroupChild { group_id: String, shape_id: String },
     #[error("json error: {0}")]
     Json(#[from] serde_json::Error),
 }
