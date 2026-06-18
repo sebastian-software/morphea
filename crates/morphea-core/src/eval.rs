@@ -295,6 +295,22 @@ fn apply_ai_proposal_bundle(
     let deterministic_passed = report.passed;
     let deterministic_render_metrics = report.render_metrics.clone();
     let rejected = bundle.proposals.len() as u32;
+    let proposal_decisions = bundle
+        .proposals
+        .iter()
+        .map(|proposal| {
+            serde_json::json!({
+                "proposal_id": &proposal.proposal_id,
+                "proposal_type": &proposal.proposal_type,
+                "source": &proposal.source,
+                "confidence": proposal.confidence,
+                "target_count": proposal.targets.len(),
+                "artifact_count": proposal.artifacts.len(),
+                "decision": "rejected",
+                "rejection_reason": "renderer_verified_scoring_not_implemented",
+            })
+        })
+        .collect::<Vec<_>>();
     report.ai_proposal_metrics = AiProposalMetrics {
         enabled: true,
         accepted: 0,
@@ -316,6 +332,10 @@ fn apply_ai_proposal_bundle(
             "model": bundle.provider.model,
             "model_revision": bundle.provider.model_revision,
         }),
+    );
+    report.metadata.insert(
+        "ai_proposal_decisions".to_owned(),
+        serde_json::json!(proposal_decisions),
     );
     report.metadata.insert(
         "ai_ablation".to_owned(),
@@ -1120,6 +1140,18 @@ mod tests {
         assert_eq!(
             report.metadata["ai_ablation"]["delta"]["accepted_proposals"],
             0
+        );
+        assert_eq!(
+            report.metadata["ai_proposal_decisions"][0]["proposal_id"],
+            "proposal_000"
+        );
+        assert_eq!(
+            report.metadata["ai_proposal_decisions"][0]["decision"],
+            "rejected"
+        );
+        assert_eq!(
+            report.metadata["ai_proposal_decisions"][0]["rejection_reason"],
+            "renderer_verified_scoring_not_implemented"
         );
 
         fs::remove_dir_all(dir).unwrap();
