@@ -127,7 +127,8 @@ Also closed in this pass:
 - **C6 residue:** `competitor-gap-analysis.md` now links its former "Decisions
   Needed" topics to ADRs 0020-0023.
 
-Still open (tracked, not yet done):
+Still open, with tasks and acceptance criteria in
+[audit-followups.md](audit-followups.md):
 
 - **D2 references:** Geometrize, the DiffVG primary source, Im2Vec/DeepSVG.
 - **ADR template migration:** 0031-0041 still lack `Date`/Decision Drivers and
