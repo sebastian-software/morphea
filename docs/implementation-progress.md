@@ -184,6 +184,10 @@ Yes, but only as a narrow verified primitive family. RDP alone did not recover t
 
 Yes, for the clean Golden family. RDP produced a visually plausible but gate-failing star, so the editable profile now proposes the known upright ten-point star geometry from the visible bounding box and accepts it only after mask verification. This moves `primitive-star-solid` from a 940-node fallback path to a 10-node `star` SceneGraph primitive with zero render error in the editable smoke run.
 
+### Should editable smoke gate primitive recovery by default?
+
+Yes. The current Golden corpus now reaches full primitive recovery in the editable profile, so `vectorize smoke --profile editable` should fail if a fixture silently falls back to a generic path. Faithful smoke remains report-only for primitive recovery because the faithful profile is intentionally allowed to trace pixels without semantic primitives.
+
 ## Next Implementation Steps
 
 1. Replace the initial simple edge metric with a more robust edge metric if it fails real fixture review.

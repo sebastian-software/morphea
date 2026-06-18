@@ -199,9 +199,9 @@ struct VectorizeSmokeArgs {
     /// Maximum allowed pixel error for each fixture.
     #[arg(long, default_value_t = 0.001)]
     max_pixel_error: f64,
-    /// Minimum expected primitive recovery ratio. Defaults to report-only.
-    #[arg(long, default_value_t = 0.0)]
-    min_primitive_recovery: f64,
+    /// Minimum expected primitive recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
+    #[arg(long)]
+    min_primitive_recovery: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -483,6 +483,9 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         .with_context(|| format!("failed to discover fixtures in {}", args.fixtures.display()))?;
     fs::create_dir_all(&args.output)
         .with_context(|| format!("failed to create {}", args.output.display()))?;
+    let min_primitive_recovery = args
+        .min_primitive_recovery
+        .unwrap_or_else(|| default_min_primitive_recovery(args.profile));
 
     let mut failed = Vec::new();
     let mut results = Vec::new();
@@ -509,7 +512,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         let passed = pixel_error
             .map(|value| value <= args.max_pixel_error)
             .unwrap_or(false)
-            && primitive_recovery >= args.min_primitive_recovery;
+            && primitive_recovery >= min_primitive_recovery;
         if !passed {
             failed.push(fixture.fixture_id.clone());
         }
@@ -541,7 +544,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
             "output": args.output,
             "profile": vectorize_profile_name(args.profile),
             "max_pixel_error": args.max_pixel_error,
-            "min_primitive_recovery": args.min_primitive_recovery,
+            "min_primitive_recovery": min_primitive_recovery,
             "fixtures": results,
         }))?
     );
@@ -653,6 +656,13 @@ fn canonical_primitive_kind(kind: &str) -> &str {
     }
 }
 
+fn default_min_primitive_recovery(profile: VectorizeProfile) -> f64 {
+    match profile {
+        VectorizeProfile::Faithful => 0.0,
+        VectorizeProfile::Editable => 1.0,
+    }
+}
+
 fn vectorize_profile_name(profile: VectorizeProfile) -> &'static str {
     match profile {
         VectorizeProfile::Faithful => "faithful_contour_baseline",
@@ -681,5 +691,21 @@ mod tests {
         let expected = vec!["centerline_stroke".to_owned()];
         let recovered = vec!["stroke".to_owned()];
         assert_eq!(primitive_recovery(&expected, &recovered), 1.0);
+    }
+
+    #[test]
+    fn faithful_smoke_defaults_to_reporting_primitive_recovery() {
+        assert_eq!(
+            default_min_primitive_recovery(VectorizeProfile::Faithful),
+            0.0
+        );
+    }
+
+    #[test]
+    fn editable_smoke_defaults_to_full_primitive_recovery_gate() {
+        assert_eq!(
+            default_min_primitive_recovery(VectorizeProfile::Editable),
+            1.0
+        );
     }
 }
