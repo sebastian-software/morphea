@@ -1028,6 +1028,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let mut results = Vec::new();
     let mut family_records = Vec::new();
     let mut compatibility_records = Vec::new();
+    let mut export_equivalence_records = Vec::new();
     let mut batch_construction_decisions = Vec::new();
     let mut compatibility_samples = Vec::new();
     let mut timing_records = Vec::new();
@@ -1050,6 +1051,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                     skipped: true,
                     checks: Vec::new(),
                 });
+                export_equivalence_records.push(SmokeExportEquivalenceRecord::skipped());
                 timing_records.push(SmokeTimingRecord::skipped());
                 results.push(serde_json::json!({
                     "fixture_id": fixture.fixture_id,
@@ -1117,8 +1119,23 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 &result.scene_metadata,
                 &result.scene_nodes,
             );
+            let expected_export_equivalence = expected_export_equivalence(&bundle.ground_truth);
+            let expected_export_equivalence_unions =
+                expected_export_equivalence_unions(&bundle.ground_truth);
+            let expected_export_equivalence_rejected_alternatives =
+                expected_export_equivalence_rejected_alternatives(&bundle.ground_truth);
+            let recovered_export_equivalence_unions =
+                recovered_export_equivalence_unions(&bundle.ground_truth, &result.scene_nodes);
             let export_equivalence_recovery =
                 export_equivalence_recovery(&bundle.ground_truth, &result.scene_nodes);
+            export_equivalence_records.push(SmokeExportEquivalenceRecord {
+                skipped: false,
+                expected: expected_export_equivalence,
+                expected_unions: expected_export_equivalence_unions,
+                recovered_unions: recovered_export_equivalence_unions,
+                recovery: export_equivalence_recovery,
+                rejected_alternatives: expected_export_equivalence_rejected_alternatives.clone(),
+            });
             let construction_decision_count =
                 construction_decision_count(&result.construction_decisions);
             batch_construction_decisions
@@ -1196,10 +1213,10 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "min_same_color_ambiguity_recovery": min_same_color_ambiguity_recovery,
             });
             summary["export_equivalence_metrics"] = serde_json::json!({
-                "expected_export_equivalence": expected_export_equivalence(&bundle.ground_truth),
-                "expected_export_equivalence_unions": expected_export_equivalence_unions(&bundle.ground_truth),
-                "expected_rejected_alternatives": expected_export_equivalence_rejected_alternatives(&bundle.ground_truth),
-                "recovered_export_equivalence_unions": recovered_export_equivalence_unions(&bundle.ground_truth, &result.scene_nodes),
+                "expected_export_equivalence": expected_export_equivalence,
+                "expected_export_equivalence_unions": expected_export_equivalence_unions,
+                "expected_rejected_alternatives": expected_export_equivalence_rejected_alternatives,
+                "recovered_export_equivalence_unions": recovered_export_equivalence_unions,
                 "export_equivalence_recovery": export_equivalence_recovery,
                 "min_export_equivalence_recovery": min_export_equivalence_recovery,
             });
@@ -1287,6 +1304,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         "family_summary": smoke_family_summary(&family_records),
         "compatibility_summary": smoke_compatibility_summary(args.profile, &compatibility_records),
         "construction_summary": smoke_construction_summary(&batch_construction_decisions),
+        "export_equivalence_summary": smoke_export_equivalence_summary(&export_equivalence_records),
         "timing_summary": smoke_timing_summary(&timing_records),
         "failed": failed,
         "fixtures": results,
@@ -1432,6 +1450,28 @@ struct SmokeCompatibilityCheckRecord {
     passed: bool,
 }
 
+struct SmokeExportEquivalenceRecord {
+    skipped: bool,
+    expected: bool,
+    expected_unions: usize,
+    recovered_unions: usize,
+    recovery: f64,
+    rejected_alternatives: Vec<serde_json::Value>,
+}
+
+impl SmokeExportEquivalenceRecord {
+    fn skipped() -> Self {
+        Self {
+            skipped: true,
+            expected: false,
+            expected_unions: 0,
+            recovered_unions: 0,
+            recovery: 1.0,
+            rejected_alternatives: Vec::new(),
+        }
+    }
+}
+
 #[derive(Default)]
 struct SmokeCompatibilityAccumulator {
     passed_count: usize,
@@ -1513,6 +1553,99 @@ fn smoke_compatibility_summary(
         "failed_count": failed_count,
         "skipped_count": skipped_count,
         "checks": checks,
+    })
+}
+
+#[derive(Default)]
+struct SmokeExportEquivalenceAccumulator {
+    case_count: usize,
+    expected_union_count: usize,
+    source_shape_count: u64,
+}
+
+fn smoke_export_equivalence_summary(records: &[SmokeExportEquivalenceRecord]) -> serde_json::Value {
+    let mut expected_case_count = 0;
+    let mut recovered_case_count = 0;
+    let mut expected_union_count = 0;
+    let mut recovered_union_count = 0;
+    let mut rejected_alternative_count = 0;
+    let mut skipped_count = 0;
+    let mut kinds = BTreeMap::<String, SmokeExportEquivalenceAccumulator>::new();
+    let mut rejected_alternatives = BTreeMap::<String, usize>::new();
+
+    for record in records {
+        if record.skipped {
+            skipped_count += 1;
+            continue;
+        }
+        if !record.expected {
+            continue;
+        }
+
+        expected_case_count += 1;
+        expected_union_count += record.expected_unions;
+        recovered_union_count += record.recovered_unions.min(record.expected_unions);
+        if record.recovery >= 1.0 {
+            recovered_case_count += 1;
+        }
+
+        for alternative in &record.rejected_alternatives {
+            rejected_alternative_count += 1;
+            if let Some(kind) = alternative
+                .get("export_equivalence_kind")
+                .and_then(|value| value.as_str())
+            {
+                let accumulator = kinds.entry(kind.to_owned()).or_default();
+                accumulator.case_count += 1;
+                accumulator.expected_union_count += 1;
+                accumulator.source_shape_count += alternative
+                    .get("source_shape_count")
+                    .and_then(|value| value.as_u64())
+                    .unwrap_or(0);
+            }
+            if let Some(rejected) = alternative
+                .get("rejected_alternative")
+                .and_then(|value| value.as_str())
+            {
+                *rejected_alternatives
+                    .entry(rejected.to_owned())
+                    .or_default() += 1;
+            }
+        }
+    }
+
+    let kinds = kinds
+        .into_iter()
+        .map(|(name, accumulator)| {
+            serde_json::json!({
+                "name": name,
+                "case_count": accumulator.case_count,
+                "expected_union_count": accumulator.expected_union_count,
+                "source_shape_count": accumulator.source_shape_count,
+            })
+        })
+        .collect::<Vec<_>>();
+    let rejected_alternatives = rejected_alternatives
+        .into_iter()
+        .map(|(name, count)| {
+            serde_json::json!({
+                "name": name,
+                "count": count,
+            })
+        })
+        .collect::<Vec<_>>();
+
+    serde_json::json!({
+        "case_count": records.len(),
+        "skipped_count": skipped_count,
+        "expected_case_count": expected_case_count,
+        "recovered_case_count": recovered_case_count,
+        "missed_case_count": expected_case_count - recovered_case_count,
+        "expected_union_count": expected_union_count,
+        "recovered_union_count": recovered_union_count,
+        "rejected_alternative_count": rejected_alternative_count,
+        "kinds": kinds,
+        "rejected_alternatives": rejected_alternatives,
     })
 }
 
@@ -3494,6 +3627,63 @@ mod tests {
         assert_eq!(summary["checks"][1]["name"], "svg_root");
         assert_eq!(summary["checks"][1]["passed_count"], 2);
         assert_eq!(summary["checks"][1]["failed_count"], 0);
+    }
+
+    #[test]
+    fn smoke_export_equivalence_summary_counts_expected_and_recovered_cases() {
+        let summary = smoke_export_equivalence_summary(&[
+            SmokeExportEquivalenceRecord {
+                skipped: false,
+                expected: true,
+                expected_unions: 1,
+                recovered_unions: 1,
+                recovery: 1.0,
+                rejected_alternatives: vec![serde_json::json!({
+                    "export_equivalence_kind": "abutting_same_color_union",
+                    "rejected_alternative": "source_rect_split_without_visible_boundary",
+                    "source_shape_count": 2,
+                })],
+            },
+            SmokeExportEquivalenceRecord {
+                skipped: false,
+                expected: true,
+                expected_unions: 2,
+                recovered_unions: 1,
+                recovery: 0.5,
+                rejected_alternatives: vec![serde_json::json!({
+                    "export_equivalence_kind": "abutting_same_color_union",
+                    "rejected_alternative": "source_rect_split_without_visible_boundary",
+                    "source_shape_count": 3,
+                })],
+            },
+            SmokeExportEquivalenceRecord {
+                skipped: false,
+                expected: false,
+                expected_unions: 0,
+                recovered_unions: 0,
+                recovery: 1.0,
+                rejected_alternatives: Vec::new(),
+            },
+            SmokeExportEquivalenceRecord::skipped(),
+        ]);
+
+        assert_eq!(summary["case_count"], 4);
+        assert_eq!(summary["skipped_count"], 1);
+        assert_eq!(summary["expected_case_count"], 2);
+        assert_eq!(summary["recovered_case_count"], 1);
+        assert_eq!(summary["missed_case_count"], 1);
+        assert_eq!(summary["expected_union_count"], 3);
+        assert_eq!(summary["recovered_union_count"], 2);
+        assert_eq!(summary["rejected_alternative_count"], 2);
+        assert_eq!(summary["kinds"][0]["name"], "abutting_same_color_union");
+        assert_eq!(summary["kinds"][0]["case_count"], 2);
+        assert_eq!(summary["kinds"][0]["expected_union_count"], 2);
+        assert_eq!(summary["kinds"][0]["source_shape_count"], 5);
+        assert_eq!(
+            summary["rejected_alternatives"][0]["name"],
+            "source_rect_split_without_visible_boundary"
+        );
+        assert_eq!(summary["rejected_alternatives"][0]["count"], 2);
     }
 
     #[test]
