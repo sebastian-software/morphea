@@ -1,9 +1,11 @@
 # Implementation Milestones
 
 Date: 2026-06-18
-Status: Proposed
+Status: Active plan
 
 This document defines the engineering milestone plan for implementing Morphea. The implementation should start with reproducible fixtures and evaluation before attempting full vectorization.
+
+Current completion state is tracked in [Implementation Progress](implementation-progress.md). This document describes the intended milestone order and acceptance bars, not a claim that every listed item is still unimplemented.
 
 ## Summary
 

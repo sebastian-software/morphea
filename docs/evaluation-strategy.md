@@ -249,18 +249,26 @@ Required metrics:
 
 ## Core Metrics
 
-Numeric thresholds are intentionally TBD until M1/M3 produce baseline measurements. Until then, expected metric files should define metric names, direction, and fixture-family ownership; numeric pass/fail values are filled after baseline data exists.
+Product-level thresholds are still expected to evolve as the corpus expands, but
+the first M1/M3 baseline gates now exist. Golden `expected_metrics.json` files
+carry strict self-render gates, topology gates, baseline-vectorize gates, and
+expected primitive metadata. Smoke commands add current default gates for raster
+evidence and editable vectorization.
 
 | Metric | Direction | Initial value policy |
 | --- | --- | --- |
-| pixel error | max | TBD after first Golden baseline |
-| edge error | max | TBD after first Golden baseline |
-| visible mask IoU | min | TBD after M2 masks |
-| primitive recovery | min | TBD per fixture family |
-| node count | max | TBD per fixture family |
-| path count | max | TBD per fixture family |
-| centerline distance | max | TBD after M5 stroke fixtures |
+| pixel error | max | self-render gates use `0.0`; current baseline-vectorize gates use fixture values such as `0.001`; editable smoke scales the `0.001` reference by input size |
+| edge error | max | self-render gates use `0.0`; current baseline-vectorize gates use fixture values such as `0.04` |
+| visible mask IoU | min | `analyze smoke` defaults to `0.99` at `512x512` and scales lower for smaller committed inputs |
+| primitive recovery | min | editable smoke defaults to `1.0`; faithful smoke reports without blocking |
+| group recovery | min | editable smoke defaults to `1.0`; faithful smoke reports without blocking |
+| stroke recovery | min | editable smoke defaults to `1.0`; faithful smoke reports without blocking |
+| cutout recovery | min | editable smoke defaults to `1.0`; faithful smoke reports without blocking |
+| node count | max | editable smoke defaults to `64`; baseline-vectorize gates carry per-fixture values |
+| path count | max | editable smoke defaults to `16`; baseline-vectorize gates carry per-fixture values |
+| centerline distance | max | still TBD for richer M5 stroke metrics; current smoke uses stroke-recovery presence |
 | render call count | max | TBD after M1/M3 perf data |
+| additional perceptual metric | TBD | research later from concrete Golden or real-world failure cases; do not choose SSIM, LPIPS, or another metric before the current reports show a gap |
 
 ### Visual Fidelity
 
@@ -422,15 +430,24 @@ AI is useful only if it improves measured output or reduces manual correction. T
 
 ## CI Strategy
 
+GitHub Actions is the current CI host. The active `Smoke` workflow runs:
+
+- `cargo fmt --check`
+- `cargo test`
+- `cargo run -- eval smoke --baseline-vectorize`
+- `cargo run -- analyze smoke`
+- `cargo run -- vectorize smoke --profile editable`
+
 Use tiers:
 
-- `smoke`: tiny fixtures, runs on every change.
-- `core`: representative synthetic cases, runs in CI.
+- `smoke`: the current Golden gates above, runs on every change.
+- `core`: larger representative synthetic cases, added only when still cheap enough for CI.
 - `perf`: selected fixture timing and render-call budget checks.
 - `nightly`: larger synthetic matrix and real regression set.
 - `research`: expensive AI/model benchmarks, manual or scheduled.
 
-The first implementation should make `smoke` and `core` cheap enough to run locally.
+The next CI work is hardening the existing smoke path and adding generated-sample
+or perf tiers only after the current Golden gates stay cheap and stable.
 
 ## Initial Eval Milestones
 

@@ -1,9 +1,9 @@
 # Python Research Area
 
 Date: 2026-06-18
-Status: Proposed
+Status: Active boundary seed
 
-Planned responsibilities:
+Responsibilities:
 
 - synthetic fixture generation experiments
 - mask and proposal-provider prototypes

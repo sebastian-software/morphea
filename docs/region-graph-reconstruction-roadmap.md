@@ -5,11 +5,13 @@
 > milestone order, and implementation status; sections that mention old Python
 > commands describe prior evidence, not current `morphea2` behavior.
 
-This is the canonical roadmap for the next Morphēa reconstruction direction.
-It supersedes new primitive-first and logo-specific repair work for complex
-images. The new direction is region-first and visual-first: preserve what the
-source image visibly contains, then simplify the preserved result into editable
-shapes only when that simplification is safe.
+This is the reference roadmap for Morphēa's region-first reconstruction
+direction. In `morphea2`, [Implementation Milestones](implementation-milestones.md)
+and [Implementation Progress](implementation-progress.md) remain authoritative
+for milestone order, command names, schemas, and current status. This roadmap
+guides M4/M7-aligned extension work: preserve what the source image visibly
+contains, then simplify the preserved result into editable shapes only when that
+simplification is safe.
 
 ## Summary
 
@@ -237,54 +239,56 @@ Acceptance:
 
 ## Current Status
 
-RGR1-RGR7 now have a deterministic baseline implementation:
+`morphea2` has absorbed the useful seed of this roadmap, but not the old Python
+command surface.
 
-- `morphea synthetic-corpus --family region_graph_basic` writes seven small
-  fixtures covering circle holes, cross holes, same-color merge, antialias
-  merge, cutout lines, stacked visible regions, and low-resolution upscaled
-  inputs.
-- Every generated fixture stores an input PNG, authored source SVG, source
-  manifest, expected region-graph manifest, split assignment, and
-  `region_graph_targets`.
-- `morphea region-graph input.png -o region-graph.json --svg output.svg`
-  extracts positive regions, negative regions, containment/cut/overlap
-  relationships, shape hints, packaging decisions, and a rendered-output gate
-  against the original raster.
-- SVG packaging now selects audited compound path, mask, path group, or safe
-  primitive output. Region-preserving output remains the fallback whenever a
-  primitive replacement does not pass the rendered-output gate.
-- Positive-region simplification attempts are compared against the original
-  raster before selection. Negative-region primitive attempts are compared
-  against the exact negative substructure and recorded as selected or rejected
-  in the manifest.
-- MLX proposals can be attached with `--mlx-proposals`. They are stored
-  separately from deterministic graph decisions, accepted for review, rejected,
-  or ignored, and never mutate the deterministic graph directly. A no-ML path
-  remains the default.
-- `morphea region-graph-benchmark corpus-or-suite.json -o report.json` runs the
-  same region-first gates over existing corpus or suite manifests. Reports lead
-  with rendered-output acceptance and region-graph correctness; primitive
-  simplification is reported as a second-stage editability signal.
+Implemented in the current Rust workspace:
 
-Optional extension work beyond this roadmap baseline:
+- `RegionGraph` schema types and validation live in
+  `crates/morphea-core/src/schema.rs`.
+- `crates/morphea-core/src/region_graph.rs` extracts positive regions,
+  negative holes/cutouts, contains/cuts relationships, summary counts, and
+  packaging decisions from raster inputs.
+- `morphea analyze region-graph <input> --output <graph.json>` writes the
+  current RegionGraph artifact.
+- `layer-cutout-circle-in-square` has been promoted into
+  `fixtures/golden/` as the first `region_graph_basic` Golden fixture with
+  current `manifest.json`, `ground_truth.json`, and `expected_metrics.json`.
+- Rust tests cover positive-region hole extraction, configured background
+  handling, and cutout classification.
+- RegionGraph work is treated as an M4/M7-aligned evidence path inside the
+  current M0-M7 plan, not as a replacement for that plan.
 
-- train or integrate a real MLX region-mask proposal producer; the current
-  implementation consumes proposal manifests but does not train one;
-- keep expanding saved historical reports as more benchmark families become
-  checked-in and fast enough for regular CI gates.
+Not implemented from the old roadmap:
+
+- no `morphea synthetic-corpus --family region_graph_basic` command or
+  seven-fixture generated region-graph suite;
+- no standalone `morphea region-graph` command, `region-graph-benchmark`
+  command, RegionGraph SVG exporter, or RegionGraph rendered-output benchmark;
+- no RegionGraph-specific MLX attachment. The current AI boundary is the generic
+  `AiProposalBundle` flow, which can validate and import proposal artifacts as
+  report-only evidence.
 
 Current verification:
 
-- `PYTHONPATH=src python3 -m unittest tests.test_region_graph tests.test_synthetic_corpus tests.test_cli`
+- `cargo test` passes.
+- `cargo run -- eval smoke --output target/eval/planning-audit-smoke` passes.
+- `cargo run -- analyze smoke --output target/analyze/planning-audit-smoke`
   passes.
-- `PYTHONPATH=src python3 -m unittest discover -s tests` passes: 706 tests,
-  5 skipped.
-- Region-graph smoke benchmark over `region_graph_basic` passes with
-  `rendered_output_acceptance=1.0` and `region_graph_correctness=1.0`.
-- Region-graph benchmark over `assets/curated/fake-logo-set/index.json`
-  audits all 50 fake-logo cases with `rendered_output_acceptance=1.0`.
-- Region-graph benchmark smoke over `docs/real-images/suite.json` with
-  `--case-limit 8` audits generated illustration, UI screenshot, chart,
-  diagram, multi-color illustration, brand-mark, and icon families through the
-  same report path. Current rendered-output acceptance is `0.75`; failures are
-  visible report output, not hidden special cases.
+- `cargo run -- vectorize smoke --profile editable --output target/vectorize/planning-audit-editable-smoke`
+  passes on all committed Golden fixture inputs with full primitive, group,
+  stroke, and cutout recovery.
+- `cargo run -- analyze region-graph fixtures/golden/layer-cutout-circle-in-square/input-512.png --output target/analyze/planning-audit-region-graph/layer-cutout-circle-in-square.json`
+  emits one positive region, one negative region, and one hole.
+
+Optional extension work:
+
+- next, add RegionGraph evidence to vectorization/evaluation reports where it
+  helps explain topology and packaging decisions;
+- expand `region_graph_basic` beyond the single promoted cutout seed after the
+  report integration has a stable artifact shape;
+- add rendered-output or benchmark reporting only after RegionGraph evidence is
+  visible in normal reports and the deterministic analyzer has more than one
+  green fixture family;
+- train or integrate a real model proposal producer only after deterministic
+  RGR evidence shows where proposals would help.

@@ -43,6 +43,10 @@ Later delivery forms can include:
 - editor integrations
 - browser/WASM mode for deterministic core features
 
+Browser/editor rendering parity is not part of the current core gate strategy.
+For now, `resvg` remains the authoritative evaluator; browser and editor
+differences are deferred to a later compatibility/product phase.
+
 ## Primary Use Cases
 
 - Convert high-quality PNG logos and icons into faithful editable SVG.

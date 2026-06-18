@@ -1,7 +1,7 @@
 # Takeover Plan from the old Morphea workspace
 
 Date: 2026-06-18
-Status: Proposed takeover plan
+Status: Completed selective takeover pass
 
 ## Context
 
@@ -9,13 +9,31 @@ Status: Proposed takeover plan
 
 The old repository contains useful research, fixtures, benchmarks, and some implementation ideas. It should not become the base for `morphea2`, because its active implementation is Python-heavy, uses different CLI and schema conventions, and carries roadmap history that would confuse the new milestone structure.
 
-The goal of this takeover pass is therefore selective salvage:
+The goal of this takeover pass was selective salvage:
 
 - copy only artifacts that are still valid as-is;
 - stage raw media only when it can save fixture-generation time;
 - port implementation ideas into the new Rust architecture manually;
 - keep old benchmark and AI machinery as reference material until the target repo has the matching contract;
 - avoid changing the old workspace.
+
+## Completion Snapshot
+
+This plan has been executed as a bounded salvage pass. The current repository
+now contains:
+
+- the salvaged region-graph roadmap as reference material, aligned back to
+  `morphea2` command names and status;
+- raw old fixture media under `fixtures/raw/old-morphea/`;
+- a converted `layer-cutout-circle-in-square` Golden fixture using current
+  `morphea2` metadata;
+- a Rust `RegionGraph` schema, extractor, CLI path, and unit tests;
+- the empty Python proposal provider and Rust proposal-bundle validation/import
+  path for the M6 boundary seed.
+
+Further old-workspace migration should be treated as normal feature work. The
+old Python CLI, old metadata files, old benchmark reports, and broad old docs
+remain reference-only.
 
 ## Decision
 
@@ -30,15 +48,17 @@ Use `morphea2` as canonical, then perform a small number of explicit takeover sl
 - ADR numbering and wording stay in the `morphea2` ADR sequence.
 - Documentation stays in English.
 
-## Copy as-is
+## Copied as-is
 
-Only one old documentation artifact is strong enough to copy directly:
+Only one old documentation artifact was strong enough to copy directly:
 
 | Old path | Target path | Why |
 | --- | --- | --- |
 | `/Users/sebastian/Workspace/morphea/docs/region-graph-reconstruction-roadmap.md` | `/Users/sebastian/Workspace/morphea2/docs/region-graph-reconstruction-roadmap.md` | It captures the region-first reset clearly and does not need the old Python implementation to remain useful. It should become a planning/reference document, not a replacement for `docs/implementation-milestones.md`. |
 
-If copied, add a short note at the top that it was salvaged from the old workspace and may need follow-up alignment with `morphea2` schema names.
+The copied roadmap now carries an explicit note that it was salvaged from the
+old workspace and that `morphea2` remains authoritative for schemas, commands,
+milestones, and current implementation status.
 
 ## Copy only as raw fixture media
 
@@ -51,7 +71,7 @@ Copy only `source.svg`, `input-512.png`, `input-256.png`, and `preview.png` at f
 | `fixtures/golden/background-ignore-white-circle` | Background/ignore-color behavior. | Staged raw fixture media only. |
 | `fixtures/golden/group-lettering-bars` | Letterform-like grouping without OCR. | Staged raw fixture media only. |
 | `fixtures/golden/group-repeated-dots` | Repetition and grouping. | Staged raw fixture media only. |
-| `fixtures/golden/layer-cutout-circle-in-square` | Negative space and cutout topology. | Best first manual conversion candidate. |
+| `fixtures/golden/layer-cutout-circle-in-square` | Negative space and cutout topology. | Converted into a current Golden fixture; raw media retained as reference. |
 | `fixtures/golden/primitive-diagonal-stroke` | Stroke-centerline reconstruction. | Staged raw fixture media only. |
 | `fixtures/golden/primitive-horizontal-stroke` | Axis-aligned stroke reconstruction. | Staged raw fixture media only. |
 | `fixtures/golden/primitive-vertical-stroke` | Axis-aligned stroke reconstruction. | Staged raw fixture media only. |
@@ -65,18 +85,18 @@ These artifacts should be mined for behavior and tests, then rewritten into the 
 
 | Old path | Target landing area | Takeover rule |
 | --- | --- | --- |
-| `src/morphea/region_graph.py` | `crates/morphea-core/src/schema.rs`, `raster.rs`, `vectorize.rs`, and likely a future `region_graph.rs` | Port concepts and test cases, not Python code. |
-| `tests/test_region_graph.py` | Rust unit tests in `morphea-core` | Use as acceptance examples for positive regions, negative holes, cutouts, packaging decisions, and render gates. |
-| `docs/synthetic-corpus/region-graph-basic/` | New Rust/Golden fixture plan | Recast as `morphea2` fixture families after one manual cutout fixture passes. |
+| `src/morphea/region_graph.py` | `crates/morphea-core/src/schema.rs` and `crates/morphea-core/src/region_graph.rs` | Ported concepts and tests, not Python code. |
+| `tests/test_region_graph.py` | Rust unit tests in `morphea-core` | Mined for positive regions, negative holes, cutouts, relationships, and packaging decisions. |
+| `docs/synthetic-corpus/region-graph-basic/` | New Rust/Golden fixture plan | Partially recast through the first `region_graph_basic` Golden fixture. |
 | `src/morphea/synthetic_corpus.py` and `tests/test_synthetic_corpus.py` | Future fixture generator work | Mine generator coverage and corpus ideas only. Keep the target generator schema-first and deterministic. |
 
-The first implementation-oriented takeover should be the region-graph path:
+The first implementation-oriented takeover covered the region-graph path:
 
-1. Add a small Rust `RegionGraph` data model.
-2. Add tests equivalent to the most useful old `test_region_graph.py` cases.
-3. Implement deterministic extraction against existing `morphea2` raster evidence.
-4. Convert `layer-cutout-circle-in-square` into a valid target Golden fixture.
-5. Add a minimal `region_graph_basic` fixture family only after the first fixture is green.
+1. Added a Rust `RegionGraph` data model.
+2. Added tests equivalent to the most useful old `test_region_graph.py` cases.
+3. Implemented deterministic extraction against raster inputs.
+4. Converted `layer-cutout-circle-in-square` into a valid target Golden fixture.
+5. Seeded the `region_graph_basic` family with that first green fixture.
 
 ## Reference only
 
@@ -121,17 +141,19 @@ The old ADR directory in particular must not be copied wholesale. The new reposi
 | Asset provenance is unclear. | Keep external-source and generated benchmark assets out until documented. |
 | Salvage work stalls implementation. | Limit takeover to a few slices, then return to the milestone plan. |
 
-## Recommended takeover sequence
+## Executed takeover sequence
 
-1. Commit this takeover plan.
-2. Finish or commit the current in-progress `morphea2` AI proposal report slice separately, so salvage work does not mix with active M6 changes.
-3. Copy the region-graph roadmap as a standalone reference doc.
-4. Add a short note in `docs/implementation-progress.md` that region-graph reconstruction is a planned M4/M7-aligned evidence path, not a replacement for the current M0-M7 order.
-5. Stage raw media for `layer-cutout-circle-in-square` only.
-6. Convert that fixture into valid `morphea2` metadata.
-7. Add the first Rust `RegionGraph` schema and tests based on the old Python acceptance cases.
-8. Port deterministic region extraction behavior incrementally.
-9. Stop broad migration. Continue normal milestone implementation.
+| Step | Status |
+| --- | --- |
+| Commit this takeover plan. | Done |
+| Finish or commit the current in-progress `morphea2` AI proposal report slice separately, so salvage work does not mix with active M6 changes. | Done |
+| Copy the region-graph roadmap as a standalone reference doc. | Done |
+| Add a short note in `docs/implementation-progress.md` that region-graph reconstruction is a planned M4/M7-aligned evidence path, not a replacement for the current M0-M7 order. | Done |
+| Stage raw media for `layer-cutout-circle-in-square` only. | Expanded: raw old media was staged under `fixtures/raw/old-morphea/`, still outside Golden. |
+| Convert that fixture into valid `morphea2` metadata. | Done |
+| Add the first Rust `RegionGraph` schema and tests based on the old Python acceptance cases. | Done |
+| Port deterministic region extraction behavior incrementally. | Started: current extractor covers positive regions, holes, cutouts, relationships, summaries, and packaging decisions. |
+| Stop broad migration. Continue normal milestone implementation. | Done |
 
 ## Non-goals
 
@@ -140,4 +162,3 @@ The old ADR directory in particular must not be copied wholesale. The new reposi
 - Do not retrofit the old Python code into `morphea2`.
 - Do not import broad benchmark assets before provenance and schema conversion are clear.
 - Do not let salvage work change the core priority: high-quality icon/logo/flat-graphic reconstruction first.
-

@@ -1,7 +1,7 @@
 # Open Questions
 
 Date: 2026-06-18
-Status: Proposed
+Status: Active
 
 This file is the central tracker for open planning questions. Source documents may keep local notes, but durable open questions should be mirrored here with status and resolution links.
 
@@ -9,13 +9,15 @@ This file is the central tracker for open planning questions. Source documents m
 | --- | --- | --- | --- |
 | OQ-001 | Which sources are the gold-standard test set? | Partially answered | Synthetic Golden fixtures first; real-world qualitative gate still needs curation. See `docs/rfc-synthetic-fixture-corpus.md` and `docs/product-scope.md`. |
 | OQ-002 | Should raster fallback be allowed? | Answered | Yes, via explicit profiles and deferred-material/raster-unsuitable labels. See ADR 0009 and ADR 0022. |
-| OQ-003 | How strict should max node/path counts be? | Open | Threshold names exist; numeric values are TBD after M1 baseline data. |
+| OQ-003 | How strict should max node/path counts be? | Partially answered | Editable smoke now defaults to `max_path_count = 16` and `max_node_count = 64`; baseline-vectorize gates also carry per-fixture thresholds. Broader product thresholds still need calibration as real and degraded fixtures arrive. |
 | OQ-004 | Should primitives remain semantic or be normalized to paths? | Answered | Internal scene reconstruction preserves semantics; export profiles decide serialization. See ADR 0022. |
-| OQ-005 | Which AI component should be used first? | Open | AI remains optional until M6; deterministic core must not depend on a specific model. |
+| OQ-005 | Which AI component should be used first? | Answered for now | The first component is the schema/file boundary: `AiProposalBundle`, `morphea ai validate-proposals`, the empty Python provider, and report-only eval import. Do not choose a real model/provider until concrete ablation inputs show where AI proposals would help. |
 | OQ-006 | Should the engine become interactive? | Deferred | Correction operations are modeled now; UI is later. See ADR 0023. |
-| OQ-007 | Which browser/editor compatibility checks are needed? | Partially answered | Add a small MVP browser/editor parity sample as an early warning check, while keeping `resvg` as the primary evaluator. See ADR 0008. |
-| OQ-008 | Which perceptual metric beyond pixel/edge/OKLab is worth adding? | Open | Decide after initial M1/M3 reports show failure modes. |
+| OQ-007 | Which browser/editor compatibility checks are needed? | Deferred | Ignore browser/editor rendering differences for the current focus. `resvg` remains the only core gate renderer; browser/editor parity can return later as a compatibility/product concern. See ADR 0008. |
+| OQ-008 | Which perceptual metric beyond pixel/edge/OKLab is worth adding? | Research later | Do not choose a new perceptual metric now. Revisit with concrete Golden or real-world failure cases that pixel, edge, topology, and editability metrics do not explain well enough. |
 | OQ-009 | How strict should synthetic ground truth be when multiple SVG constructions are equivalent? | Answered | Separate render-verifiable and construction-only metrics; use documented tie-breakers and report accepted alternatives. See ADR 0025. |
-| OQ-010 | Should committed Golden PNGs use Git LFS once the set grows? | Open | Keep normal files for first small Golden batch; revisit once file size is known. |
+| OQ-010 | Should committed Golden PNGs use Git LFS once the set grows? | Answered for now | Do not use Git LFS for the current small 15-fixture Golden seed. Revisit only before adding substantially larger PNG, mask, real-world, or degraded corpus artifacts. |
 | OQ-011 | Should the generator start in Python or Rust? | Answered for now | Start in Python for iteration; Rust consumes stable artifacts. Revisit once schemas stabilize. |
-| OQ-012 | How many masks should be committed? | Open | Commit selected masks only when needed for review/regression; generate the rest deterministically. |
+| OQ-012 | How many masks should be committed? | Answered for now | The current Golden seed commits selected visible masks needed for review and regression. Continue generating non-promoted masks into `target/` until a fixture is promoted. |
+| OQ-013 | Which CI smoke tier is authoritative? | Answered | GitHub Actions is the current CI host. The `Smoke` workflow runs `cargo fmt --check`, `cargo test`, `eval smoke --baseline-vectorize`, `analyze smoke`, and `vectorize smoke --profile editable`; next CI work is hardening or adding generated/perf tiers, not choosing the host. |
+| OQ-014 | Which region-graph expansion should come next? | Answered for next slice | The next RegionGraph slice is report integration: connect RegionGraph evidence into eval/vectorize artifacts so topology and packaging decisions are explainable before adding a benchmark CLI or broad generated suite. |

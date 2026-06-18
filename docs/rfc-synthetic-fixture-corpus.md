@@ -9,6 +9,13 @@ Morphea should build a deterministic synthetic fixture corpus for icons, logos, 
 
 This RFC defines the scope, shape families, file policy, and first fixture set.
 
+Implementation snapshot: the current committed seed contains 15 Golden fixtures,
+not the full proposed first batch. Keep the 36-fixture first-batch target, but
+grow toward it in small reviewable promotions while M1/M2/M3/M4 gates stabilize.
+The next low-risk gap should come from already-salvaged raw media: hexagon or
+polygon recovery, background-ignore behavior, repeated dots, and lettering-like
+grouping.
+
 ## Goals
 
 - Provide stable regression tests for high-quality raster inputs.
@@ -352,6 +359,12 @@ Must test:
 
 Start with 36 committed Golden fixtures:
 
+The current seed covers 15 of the intended direction and intentionally stops
+short of the full list. Do not rename the current fixtures to match these
+example IDs just for taxonomy; promote additional cases when they have current
+`manifest.json`, `ground_truth.json`, `expected_metrics.json`, and useful smoke
+coverage.
+
 ```text
 primitive-circle-001
 primitive-ellipse-001
@@ -417,7 +430,7 @@ Commit:
 - generator code
 - schema files
 - seeds and manifests
-- first 30-80 Golden fixtures
+- the current 15-fixture Golden seed and small promotions toward the 36-fixture first batch
 - expected metrics for Golden fixtures
 - small preview images for review
 
@@ -428,8 +441,11 @@ Do not commit by default:
 - large mask bundles for every generated fixture
 - competitor outputs
 - generated caches
+- Git LFS pointers for the current small Golden seed
 
-Allow exceptions when a generated artifact is needed to debug or lock a critical regression.
+Allow exceptions when a generated artifact is needed to debug or lock a critical
+regression. Revisit Git LFS only before adding substantially larger PNG, mask,
+real-world, or degraded corpus artifacts.
 
 ## Implementation Phases
 
