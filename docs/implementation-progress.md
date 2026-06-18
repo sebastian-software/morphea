@@ -221,6 +221,10 @@ Yes, narrowly. The SVG export should remain plain rectangles for compatibility, 
 
 Current status update: same-color repeated rectangle groups now also record a narrow instance hypothesis when the rectangles share size and uniform spacing. The group metadata includes `instance_candidate`, `prototype_node`, `instance_count`, `uniform_size`, `uniform_spacing`, and `spacing_dx`/`spacing_dy` when applicable. This is still not SVG `<symbol>` emission; it is structured evidence for later symbol/instance export and review.
 
+Current status update: generated SceneGraph artifacts are validated before CLI
+write-out. Validation now rejects duplicate node IDs, duplicate group IDs,
+unknown group children, and unknown node `parent_group` references.
+
 ### Should grouping quality enter smoke reports now?
 
 Yes. Grouping is a core editability goal, and the first repetition fixture has unambiguous group truth. `vectorize smoke` now reports `group_recovery` separately from `primitive_recovery`; editable smoke defaults to requiring full group recovery, while faithful smoke reports the metric without blocking because the faithful profile is allowed to avoid semantic grouping.

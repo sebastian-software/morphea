@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use thiserror::Error;
 
 pub const SCHEMA_VERSION: &str = "1.0.0";
@@ -19,6 +19,14 @@ pub enum SchemaError {
         field: &'static str,
         expected: &'static str,
     },
+    #[error("duplicate scene graph node id `{node_id}`")]
+    DuplicateSceneNodeId { node_id: String },
+    #[error("duplicate scene graph group id `{group_id}`")]
+    DuplicateSceneGroupId { group_id: String },
+    #[error("scene graph group `{group_id}` references unknown node `{node_id}`")]
+    UnknownSceneGroupChild { group_id: String, node_id: String },
+    #[error("scene graph node `{node_id}` references unknown parent group `{group_id}`")]
+    UnknownSceneNodeParentGroup { node_id: String, group_id: String },
     #[error("AI proposal `{proposal_id}` confidence must be a finite ratio in [0, 1]")]
     InvalidAiProposalConfidence { proposal_id: String },
     #[error("json error: {0}")]
@@ -222,7 +230,13 @@ impl AiProposalBundle {
 impl SceneGraph {
     pub fn validate(&self) -> Result<(), SchemaError> {
         validate_schema_version(&self.schema_version)?;
+        let mut node_ids = BTreeSet::new();
         for node in &self.nodes {
+            if !node_ids.insert(node.node_id.clone()) {
+                return Err(SchemaError::DuplicateSceneNodeId {
+                    node_id: node.node_id.clone(),
+                });
+            }
             validate_optional_ratio_metric(&node.node_id, "candidate_score", &node.metadata)?;
             validate_optional_ratio_metric(&node.node_id, "candidate_confidence", &node.metadata)?;
             validate_optional_non_negative_metric(
@@ -230,6 +244,38 @@ impl SceneGraph {
                 "editability_cost",
                 &node.metadata,
             )?;
+        }
+
+        let mut group_ids = BTreeSet::new();
+        for group in &self.groups {
+            if !group_ids.insert(group.group_id.clone()) {
+                return Err(SchemaError::DuplicateSceneGroupId {
+                    group_id: group.group_id.clone(),
+                });
+            }
+        }
+
+        for group in &self.groups {
+            for child in &group.children {
+                if !node_ids.contains(child) {
+                    return Err(SchemaError::UnknownSceneGroupChild {
+                        group_id: group.group_id.clone(),
+                        node_id: child.clone(),
+                    });
+                }
+            }
+        }
+
+        for node in &self.nodes {
+            let Some(parent_group) = &node.parent_group else {
+                continue;
+            };
+            if !group_ids.contains(parent_group) {
+                return Err(SchemaError::UnknownSceneNodeParentGroup {
+                    node_id: node.node_id.clone(),
+                    group_id: parent_group.clone(),
+                });
+            }
         }
         Ok(())
     }
@@ -452,6 +498,116 @@ mod tests {
                 field: "editability_cost",
                 ..
             }
+        ));
+    }
+
+    #[test]
+    fn scene_graph_rejects_duplicate_node_ids() {
+        let graph = SceneGraph {
+            schema_version: default_schema_version(),
+            scene_id: "scene".to_owned(),
+            nodes: vec![
+                SceneNode {
+                    node_id: "node_000".to_owned(),
+                    kind: "circle".to_owned(),
+                    parent_group: None,
+                    metadata: Metadata::new(),
+                },
+                SceneNode {
+                    node_id: "node_000".to_owned(),
+                    kind: "rectangle".to_owned(),
+                    parent_group: None,
+                    metadata: Metadata::new(),
+                },
+            ],
+            groups: vec![],
+            metadata: Metadata::new(),
+        };
+
+        let err = graph.validate().unwrap_err();
+        assert!(matches!(
+            err,
+            SchemaError::DuplicateSceneNodeId { node_id } if node_id == "node_000"
+        ));
+    }
+
+    #[test]
+    fn scene_graph_rejects_duplicate_group_ids() {
+        let graph = SceneGraph {
+            schema_version: default_schema_version(),
+            scene_id: "scene".to_owned(),
+            nodes: vec![SceneNode {
+                node_id: "node_000".to_owned(),
+                kind: "circle".to_owned(),
+                parent_group: None,
+                metadata: Metadata::new(),
+            }],
+            groups: vec![
+                SceneGroup {
+                    group_id: "group_000".to_owned(),
+                    children: vec!["node_000".to_owned()],
+                    metadata: Metadata::new(),
+                },
+                SceneGroup {
+                    group_id: "group_000".to_owned(),
+                    children: vec!["node_000".to_owned()],
+                    metadata: Metadata::new(),
+                },
+            ],
+            metadata: Metadata::new(),
+        };
+
+        let err = graph.validate().unwrap_err();
+        assert!(matches!(
+            err,
+            SchemaError::DuplicateSceneGroupId { group_id } if group_id == "group_000"
+        ));
+    }
+
+    #[test]
+    fn scene_graph_rejects_unknown_group_children_and_parent_groups() {
+        let graph = SceneGraph {
+            schema_version: default_schema_version(),
+            scene_id: "scene".to_owned(),
+            nodes: vec![SceneNode {
+                node_id: "node_000".to_owned(),
+                kind: "circle".to_owned(),
+                parent_group: None,
+                metadata: Metadata::new(),
+            }],
+            groups: vec![SceneGroup {
+                group_id: "group_000".to_owned(),
+                children: vec!["missing_node".to_owned()],
+                metadata: Metadata::new(),
+            }],
+            metadata: Metadata::new(),
+        };
+
+        let err = graph.validate().unwrap_err();
+        assert!(matches!(
+            err,
+            SchemaError::UnknownSceneGroupChild { group_id, node_id }
+                if group_id == "group_000" && node_id == "missing_node"
+        ));
+
+        let graph = SceneGraph {
+            schema_version: default_schema_version(),
+            scene_id: "scene".to_owned(),
+            nodes: vec![SceneNode {
+                node_id: "node_000".to_owned(),
+                kind: "circle".to_owned(),
+                parent_group: Some("missing_group".to_owned()),
+                metadata: Metadata::new(),
+            }],
+            groups: vec![],
+            metadata: Metadata::new(),
+        };
+
+        let err = graph.validate().unwrap_err();
+        assert!(matches!(
+            err,
+            SchemaError::UnknownSceneNodeParentGroup { node_id, group_id }
+                if node_id == "node_000" && group_id == "missing_group"
         ));
     }
 

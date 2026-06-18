@@ -714,6 +714,10 @@ fn vectorize_to_output(
     }
     fs::write(output, &vectorization.svg)
         .with_context(|| format!("failed to write {}", output.display()))?;
+    vectorization
+        .scene_graph
+        .validate()
+        .with_context(|| "vectorizer produced an invalid scene graph")?;
     let scene_graph_path = output.with_file_name("scene_graph.json");
     fs::write(
         &scene_graph_path,
