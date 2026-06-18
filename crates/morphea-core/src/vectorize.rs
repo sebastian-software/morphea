@@ -478,7 +478,21 @@ fn circle_ring_vectorization(
         svg,
         path_count: 1,
         node_count: 8,
-        scene_graph: scene_graph("editable_ring", vec![scene_node("node_000", "ring")]),
+        scene_graph: scene_graph(
+            "editable_ring",
+            vec![scene_node_with_metadata(
+                "node_000",
+                "ring",
+                [
+                    ("center_x", serde_json::json!(ring.cx)),
+                    ("center_y", serde_json::json!(ring.cy)),
+                    ("outer_radius", serde_json::json!(ring.outer_r)),
+                    ("inner_radius", serde_json::json!(ring.inner_r)),
+                    ("cutout_count", serde_json::json!(1)),
+                    ("construction", serde_json::json!("compound_path_evenodd")),
+                ],
+            )],
+        ),
     }
 }
 
@@ -517,11 +531,22 @@ fn scene_graph(scene_id: &str, nodes: Vec<SceneNode>) -> SceneGraph {
 }
 
 fn scene_node(node_id: &str, kind: &str) -> SceneNode {
+    scene_node_with_metadata(node_id, kind, [])
+}
+
+fn scene_node_with_metadata<const N: usize>(
+    node_id: &str,
+    kind: &str,
+    metadata: [(&str, serde_json::Value); N],
+) -> SceneNode {
     SceneNode {
         node_id: node_id.to_owned(),
         kind: kind.to_owned(),
         parent_group: None,
-        metadata: Metadata::new(),
+        metadata: metadata
+            .into_iter()
+            .map(|(key, value)| (key.to_owned(), value))
+            .collect(),
     }
 }
 
@@ -1447,6 +1472,15 @@ mod tests {
             })
             .collect();
         assert!(detect_concentric_circle_ring(&mask, width, height).is_some());
+        let vectorization = circle_ring_vectorization(width, height, [31, 111, 235, 255], ring);
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["cutout_count"],
+            serde_json::json!(1)
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["construction"],
+            serde_json::json!("compound_path_evenodd")
+        );
     }
 
     #[test]
