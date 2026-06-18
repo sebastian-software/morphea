@@ -44,7 +44,7 @@ Initial schema implementation:
 
 ## Consequences
 
-The segment graph and layer-mask bundle need stable ids and an operation log.
+The segment graph and layer-mask bundle need stable ids and an operation log. The `CorrectionOperation` schema is versioned under the shared convention in [ADR 0029](0029-version-boundary-schemas-and-cli.md).
 
 Automated repair can be implemented as proposed graph edits before any UI exists.
 

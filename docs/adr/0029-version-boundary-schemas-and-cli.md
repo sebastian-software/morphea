@@ -5,7 +5,7 @@ Date: 2026-06-18
 
 ## Context
 
-Multiple ADRs require versioned boundary objects, including `LayerMaskBundle`, `CorrectionOperation`, `SceneGraph`, `ExportProfile`, and AI proposal artifacts. Without one convention, these schemas will drift.
+Multiple ADRs require versioned boundary objects: `LayerMaskBundle` ([ADR 0012](0012-output-layer-mask-bundles-for-review.md)), `CorrectionOperation` ([ADR 0023](0023-treat-segmentation-corrections-as-graph-edits.md)), `SceneGraph` and `ExportProfile` ([ADR 0022](0022-separate-export-profiles-from-scene-reconstruction.md)), the Rust/Python boundary objects ([ADR 0006](0006-use-rust-core-with-python-ai-layer.md)), and AI proposal artifacts. This ADR is the shared versioning umbrella for all of them. Without one convention, these schemas will drift.
 
 ## Decision Drivers
 

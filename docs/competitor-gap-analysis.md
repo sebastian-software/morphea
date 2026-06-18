@@ -151,14 +151,14 @@ Morphea opportunity:
 - Add deterministic test mode and versioned reports before product UI.
 - Do not let productization surface distract from the core geometry MVP.
 
-## Decisions Needed
+## Decisions (now recorded as ADRs)
 
-The following topics deserve ADRs now because they affect core architecture:
+The following topics were called out here as core-architecture decisions and are now recorded as ADRs:
 
-- Preserve centerline strokes as a strategic differentiator.
-- Support user and palette constraints as segmentation evidence.
-- Model export profiles separately from internal scene reconstruction.
-- Treat segmentation correction operations as structured graph edits.
+- Preserve centerline strokes as a strategic differentiator — [ADR 0020](adr/0020-preserve-centerline-strokes-as-strategic-differentiator.md).
+- Support user and palette constraints as segmentation evidence — [ADR 0021](adr/0021-support-palette-constraints-as-segmentation-evidence.md).
+- Model export profiles separately from internal scene reconstruction — [ADR 0022](adr/0022-separate-export-profiles-from-scene-reconstruction.md).
+- Treat segmentation correction operations as structured graph edits — [ADR 0023](adr/0023-treat-segmentation-corrections-as-graph-edits.md).
 
 Gradient/material reconstruction does not need a new ADR yet. Existing scope keeps full reconstruction later, while this document and the eval plan require early detection and path-explosion avoidance.
 

@@ -120,12 +120,18 @@ New regressions found and fixed:
   `implementation-progress.md` / `region-graph-reconstruction-roadmap.md` were
   missing from the README index. All three are now linked.
 
+Also closed in this pass:
+
+- **B3 cross-links:** ADR 0029 is now the explicit versioning umbrella and links
+  ADRs 0006/0012/0022/0023 by number; 0012 and 0023 link back to 0029.
+- **C6 residue:** `competitor-gap-analysis.md` now links its former "Decisions
+  Needed" topics to ADRs 0020-0023.
+
 Still open (tracked, not yet done):
 
-- **B3 cross-links:** ADR 0029 does not yet link ADRs 0006/0012/0023 by number.
 - **D2 references:** Geometrize, the DiffVG primary source, Im2Vec/DeepSVG.
-- **C6 residue:** `competitor-gap-analysis.md` still lists "Decisions Needed"
-  that ADRs 0020-0023 already resolved.
+- **ADR template migration:** 0031-0041 still lack `Date`/Decision Drivers and
+  use a different section order; deferred pending the granularity decision.
 
 A documentation consistency check (`scripts/check_docs_consistency.py`) now runs
 in CI to catch ADR index drift and dead links automatically, so these

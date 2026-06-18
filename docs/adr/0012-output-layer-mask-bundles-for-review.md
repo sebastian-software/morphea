@@ -66,7 +66,7 @@ The AI layer can target a concrete output contract: proposal masks and relations
 
 Storage volume will grow because mask PNGs and overlays can be numerous. The MVP should keep bundles small, deterministic, and optionally configurable.
 
-The bundle schema should be versioned from the start to avoid breaking generated artifacts silently.
+The bundle schema should be versioned from the start to avoid breaking generated artifacts silently, following the shared versioning convention in [ADR 0029](0029-version-boundary-schemas-and-cli.md).
 
 ## Alternatives Considered
 
