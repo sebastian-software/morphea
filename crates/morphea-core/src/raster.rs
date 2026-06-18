@@ -222,6 +222,23 @@ pub fn analyze_raster_to_layer_mask_bundle(
                 sha256: None,
             });
 
+            let palette_assignment_path = output_dir.join("palette-assignment.png");
+            write_palette_assignment_png(
+                &palette_assignment_path,
+                raw,
+                width,
+                height,
+                &segment_seeds,
+                options.color_tolerance,
+            )?;
+            overlays.push(ArtifactRef {
+                kind: ArtifactKind::LayerMaskBundle,
+                path: palette_assignment_path.display().to_string(),
+                width: Some(width),
+                height: Some(height),
+                sha256: None,
+            });
+
             let ignored_background_path = output_dir.join("ignored-background.png");
             write_alpha_class_png(
                 &ignored_background_path,
@@ -680,6 +697,42 @@ fn write_artifact_risk_png(
     .map_err(|err| RasterError::Image(err.to_string()))
 }
 
+fn write_palette_assignment_png(
+    path: impl AsRef<Path>,
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    seeds: &[PaletteEntry],
+    tolerance: u8,
+) -> Result<(), RasterError> {
+    let mut rgba = Vec::with_capacity(raw.len());
+    for pixel in raw.chunks_exact(4) {
+        rgba.extend_from_slice(&palette_assignment_pixel(pixel, seeds, tolerance));
+    }
+
+    image::save_buffer_with_format(
+        path,
+        &rgba,
+        width,
+        height,
+        image::ColorType::Rgba8,
+        image::ImageFormat::Png,
+    )
+    .map_err(|err| RasterError::Image(err.to_string()))
+}
+
+fn palette_assignment_pixel(pixel: &[u8], seeds: &[PaletteEntry], tolerance: u8) -> [u8; 4] {
+    if pixel[3] == 0 {
+        return [0, 0, 0, 0];
+    }
+
+    seeds
+        .iter()
+        .find(|entry| rgb_within_tolerance(pixel, entry.rgba, tolerance))
+        .map(|entry| [entry.rgba[0], entry.rgba[1], entry.rgba[2], 255])
+        .unwrap_or([245, 158, 11, 255])
+}
+
 fn overlay_colors() -> &'static [[u8; 4]] {
     &[
         [31, 111, 235, 255],
@@ -734,6 +787,28 @@ mod tests {
             0, 0, 0, 0, // transparent
         ];
         assert_eq!(count_artifact_risk_pixels(&raw, &seeds, 8), 2);
+    }
+
+    #[test]
+    fn palette_assignment_normalizes_assigned_pixels_and_marks_unassigned_pixels() {
+        let seeds = vec![PaletteEntry {
+            color: "#1f6febff".to_owned(),
+            rgba: [31, 111, 235, 255],
+            pixel_count: 1,
+        }];
+
+        assert_eq!(
+            palette_assignment_pixel(&[32, 112, 236, 64], &seeds, 8),
+            [31, 111, 235, 255]
+        );
+        assert_eq!(
+            palette_assignment_pixel(&[180, 10, 10, 255], &seeds, 8),
+            [245, 158, 11, 255]
+        );
+        assert_eq!(
+            palette_assignment_pixel(&[0, 0, 0, 0], &seeds, 8),
+            [0, 0, 0, 0]
+        );
     }
 
     #[test]
