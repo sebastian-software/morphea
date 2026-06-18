@@ -541,6 +541,11 @@ type, source, confidence, target/artifact counts, rejected decision, and current
 rejection reason. This keeps rejected proposals reviewable instead of only
 reporting aggregate counts.
 
+Current status update: AI proposal decision entries now also summarize their
+own target and artifact kinds. Report consumers can distinguish mask-only,
+candidate-SVG, and later primitive/material proposal evidence without reopening
+the original provider bundle.
+
 Current status update: AI proposal imports now also write
 `metadata.ai_proposal_summary`, aggregating proposal types, proposal sources,
 target kinds, and artifact kinds. This keeps M6/M7c report consumers from

@@ -562,6 +562,8 @@ fn ai_proposal_decision(
             "confidence": proposal.confidence,
             "target_count": proposal.targets.len(),
             "artifact_count": proposal.artifacts.len(),
+            "target_kinds": proposal_target_kind_summary(proposal),
+            "artifact_kinds": proposal_artifact_kind_summary(proposal),
             "decision": decision,
             "decision_reason": decision_reason,
             "rejection_reason": (!accepted).then_some(decision_reason),
@@ -574,6 +576,22 @@ fn ai_proposal_decision(
         render_calls,
         candidate,
     })
+}
+
+fn proposal_target_kind_summary(proposal: &AiProposal) -> Vec<serde_json::Value> {
+    let mut target_kinds = BTreeMap::<String, usize>::new();
+    for target in &proposal.targets {
+        increment_count(&mut target_kinds, serialized_enum_name(&target.kind));
+    }
+    count_summary(target_kinds)
+}
+
+fn proposal_artifact_kind_summary(proposal: &AiProposal) -> Vec<serde_json::Value> {
+    let mut artifact_kinds = BTreeMap::<String, usize>::new();
+    for artifact in &proposal.artifacts {
+        increment_count(&mut artifact_kinds, serialized_enum_name(&artifact.kind));
+    }
+    count_summary(artifact_kinds)
 }
 
 fn ai_proposal_scoring(
@@ -1662,6 +1680,21 @@ mod tests {
             "proposal_000"
         );
         assert_eq!(
+            report.metadata["ai_proposal_decisions"][0]["target_kinds"][0]["name"],
+            "mask"
+        );
+        assert_eq!(
+            report.metadata["ai_proposal_decisions"][0]["target_kinds"][0]["count"],
+            1
+        );
+        assert_eq!(
+            report.metadata["ai_proposal_decisions"][0]["artifact_kinds"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
+        assert_eq!(
             report.metadata["ai_proposal_decisions"][0]["decision"],
             "rejected"
         );
@@ -1834,6 +1867,14 @@ mod tests {
         assert_eq!(
             report.metadata["ai_proposal_decisions"][0]["decision"],
             "accepted"
+        );
+        assert_eq!(
+            report.metadata["ai_proposal_decisions"][0]["artifact_kinds"][0]["name"],
+            "vectorized_svg"
+        );
+        assert_eq!(
+            report.metadata["ai_proposal_decisions"][0]["artifact_kinds"][0]["count"],
+            1
         );
         assert_eq!(
             report.metadata["ai_proposal_decisions"][0]["scoring"]["target_geometry_verification"]
