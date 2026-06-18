@@ -169,6 +169,23 @@ pub struct MetricGate {
     pub blocking: bool,
 }
 
+impl ExpectedMetrics {
+    pub fn validate(&self) -> Result<(), SchemaError> {
+        validate_schema_version(&self.schema_version)?;
+        for gate in &self.gates {
+            let Some(value) = gate.value else {
+                continue;
+            };
+            if !value.is_finite() || value < 0.0 {
+                return Err(SchemaError::InvalidExpectedMetricGateValue {
+                    metric: gate.metric.clone(),
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
 pub struct FixtureBundle {
     pub base_path: PathBuf,
     pub manifest: FixtureManifest,
@@ -218,7 +235,7 @@ impl FixtureBundle {
         let ground_truth: GroundTruth = read_json(path.join(&manifest.ground_truth))?;
         validate_schema_version(&ground_truth.schema_version)?;
         let expected_metrics: ExpectedMetrics = read_json(path.join(&manifest.expected_metrics))?;
-        validate_schema_version(&expected_metrics.schema_version)?;
+        expected_metrics.validate()?;
 
         if manifest.fixture_id != ground_truth.fixture_id {
             return Err(FixtureError::FixtureIdMismatch {
@@ -966,6 +983,49 @@ mod tests {
         let decoded: ExpectedMetrics = serde_json::from_str(&encoded).unwrap();
         assert_eq!(decoded.fixture_id, "circle-basic");
         assert_eq!(decoded.gates[0].direction, MetricDirection::Max);
+    }
+
+    #[test]
+    fn expected_metrics_reject_invalid_gate_values() {
+        let metrics = ExpectedMetrics {
+            schema_version: default_schema_version(),
+            fixture_id: "fixture".to_owned(),
+            gates: vec![MetricGate {
+                metric: "pixel_error".to_owned(),
+                direction: MetricDirection::Max,
+                value: Some(-1.0),
+                family: "render".to_owned(),
+                blocking: true,
+            }],
+            expected_primitives: vec![],
+            metadata: Metadata::new(),
+        };
+
+        let err = metrics.validate().unwrap_err();
+        assert!(matches!(
+            err,
+            SchemaError::InvalidExpectedMetricGateValue { metric } if metric == "pixel_error"
+        ));
+
+        let metrics = ExpectedMetrics {
+            schema_version: default_schema_version(),
+            fixture_id: "fixture".to_owned(),
+            gates: vec![MetricGate {
+                metric: "edge_error".to_owned(),
+                direction: MetricDirection::Max,
+                value: Some(f64::INFINITY),
+                family: "render".to_owned(),
+                blocking: true,
+            }],
+            expected_primitives: vec![],
+            metadata: Metadata::new(),
+        };
+
+        let err = metrics.validate().unwrap_err();
+        assert!(matches!(
+            err,
+            SchemaError::InvalidExpectedMetricGateValue { metric } if metric == "edge_error"
+        ));
     }
 
     #[test]

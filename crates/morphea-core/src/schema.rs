@@ -29,6 +29,8 @@ pub enum SchemaError {
     UnknownSceneNodeParentGroup { node_id: String, group_id: String },
     #[error("AI proposal `{proposal_id}` confidence must be a finite ratio in [0, 1]")]
     InvalidAiProposalConfidence { proposal_id: String },
+    #[error("expected metric gate `{metric}` value must be finite and non-negative")]
+    InvalidExpectedMetricGateValue { metric: String },
     #[error("json error: {0}")]
     Json(#[from] serde_json::Error),
 }

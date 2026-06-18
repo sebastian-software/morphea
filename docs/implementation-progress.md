@@ -65,6 +65,9 @@ Yes. The first committed fixtures are small and directly support regression test
 
 Only for self-render gates. The generated `expected_metrics.json` files use strict `0.0` thresholds for `pixel_error`, `edge_error`, and `local_max_error` because the fixture raster is rendered from `source.svg`. Structural and editability thresholds remain `null` until M1/M3 produce real baseline measurements.
 
+Current status update: fixture loading now validates ExpectedMetrics gate values
+and rejects non-finite or negative gate values before evaluation runs.
+
 ### Should `morphea eval` fail expected metric gates now?
 
 Not yet. M0 validates fixture metadata and emits a schema-valid report. Gate enforcement belongs to M1b once render comparison and metric values exist.
