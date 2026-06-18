@@ -8,7 +8,7 @@ use resvg::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -22,6 +22,12 @@ pub enum FixtureError {
     MissingArtifact(String),
     #[error("fixture already exists: {0}")]
     AlreadyExists(String),
+    #[error("duplicate fixture id `{fixture_id}` in `{first}` and `{second}`")]
+    DuplicateFixtureId {
+        fixture_id: String,
+        first: String,
+        second: String,
+    },
     #[error("fixture id mismatch: manifest has `{manifest}`, ground truth has `{ground_truth}`")]
     FixtureIdMismatch {
         manifest: String,
@@ -382,6 +388,7 @@ pub fn discover_fixture_directories(
 ) -> Result<Vec<FixtureDirectory>, FixtureError> {
     let root = root.as_ref();
     let mut fixtures = vec![];
+    let mut fixture_paths_by_id = BTreeMap::<String, PathBuf>::new();
 
     for entry in fs::read_dir(root)? {
         let entry = entry?;
@@ -392,6 +399,15 @@ pub fn discover_fixture_directories(
 
         let manifest: FixtureManifest = read_json(path.join("manifest.json"))?;
         validate_schema_version(&manifest.schema_version)?;
+        if let Some(first_path) =
+            fixture_paths_by_id.insert(manifest.fixture_id.clone(), path.clone())
+        {
+            return Err(FixtureError::DuplicateFixtureId {
+                fixture_id: manifest.fixture_id,
+                first: first_path.display().to_string(),
+                second: path.display().to_string(),
+            });
+        }
         fixtures.push(FixtureDirectory {
             fixture_id: manifest.fixture_id,
             path,
@@ -1351,6 +1367,30 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    #[test]
+    fn discover_fixture_directories_rejects_duplicate_fixture_ids() {
+        let dir = std::env::temp_dir().join(format!(
+            "morphea-discover-duplicate-fixtures-test-{}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            fs::remove_dir_all(&dir).unwrap();
+        }
+        fs::create_dir_all(&dir).unwrap();
+
+        write_manifest_only_fixture(&dir.join("fixture-a"), "duplicate-fixture");
+        write_manifest_only_fixture(&dir.join("fixture-b"), "duplicate-fixture");
+
+        let err = discover_fixture_directories(&dir).unwrap_err();
+        assert!(matches!(
+            err,
+            FixtureError::DuplicateFixtureId { fixture_id, .. }
+                if fixture_id == "duplicate-fixture"
+        ));
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     fn primitive_manifest() -> FixtureManifest {
         FixtureManifest {
             schema_version: default_schema_version(),
@@ -1377,5 +1417,13 @@ mod tests {
             artifacts: vec![],
             metadata: Metadata::new(),
         }
+    }
+
+    fn write_manifest_only_fixture(path: &Path, fixture_id: &str) {
+        fs::create_dir_all(path).unwrap();
+        let mut manifest = primitive_manifest();
+        manifest.fixture_id = fixture_id.to_owned();
+        let encoded = serde_json::to_string_pretty(&manifest).unwrap();
+        fs::write(path.join("manifest.json"), encoded).unwrap();
     }
 }

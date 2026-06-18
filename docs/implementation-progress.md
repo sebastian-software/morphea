@@ -69,6 +69,10 @@ Current status update: fixture manifests now also validate each `ArtifactRef`
 extension against its `ArtifactKind`, so SVG, PNG, and JSON artifacts cannot be
 misdeclared silently.
 
+Current status update: fixture discovery now rejects duplicate `fixture_id`
+values before smoke commands write per-fixture outputs, preventing ambiguous
+reports and accidental artifact overwrite.
+
 ### Should expected metric values be numeric now?
 
 Only for self-render gates. The generated `expected_metrics.json` files use strict `0.0` thresholds for `pixel_error`, `edge_error`, and `local_max_error` because the fixture raster is rendered from `source.svg`. Structural and editability thresholds remain `null` until M1/M3 produce real baseline measurements.
