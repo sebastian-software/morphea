@@ -583,6 +583,7 @@ fn vectorize_to_output(
             "scene_graph": scene_graph_path,
             "profile": vectorize_profile_name(profile),
             "render_metrics": comparison.metrics,
+            "topology_metrics": comparison.topology_metrics,
             "editability_metrics": {
                 "path_count": vectorization.path_count,
                 "node_count": vectorization.node_count,
