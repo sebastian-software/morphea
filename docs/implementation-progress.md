@@ -461,7 +461,7 @@ Yes. Grouping is a core editability goal, and the first repetition fixture has u
 
 Yes. `primitive_recovery` already treats `centerline_stroke` ground truth as matching recovered `stroke` nodes, but strokes are strategically important enough to deserve a separate report field. `vectorize smoke` now reports `stroke_recovery` from centerline-stroke ground truth against recovered SceneGraph stroke nodes. Editable smoke requires full stroke recovery by default; faithful smoke reports it without blocking because the faithful contour profile may intentionally export filled outlines.
 
-Current status update: editable stroke SceneGraph nodes also record basic stroke metadata where available, including point count, stroke width, and round caps/joins. This is intentionally not yet a full centerline-distance or stroke-width-error metric; it gives later M5 scoring a stable place to read recovered stroke properties.
+Current status update: editable stroke SceneGraph nodes also record basic stroke metadata where available, including point count, stroke width, and round caps/joins. Stroke fixture truth now carries those expected details, and `vectorize smoke --profile editable` gates scaled `stroke_detail_recovery`; exact centerline-distance scoring remains a later M5 metric.
 
 ### Should cutout recovery have its own smoke metric?
 
