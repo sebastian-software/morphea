@@ -99,6 +99,7 @@ pub enum ExportProfile {
 pub enum ArtifactKind {
     SourceSvg,
     InputRaster,
+    MaskRaster,
     PreviewRaster,
     GroundTruth,
     ExpectedMetrics,
@@ -142,6 +143,7 @@ pub fn artifact_kind_extension(kind: &ArtifactKind) -> (&'static str, &'static s
     match kind {
         ArtifactKind::SourceSvg => ("source_svg", ".svg"),
         ArtifactKind::InputRaster => ("input_raster", ".png"),
+        ArtifactKind::MaskRaster => ("mask_raster", ".png"),
         ArtifactKind::PreviewRaster => ("preview_raster", ".png"),
         ArtifactKind::GroundTruth => ("ground_truth", ".json"),
         ArtifactKind::ExpectedMetrics => ("expected_metrics", ".json"),
@@ -1139,6 +1141,45 @@ mod tests {
                 extension: ".json",
             } if path == "ai_proposals.txt"
         ));
+    }
+
+    #[test]
+    fn ai_proposal_bundle_accepts_mask_raster_proposal_artifacts() {
+        let bundle = AiProposalBundle {
+            schema_version: default_schema_version(),
+            input_id: "input-512.png".to_owned(),
+            provider: AiProposalProvider {
+                name: "deterministic-smoke-provider".to_owned(),
+                version: "0.1.0".to_owned(),
+                model: None,
+                model_revision: None,
+            },
+            proposals: vec![AiProposal {
+                proposal_id: "proposal_000".to_owned(),
+                proposal_type: AiProposalType::Mask,
+                source: AiProposalSource::Deterministic,
+                confidence: Some(0.75),
+                targets: vec![CorrectionTarget {
+                    target_id: "visible_shape_000".to_owned(),
+                    kind: CorrectionTargetKind::Mask,
+                }],
+                artifacts: vec![ArtifactRef {
+                    kind: ArtifactKind::MaskRaster,
+                    path: "visible_shape_000.png".to_owned(),
+                    width: None,
+                    height: None,
+                    sha256: None,
+                }],
+                metadata: Metadata::new(),
+            }],
+            artifacts: vec![],
+            metadata: Metadata::new(),
+        };
+
+        bundle.validate().unwrap();
+        let value = serde_json::to_value(bundle).unwrap();
+        assert_eq!(value["proposals"][0]["proposal_type"], "mask");
+        assert_eq!(value["proposals"][0]["artifacts"][0]["kind"], "mask_raster");
     }
 
     #[test]

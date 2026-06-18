@@ -36,7 +36,9 @@ cargo run -p morphea -- ai run-provider \
   --provider research/python/ablation_proposal_provider.py \
   --input-id fixtures/golden/mark-same-color-repeat-blocks/input-512.png \
   --input fixtures/golden/mark-same-color-repeat-blocks/input-512.png \
-  --output /tmp/morphea-ablation-ai-proposals.json
+  --output /tmp/morphea-ablation-ai-proposals.json \
+  --provider-arg=--mask-artifact \
+  --provider-arg fixtures/golden/mark-same-color-repeat-blocks/masks/visible_shape_000.png
 
 cargo run -p morphea -- eval fixtures/golden/mark-same-color-repeat-blocks \
   --ai-proposals /tmp/morphea-ablation-ai-proposals.json \

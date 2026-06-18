@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 
@@ -22,6 +23,7 @@ def build_bundle(
     confidence: float,
     candidate_svg: Path | None = None,
     input_path: Path | None = None,
+    mask_artifacts: Sequence[Path] | None = None,
 ) -> dict:
     proposal_artifacts = []
     if candidate_svg is not None:
@@ -34,6 +36,16 @@ def build_bundle(
                 "sha256": None,
             }
         )
+    for mask_artifact in mask_artifacts or []:
+        proposal_artifacts.append(
+            {
+                "kind": "mask_raster",
+                "path": str(mask_artifact.resolve()),
+                "width": None,
+                "height": None,
+                "sha256": None,
+            }
+        )
     metadata = {
         "purpose": "concrete_ablation_smoke",
         "ai_enabled": False,
@@ -41,6 +53,8 @@ def build_bundle(
     }
     if input_path is not None:
         metadata["input_path"] = str(input_path)
+    if mask_artifacts:
+        metadata["mask_artifact_count"] = len(mask_artifacts)
 
     return {
         "schema_version": SCHEMA_VERSION,
@@ -110,6 +124,13 @@ def main() -> None:
         type=Path,
         help="Optional candidate SVG artifact to verify through Rust scoring.",
     )
+    parser.add_argument(
+        "--mask-artifact",
+        action="append",
+        default=[],
+        type=Path,
+        help="Optional PNG mask artifact to attach to the proposal. Repeatable.",
+    )
     args = parser.parse_args()
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -121,6 +142,7 @@ def main() -> None:
                 args.confidence,
                 args.candidate_svg,
                 args.input,
+                args.mask_artifact,
             ),
             indent=2,
         )
