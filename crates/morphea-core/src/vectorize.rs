@@ -61,14 +61,18 @@ pub fn vectorize_visible_alpha_to_svg(
 pub fn vectorize_visible_alpha_baseline(
     input_path: impl AsRef<Path>,
 ) -> Result<BaselineVectorization, VectorizeError> {
-    let (width, height, mask, fill) = load_alpha_vectorization_input(input_path)?;
-    Ok(contour_baseline_from_mask(&mask, width, height, fill))
+    let (width, height, raw) = load_rgba_input(input_path)?;
+    Ok(faithful_baseline_from_rgba(&raw, width, height, 8))
 }
 
 pub fn vectorize_visible_alpha_editable(
     input_path: impl AsRef<Path>,
 ) -> Result<BaselineVectorization, VectorizeError> {
-    let (width, height, mask, fill) = load_alpha_vectorization_input(input_path)?;
+    let (width, height, raw) = load_rgba_input(input_path)?;
+    if dominant_opaque_color_seeds(&raw).len() > 1 {
+        return Ok(color_segment_baseline_from_rgba(&raw, width, height, 8));
+    }
+    let (mask, fill) = alpha_mask_and_dominant_fill(&raw);
     if let Some(rect) = detect_solid_axis_aligned_rectangle(&mask, width, height) {
         return Ok(rect_vectorization(width, height, fill, rect));
     }
@@ -98,20 +102,87 @@ pub fn vectorize_visible_alpha_editable(
     Ok(contour_baseline_from_mask(&mask, width, height, fill))
 }
 
-fn load_alpha_vectorization_input(
-    input_path: impl AsRef<Path>,
-) -> Result<(u32, u32, Vec<u8>, [u8; 4]), VectorizeError> {
-    let image = image::open(input_path.as_ref())
-        .map_err(|err| VectorizeError::Image(err.to_string()))?
-        .to_rgba8();
-    let (width, height) = image.dimensions();
-    let raw = image.into_raw();
+fn alpha_mask_and_dominant_fill(raw: &[u8]) -> (Vec<u8>, [u8; 4]) {
     let mask: Vec<u8> = raw
         .chunks_exact(4)
         .map(|pixel| if pixel[3] == 0 { 0 } else { 255 })
         .collect();
     let fill = dominant_visible_color(&raw).unwrap_or([0, 0, 0, 255]);
-    Ok((width, height, mask, fill))
+    (mask, fill)
+}
+
+fn load_rgba_input(input_path: impl AsRef<Path>) -> Result<(u32, u32, Vec<u8>), VectorizeError> {
+    let image = image::open(input_path.as_ref())
+        .map_err(|err| VectorizeError::Image(err.to_string()))?
+        .to_rgba8();
+    let (width, height) = image.dimensions();
+    Ok((width, height, image.into_raw()))
+}
+
+fn color_segment_baseline_from_rgba(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    color_tolerance: u8,
+) -> BaselineVectorization {
+    let seeds = dominant_opaque_color_seeds(raw);
+    if seeds.is_empty() {
+        return BaselineVectorization {
+            svg: format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}"></svg>
+"#
+            ),
+            path_count: 0,
+            node_count: 0,
+        };
+    }
+
+    let mut elements = vec![];
+    let mut path_count = 0_u32;
+    let mut node_count = 0_u32;
+    for seed in seeds {
+        let mask = color_family_mask(raw, seed, color_tolerance);
+        let paths = trace_mask_to_svg_paths(&mask, width, height);
+        if paths.is_empty() {
+            continue;
+        }
+        let path_data = paths
+            .iter()
+            .map(|path| path.data.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        elements.push(format!(
+            r#"<path d="{path_data}" fill="{}" fill-rule="evenodd"/>"#,
+            rgba_to_css(seed)
+        ));
+        path_count += 1;
+        node_count += paths.iter().map(|path| path.node_count).sum::<u32>();
+    }
+
+    let mut svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">"#
+    );
+    svg.push_str(&elements.join(""));
+    svg.push_str("</svg>\n");
+    BaselineVectorization {
+        svg,
+        path_count,
+        node_count,
+    }
+}
+
+fn faithful_baseline_from_rgba(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    color_tolerance: u8,
+) -> BaselineVectorization {
+    if dominant_opaque_color_seeds(raw).len() <= 1 {
+        let (mask, fill) = alpha_mask_and_dominant_fill(raw);
+        contour_baseline_from_mask(&mask, width, height, fill)
+    } else {
+        color_segment_baseline_from_rgba(raw, width, height, color_tolerance)
+    }
 }
 
 fn contour_baseline_from_mask(
@@ -967,6 +1038,42 @@ fn dominant_visible_color(raw: &[u8]) -> Option<[u8; 4]> {
         .map(|(color, _)| color)
 }
 
+fn dominant_opaque_color_seeds(raw: &[u8]) -> Vec<[u8; 4]> {
+    let mut counts: BTreeMap<[u8; 4], u64> = BTreeMap::new();
+    for pixel in raw.chunks_exact(4) {
+        if pixel[3] != 255 {
+            continue;
+        }
+        *counts
+            .entry([pixel[0], pixel[1], pixel[2], pixel[3]])
+            .or_default() += 1;
+    }
+
+    let mut colors: Vec<_> = counts.into_iter().collect();
+    colors.sort_by(|(left_color, left_count), (right_color, right_count)| {
+        right_count
+            .cmp(left_count)
+            .then_with(|| left_color.cmp(right_color))
+    });
+    colors.into_iter().map(|(color, _)| color).collect()
+}
+
+fn color_family_mask(raw: &[u8], rgba: [u8; 4], tolerance: u8) -> Vec<u8> {
+    raw.chunks_exact(4)
+        .map(|pixel| {
+            if pixel[3] != 0
+                && pixel[0].abs_diff(rgba[0]) <= tolerance
+                && pixel[1].abs_diff(rgba[1]) <= tolerance
+                && pixel[2].abs_diff(rgba[2]) <= tolerance
+            {
+                255
+            } else {
+                0
+            }
+        })
+        .collect()
+}
+
 fn rgba_to_css(rgba: [u8; 4]) -> String {
     if rgba[3] == 255 {
         format!("#{:02x}{:02x}{:02x}", rgba[0], rgba[1], rgba[2])
@@ -1007,6 +1114,28 @@ mod tests {
                 node_count: 4,
             }]
         );
+    }
+
+    #[test]
+    fn faithful_baseline_exports_one_path_per_color_segment() {
+        let raw = vec![
+            31, 111, 235, 255, 31, 111, 235, 255, 215, 58, 73, 255, 215, 58, 73, 255,
+        ];
+        let vectorization = color_segment_baseline_from_rgba(&raw, 4, 1, 0);
+        assert_eq!(vectorization.path_count, 2);
+        assert_eq!(vectorization.node_count, 8);
+        assert!(vectorization.svg.contains(r##"fill="#1f6feb""##));
+        assert!(vectorization.svg.contains(r##"fill="#d73a49""##));
+    }
+
+    #[test]
+    fn faithful_baseline_keeps_single_color_as_one_path() {
+        let raw = vec![
+            31, 111, 235, 255, 31, 111, 235, 255, 31, 111, 235, 255, 31, 111, 235, 255,
+        ];
+        let vectorization = color_segment_baseline_from_rgba(&raw, 2, 2, 0);
+        assert_eq!(vectorization.path_count, 1);
+        assert_eq!(vectorization.node_count, 4);
     }
 
     #[test]
