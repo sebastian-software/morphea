@@ -59,9 +59,9 @@ impl ComponentPrimitive {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct CircleBehindRectOcclusion {
-    circle: Ellipse,
-    circle_fill: [u8; 4],
+struct EllipseBehindRectOcclusion {
+    ellipse: Ellipse,
+    ellipse_fill: [u8; 4],
     occluder: Rect,
     occluder_fill: [u8; 4],
     confidence: f64,
@@ -485,12 +485,12 @@ fn color_segment_editable_from_rgba(
         return rectangle_behind_circle_overlay_vectorization(width, height, overlay);
     }
     if let Some(occlusion) =
-        detect_circle_behind_rectangle_occlusion(raw, width, height, color_tolerance)
+        detect_ellipse_behind_rectangle_occlusion(raw, width, height, color_tolerance)
     {
-        return circle_behind_rectangle_occlusion_vectorization(width, height, occlusion);
+        return ellipse_behind_rectangle_occlusion_vectorization(width, height, occlusion);
     }
     if let Some(occlusion) =
-        best_circle_behind_rectangle_occlusion(raw, width, height, color_tolerance)
+        best_ellipse_behind_rectangle_occlusion(raw, width, height, color_tolerance)
     {
         if occlusion.confidence >= 0.8 {
             return visible_remainder_occlusion_fallback_from_rgba(
@@ -1452,44 +1452,74 @@ fn rect_circle_cutout_scene_node(
     node
 }
 
-fn circle_behind_rectangle_occlusion_vectorization(
+fn ellipse_behind_rectangle_occlusion_vectorization(
     canvas_width: u32,
     canvas_height: u32,
-    occlusion: CircleBehindRectOcclusion,
+    occlusion: EllipseBehindRectOcclusion,
 ) -> BaselineVectorization {
-    let circle = occlusion.circle;
-    let radius = (circle.rx + circle.ry) / 2.0;
+    let ellipse = occlusion.ellipse;
     let rect = occlusion.occluder;
-    let circle_element = format!(
-        r#"<circle cx="{}" cy="{}" r="{}" fill="{}"/>"#,
-        format_number(circle.cx),
-        format_number(circle.cy),
-        format_number(radius),
-        rgba_to_css(occlusion.circle_fill),
-    );
+    let ellipse_element = ellipse_element(occlusion.ellipse_fill, ellipse);
     let rect_element = rect_element(occlusion.occluder_fill, rect);
     let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{circle_element}{rect_element}</svg>
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{ellipse_element}{rect_element}</svg>
 "#,
     );
+    let is_circle = (ellipse.rx - ellipse.ry).abs() <= 0.001;
+    let mut occluded_node = if is_circle {
+        scene_node_with_metadata(
+            "node_000",
+            "circle",
+            [
+                ("cx", serde_json::json!(ellipse.cx)),
+                ("cy", serde_json::json!(ellipse.cy)),
+                ("r", serde_json::json!(ellipse.rx)),
+            ],
+        )
+    } else {
+        scene_node_with_metadata(
+            "node_000",
+            "ellipse",
+            [
+                ("cx", serde_json::json!(ellipse.cx)),
+                ("cy", serde_json::json!(ellipse.cy)),
+                ("rx", serde_json::json!(ellipse.rx)),
+                ("ry", serde_json::json!(ellipse.ry)),
+            ],
+        )
+    };
+    occluded_node
+        .metadata
+        .insert("amodal".to_owned(), serde_json::json!(true));
+    occluded_node.metadata.insert(
+        "amodal_confidence".to_owned(),
+        serde_json::json!(occlusion.confidence),
+    );
+    occluded_node
+        .metadata
+        .insert("occluded_by".to_owned(), serde_json::json!("node_001"));
+    occluded_node
+        .metadata
+        .insert("layer_index".to_owned(), serde_json::json!(0));
+    occluded_node
+        .metadata
+        .insert("z_order".to_owned(), serde_json::json!(0));
+    occluded_node.metadata.insert(
+        "construction".to_owned(),
+        serde_json::json!(if is_circle {
+            "amodal_full_circle"
+        } else {
+            "amodal_full_ellipse"
+        }),
+    );
     let scene_graph = scene_graph(
-        "editable_occluded_circle_layers",
+        if is_circle {
+            "editable_occluded_circle_layers"
+        } else {
+            "editable_occluded_ellipse_layers"
+        },
         vec![
-            scene_node_with_metadata(
-                "node_000",
-                "circle",
-                [
-                    ("cx", serde_json::json!(circle.cx)),
-                    ("cy", serde_json::json!(circle.cy)),
-                    ("r", serde_json::json!(radius)),
-                    ("amodal", serde_json::json!(true)),
-                    ("amodal_confidence", serde_json::json!(occlusion.confidence)),
-                    ("occluded_by", serde_json::json!("node_001")),
-                    ("layer_index", serde_json::json!(0)),
-                    ("z_order", serde_json::json!(0)),
-                    ("construction", serde_json::json!("amodal_full_circle")),
-                ],
-            ),
+            occluded_node,
             scene_node_with_metadata(
                 "node_001",
                 "rectangle",
@@ -2701,22 +2731,22 @@ fn overlay_circle_match_confidence(
     Some((1.0 - (center_delta + radius_delta) / 8.0).clamp(0.0, 1.0))
 }
 
-fn detect_circle_behind_rectangle_occlusion(
+fn detect_ellipse_behind_rectangle_occlusion(
     raw: &[u8],
     width: u32,
     height: u32,
     color_tolerance: u8,
-) -> Option<CircleBehindRectOcclusion> {
-    best_circle_behind_rectangle_occlusion(raw, width, height, color_tolerance)
+) -> Option<EllipseBehindRectOcclusion> {
+    best_ellipse_behind_rectangle_occlusion(raw, width, height, color_tolerance)
         .filter(|occlusion| occlusion.confidence >= 0.985)
 }
 
-fn best_circle_behind_rectangle_occlusion(
+fn best_ellipse_behind_rectangle_occlusion(
     raw: &[u8],
     width: u32,
     height: u32,
     color_tolerance: u8,
-) -> Option<CircleBehindRectOcclusion> {
+) -> Option<EllipseBehindRectOcclusion> {
     let seeds = dominant_opaque_color_seeds(raw);
     if seeds.len() != 2 {
         return None;
@@ -2726,7 +2756,7 @@ fn best_circle_behind_rectangle_occlusion(
         .iter()
         .map(|seed| color_family_mask(raw, *seed, color_tolerance))
         .collect::<Vec<_>>();
-    let mut best: Option<CircleBehindRectOcclusion> = None;
+    let mut best: Option<EllipseBehindRectOcclusion> = None;
 
     for rect_index in 0..seeds.len() {
         let Some(occluder) = detect_solid_axis_aligned_rectangle(&masks[rect_index], width, height)
@@ -2737,21 +2767,21 @@ fn best_circle_behind_rectangle_occlusion(
             if circle_index == rect_index {
                 continue;
             }
-            let Some(circle) =
-                infer_circle_occluded_by_rectangle(&masks[circle_index], width, height, occluder)
+            let Some(ellipse) =
+                infer_ellipse_occluded_by_rectangle(&masks[circle_index], width, height, occluder)
             else {
                 continue;
             };
-            let confidence = occluded_circle_visible_confidence(
+            let confidence = occluded_ellipse_visible_confidence(
                 &masks[circle_index],
                 width,
                 height,
-                circle,
+                ellipse,
                 occluder,
             )?;
-            let candidate = CircleBehindRectOcclusion {
-                circle,
-                circle_fill: seeds[circle_index],
+            let candidate = EllipseBehindRectOcclusion {
+                ellipse,
+                ellipse_fill: seeds[circle_index],
                 occluder,
                 occluder_fill: seeds[rect_index],
                 confidence,
@@ -2769,7 +2799,7 @@ fn best_circle_behind_rectangle_occlusion(
     best
 }
 
-fn infer_circle_occluded_by_rectangle(
+fn infer_ellipse_occluded_by_rectangle(
     mask: &[u8],
     width: u32,
     height: u32,
@@ -2790,31 +2820,36 @@ fn infer_circle_occluded_by_rectangle(
         return None;
     }
 
-    let radius = f64::from(visible.height) / 2.0;
-    let circle = Ellipse {
+    let rx = f64::from(occluder.x.saturating_sub(visible.x));
+    let ry = f64::from(visible.height) / 2.0;
+    if rx < 8.0 || ry < 8.0 || (f64::from(visible.width) - rx).abs() > 2.0 {
+        return None;
+    }
+
+    let ellipse = Ellipse {
         cx: f64::from(occluder.x),
-        cy: f64::from(visible.y) + radius,
-        rx: radius,
-        ry: radius,
+        cy: f64::from(visible.y) + ry,
+        rx,
+        ry,
     };
-    let inferred_left = circle.cx - circle.rx;
+    let inferred_left = ellipse.cx - ellipse.rx;
     if (inferred_left - f64::from(visible.x)).abs() > 2.0 {
         return None;
     }
 
-    let visible_ratio = visible_pixels as f64 / (std::f64::consts::PI * radius * radius);
+    let visible_ratio = visible_pixels as f64 / (std::f64::consts::PI * rx * ry);
     if !(0.44..=0.56).contains(&visible_ratio) {
         return None;
     }
 
-    Some(circle)
+    Some(ellipse)
 }
 
-fn occluded_circle_visible_confidence(
+fn occluded_ellipse_visible_confidence(
     mask: &[u8],
     width: u32,
     height: u32,
-    circle: Ellipse,
+    ellipse: Ellipse,
     occluder: Rect,
 ) -> Option<f64> {
     let mut mismatches = 0_u64;
@@ -2826,7 +2861,7 @@ fn occluded_circle_visible_confidence(
                 && y >= occluder.y
                 && x < occluder.x + occluder.width
                 && y < occluder.y + occluder.height;
-            let expected = point_inside_ellipse(x, y, circle, 0.0) && !inside_occluder;
+            let expected = point_inside_ellipse(x, y, ellipse, 0.0) && !inside_occluder;
             if actual || expected {
                 union += 1;
             }
@@ -3725,15 +3760,15 @@ mod tests {
         };
         let raw = occlusion_rgba(width, height, circle, rect);
 
-        let occlusion = detect_circle_behind_rectangle_occlusion(&raw, width, height, 0).unwrap();
+        let occlusion = detect_ellipse_behind_rectangle_occlusion(&raw, width, height, 0).unwrap();
         assert_eq!(occlusion.occluder, rect);
-        assert_eq!(occlusion.circle.cx, 224.0);
-        assert_eq!(occlusion.circle.cy, 256.0);
-        assert_eq!(occlusion.circle.rx, 128.0);
+        assert_eq!(occlusion.ellipse.cx, 224.0);
+        assert_eq!(occlusion.ellipse.cy, 256.0);
+        assert_eq!(occlusion.ellipse.rx, 128.0);
         assert!(occlusion.confidence > 0.99);
 
         let vectorization =
-            circle_behind_rectangle_occlusion_vectorization(width, height, occlusion)
+            ellipse_behind_rectangle_occlusion_vectorization(width, height, occlusion)
                 .with_editability_metadata();
         assert_eq!(vectorization.path_count, 2);
         assert_eq!(vectorization.node_count, 8);
@@ -3742,6 +3777,55 @@ mod tests {
         );
         assert_eq!(vectorization.scene_graph.nodes[0].kind, "circle");
         assert_eq!(vectorization.scene_graph.nodes[0].metadata["amodal"], true);
+        assert_eq!(vectorization.scene_graph.nodes[0].metadata["z_order"], 0);
+        assert_eq!(vectorization.scene_graph.nodes[1].kind, "rectangle");
+        assert_eq!(vectorization.scene_graph.nodes[1].metadata["z_order"], 1);
+    }
+
+    #[test]
+    fn detects_ellipse_behind_rectangle_occlusion() {
+        let width = 512;
+        let height = 512;
+        let ellipse = Ellipse {
+            cx: 224.0,
+            cy: 256.0,
+            rx: 144.0,
+            ry: 96.0,
+        };
+        let rect = Rect {
+            x: 224,
+            y: 160,
+            width: 184,
+            height: 192,
+        };
+        let raw = occlusion_rgba(width, height, ellipse, rect);
+
+        let occlusion = detect_ellipse_behind_rectangle_occlusion(&raw, width, height, 0).unwrap();
+        assert_eq!(occlusion.occluder, rect);
+        assert_eq!(occlusion.ellipse.cx, 224.0);
+        assert_eq!(occlusion.ellipse.cy, 256.0);
+        assert_eq!(occlusion.ellipse.rx, 144.0);
+        assert_eq!(occlusion.ellipse.ry, 96.0);
+        assert!(occlusion.confidence > 0.99);
+
+        let vectorization =
+            ellipse_behind_rectangle_occlusion_vectorization(width, height, occlusion)
+                .with_editability_metadata();
+        assert_eq!(vectorization.path_count, 2);
+        assert_eq!(vectorization.node_count, 8);
+        assert!(
+            vectorization.svg.find("<ellipse").unwrap() < vectorization.svg.find("<rect").unwrap()
+        );
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_occluded_ellipse_layers"
+        );
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "ellipse");
+        assert_eq!(vectorization.scene_graph.nodes[0].metadata["amodal"], true);
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["construction"],
+            "amodal_full_ellipse"
+        );
         assert_eq!(vectorization.scene_graph.nodes[0].metadata["z_order"], 0);
         assert_eq!(vectorization.scene_graph.nodes[1].kind, "rectangle");
         assert_eq!(vectorization.scene_graph.nodes[1].metadata["z_order"], 1);

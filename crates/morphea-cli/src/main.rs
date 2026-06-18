@@ -1545,6 +1545,13 @@ fn scene_node_mask_svg(
             let r = node.metadata.get("r")?.as_f64()? * ((scale_x + scale_y) / 2.0);
             format!(r##"<circle cx="{cx}" cy="{cy}" r="{r}" fill="#ffffff"/>"##)
         }
+        "ellipse" => {
+            let cx = node.metadata.get("cx")?.as_f64()? * scale_x;
+            let cy = node.metadata.get("cy")?.as_f64()? * scale_y;
+            let rx = node.metadata.get("rx")?.as_f64()? * scale_x;
+            let ry = node.metadata.get("ry")?.as_f64()? * scale_y;
+            format!(r##"<ellipse cx="{cx}" cy="{cy}" rx="{rx}" ry="{ry}" fill="#ffffff"/>"##)
+        }
         "rectangle" => {
             let x = node.metadata.get("x")?.as_f64()? * scale_x;
             let y = node.metadata.get("y")?.as_f64()? * scale_y;
