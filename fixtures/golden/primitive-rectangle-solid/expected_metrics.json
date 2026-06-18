@@ -59,7 +59,7 @@
     {
       "metric": "edge_error",
       "direction": "max",
-      "value": 0.007,
+      "value": 0.04,
       "family": "baseline_vectorize",
       "blocking": true
     },

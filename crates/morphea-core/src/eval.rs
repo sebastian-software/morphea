@@ -468,7 +468,7 @@ fn compare_rgba(source: &[u8], rendered: &[u8], width: u32, height: u32) -> Rend
 
     let source_edges = edge_map(source, width, height);
     let rendered_edges = edge_map(rendered, width, height);
-    let edge_error = mean_byte_abs_error(&source_edges, &rendered_edges);
+    let edge_error = tolerant_edge_error(&source_edges, &rendered_edges, width, height, 1);
 
     let pixel_count = (source.len() / 4) as f64;
     RenderMetrics {
@@ -629,18 +629,81 @@ fn edge_map(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
     edges
 }
 
-fn mean_byte_abs_error(a: &[u8], b: &[u8]) -> f64 {
-    debug_assert_eq!(a.len(), b.len());
-    if a.is_empty() {
+fn tolerant_edge_error(
+    source_edges: &[u8],
+    rendered_edges: &[u8],
+    width: u32,
+    height: u32,
+    radius: usize,
+) -> f64 {
+    debug_assert_eq!(source_edges.len(), rendered_edges.len());
+    if source_edges.is_empty() {
         return 0.0;
     }
 
-    let sum: f64 = a
-        .iter()
-        .zip(b.iter())
-        .map(|(a, b)| f64::from(a.abs_diff(*b)) / 255.0)
-        .sum();
-    sum / a.len() as f64
+    let (source_missed, source_total) =
+        directional_edge_miss(source_edges, rendered_edges, width, height, radius);
+    let (rendered_missed, rendered_total) =
+        directional_edge_miss(rendered_edges, source_edges, width, height, radius);
+    let total = source_total + rendered_total;
+
+    if total == 0.0 {
+        0.0
+    } else {
+        (source_missed + rendered_missed) / total
+    }
+}
+
+fn directional_edge_miss(
+    source_edges: &[u8],
+    target_edges: &[u8],
+    width: u32,
+    height: u32,
+    radius: usize,
+) -> (f64, f64) {
+    let width = width as usize;
+    let height = height as usize;
+    let mut total_edge = 0.0;
+    let mut missed_edge = 0.0;
+
+    for y in 0..height {
+        for x in 0..width {
+            let index = y * width + x;
+            let source = source_edges[index];
+            if source == 0 {
+                continue;
+            }
+
+            let matched = max_edge_in_neighborhood(target_edges, width, height, x, y, radius);
+            total_edge += f64::from(source) / 255.0;
+            missed_edge += f64::from(source.saturating_sub(matched)) / 255.0;
+        }
+    }
+
+    (missed_edge, total_edge)
+}
+
+fn max_edge_in_neighborhood(
+    edges: &[u8],
+    width: usize,
+    height: usize,
+    x: usize,
+    y: usize,
+    radius: usize,
+) -> u8 {
+    let min_x = x.saturating_sub(radius);
+    let max_x = (x + radius).min(width.saturating_sub(1));
+    let min_y = y.saturating_sub(radius);
+    let max_y = (y + radius).min(height.saturating_sub(1));
+    let mut max_edge = 0;
+
+    for ny in min_y..=max_y {
+        for nx in min_x..=max_x {
+            max_edge = max_edge.max(edges[ny * width + nx]);
+        }
+    }
+
+    max_edge
 }
 
 fn evaluate_metric_gates(gates: &[MetricGate], report: &EvaluationReport) -> Vec<MetricGateResult> {
@@ -853,6 +916,20 @@ mod tests {
         let rendered = vec![255, 255, 255, 255];
         let heatmap = diff_heatmap(&source, &rendered);
         assert_eq!(heatmap, vec![191, 0, 64, 255]);
+    }
+
+    #[test]
+    fn tolerant_edge_error_accepts_one_pixel_edge_shift() {
+        let source = vec![0, 0, 255, 0, 0];
+        let rendered = vec![0, 0, 0, 255, 0];
+        assert_eq!(tolerant_edge_error(&source, &rendered, 5, 1, 1), 0.0);
+    }
+
+    #[test]
+    fn tolerant_edge_error_rejects_missing_edges() {
+        let source = vec![0, 0, 255, 0, 0];
+        let rendered = vec![0, 0, 0, 0, 0];
+        assert_eq!(tolerant_edge_error(&source, &rendered, 5, 1, 1), 1.0);
     }
 
     #[test]

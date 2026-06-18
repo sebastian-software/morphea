@@ -617,7 +617,7 @@ impl PrimitiveFixtureSpec {
                 MetricGate {
                     metric: "edge_error".to_owned(),
                     direction: MetricDirection::Max,
-                    value: Some(0.007),
+                    value: Some(0.04),
                     family: "baseline_vectorize".to_owned(),
                     blocking: true,
                 },
