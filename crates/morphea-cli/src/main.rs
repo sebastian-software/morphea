@@ -19,6 +19,7 @@ use morphea_core::{
     },
 };
 use std::{
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -403,8 +404,12 @@ fn eval_smoke(args: EvalSmokeArgs) -> anyhow::Result<()> {
 
     let mut failed = Vec::new();
     let mut results = Vec::new();
+    let mut family_records = Vec::new();
     for fixture in fixtures {
+        let bundle = FixtureBundle::load(&fixture.path)
+            .with_context(|| format!("failed to load fixture {}", fixture.path.display()))?;
         let fixture_id = fixture.fixture_id.clone();
+        let family = bundle.manifest.family.clone();
         let fixture_output = args.output.join(&fixture.fixture_id);
         fs::create_dir_all(&fixture_output)
             .with_context(|| format!("failed to create {}", fixture_output.display()))?;
@@ -425,8 +430,15 @@ fn eval_smoke(args: EvalSmokeArgs) -> anyhow::Result<()> {
         if !report.passed {
             failed.push(fixture_id.clone());
         }
+        family_records.push(SmokeFamilyRecord {
+            family: family.clone(),
+            fixture_id: fixture_id.clone(),
+            passed: report.passed,
+            skipped: false,
+        });
         results.push(serde_json::json!({
             "fixture_id": fixture_id,
+            "family": family,
             "fixture": fixture.path,
             "report": report_path,
             "passed": report.passed,
@@ -446,6 +458,7 @@ fn eval_smoke(args: EvalSmokeArgs) -> anyhow::Result<()> {
         "batch_report": &batch_report,
         "baseline_vectorize": args.baseline_vectorize,
         "fixture_count": fixture_count,
+        "family_summary": smoke_family_summary(&family_records),
         "failed": failed,
         "fixtures": results,
     });
@@ -549,6 +562,7 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
 
     let mut failed = Vec::new();
     let mut results = Vec::new();
+    let mut family_records = Vec::new();
 
     for fixture in fixtures {
         let bundle = FixtureBundle::load(&fixture.path)
@@ -604,8 +618,15 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
             if !passed {
                 failed.push(format!("{}:{}", fixture.fixture_id, input.path));
             }
+            family_records.push(SmokeFamilyRecord {
+                family: bundle.manifest.family.clone(),
+                fixture_id: fixture.fixture_id.clone(),
+                passed,
+                skipped: false,
+            });
             results.push(serde_json::json!({
                 "fixture_id": fixture.fixture_id,
+                "family": bundle.manifest.family.clone(),
                 "input": input.path,
                 "bundle": bundle_path,
                 "segments": analyzed.segments.len(),
@@ -641,6 +662,7 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
         "input_count": input_count,
         "min_visible_iou": args.min_visible_iou,
         "min_palette_assigned_ratio": args.min_palette_assigned_ratio,
+        "family_summary": smoke_family_summary(&family_records),
         "failed": failed,
         "fixtures": results,
     });
@@ -815,6 +837,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
 
     let mut failed = Vec::new();
     let mut results = Vec::new();
+    let mut family_records = Vec::new();
     let mut compatibility_samples = Vec::new();
     for fixture in fixtures {
         let bundle = FixtureBundle::load(&fixture.path)
@@ -824,8 +847,15 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         }
         if bundle.manifest.family == "material" {
             for input in &bundle.manifest.inputs {
+                family_records.push(SmokeFamilyRecord {
+                    family: bundle.manifest.family.clone(),
+                    fixture_id: fixture.fixture_id.clone(),
+                    passed: true,
+                    skipped: true,
+                });
                 results.push(serde_json::json!({
                     "fixture_id": fixture.fixture_id,
+                    "family": bundle.manifest.family.clone(),
                     "input": input.path,
                     "skipped": true,
                     "skip_reason": "deferred material fixture is analysis-gated until material export exists",
@@ -982,8 +1012,15 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 svg_path: format!("{}/{input_stem}/output.svg", fixture.fixture_id),
                 passed,
             });
+            family_records.push(SmokeFamilyRecord {
+                family: bundle.manifest.family.clone(),
+                fixture_id: fixture.fixture_id.clone(),
+                passed,
+                skipped: false,
+            });
             results.push(serde_json::json!({
                 "fixture_id": fixture.fixture_id,
+                "family": bundle.manifest.family.clone(),
                 "input": input.path,
                 "report": report_path,
                 "output": svg_path,
@@ -1040,6 +1077,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         "min_layer_order_recovery": min_layer_order_recovery,
         "min_export_equivalence_recovery": min_export_equivalence_recovery,
         "min_same_color_ambiguity_recovery": min_same_color_ambiguity_recovery,
+        "family_summary": smoke_family_summary(&family_records),
         "failed": failed,
         "fixtures": results,
     });
@@ -1065,6 +1103,52 @@ fn write_smoke_batch_report(path: &Path, summary: &serde_json::Value) -> anyhow:
     fs::write(path, serde_json::to_string_pretty(summary)?)
         .with_context(|| format!("failed to write {}", path.display()))?;
     Ok(())
+}
+
+struct SmokeFamilyRecord {
+    family: String,
+    fixture_id: String,
+    passed: bool,
+    skipped: bool,
+}
+
+#[derive(Default)]
+struct SmokeFamilyAccumulator {
+    fixtures: BTreeSet<String>,
+    case_count: usize,
+    passed_count: usize,
+    failed_count: usize,
+    skipped_count: usize,
+}
+
+fn smoke_family_summary(records: &[SmokeFamilyRecord]) -> Vec<serde_json::Value> {
+    let mut families = BTreeMap::<String, SmokeFamilyAccumulator>::new();
+    for record in records {
+        let family = families.entry(record.family.clone()).or_default();
+        family.fixtures.insert(record.fixture_id.clone());
+        family.case_count += 1;
+        if record.skipped {
+            family.skipped_count += 1;
+        } else if record.passed {
+            family.passed_count += 1;
+        } else {
+            family.failed_count += 1;
+        }
+    }
+
+    families
+        .into_iter()
+        .map(|(family, summary)| {
+            serde_json::json!({
+                "family": family,
+                "fixture_count": summary.fixtures.len(),
+                "case_count": summary.case_count,
+                "passed_count": summary.passed_count,
+                "failed_count": summary.failed_count,
+                "skipped_count": summary.skipped_count,
+            })
+        })
+        .collect()
 }
 
 struct VectorizeCompatibilitySample {
@@ -2014,6 +2098,49 @@ mod tests {
             serde_json::from_slice(&fs::read(&report_path).unwrap()).unwrap();
         assert_eq!(written["kind"], "morphea_smoke_batch_report");
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn smoke_family_summary_groups_cases_by_fixture_family() {
+        let summary = smoke_family_summary(&[
+            SmokeFamilyRecord {
+                family: "mark".to_owned(),
+                fixture_id: "mark-a".to_owned(),
+                passed: true,
+                skipped: false,
+            },
+            SmokeFamilyRecord {
+                family: "mark".to_owned(),
+                fixture_id: "mark-a".to_owned(),
+                passed: true,
+                skipped: false,
+            },
+            SmokeFamilyRecord {
+                family: "material".to_owned(),
+                fixture_id: "material-a".to_owned(),
+                passed: true,
+                skipped: true,
+            },
+            SmokeFamilyRecord {
+                family: "mark".to_owned(),
+                fixture_id: "mark-b".to_owned(),
+                passed: false,
+                skipped: false,
+            },
+        ]);
+
+        assert_eq!(summary[0]["family"], "mark");
+        assert_eq!(summary[0]["fixture_count"], 2);
+        assert_eq!(summary[0]["case_count"], 3);
+        assert_eq!(summary[0]["passed_count"], 2);
+        assert_eq!(summary[0]["failed_count"], 1);
+        assert_eq!(summary[0]["skipped_count"], 0);
+        assert_eq!(summary[1]["family"], "material");
+        assert_eq!(summary[1]["fixture_count"], 1);
+        assert_eq!(summary[1]["case_count"], 1);
+        assert_eq!(summary[1]["passed_count"], 0);
+        assert_eq!(summary[1]["failed_count"], 0);
+        assert_eq!(summary[1]["skipped_count"], 1);
     }
 
     #[test]
