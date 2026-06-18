@@ -21,9 +21,10 @@ boundary before any model runtime is introduced.
 `ablation_proposal_provider.py` emits a valid non-empty bundle with one
 deterministic report-only proposal. It defaults to a grouping proposal and can
 emit mask, primitive, layer, repair, or material proposal types via
-`--proposal-type`. It gives `morphea eval --ai-proposals` a concrete ablation
-input without enabling model execution or letting Python proposals alter
-deterministic scores.
+`--proposal-type`, attach PNG mask artifacts via `--mask-artifact`, and attach
+JSON dense feature map artifacts via `--feature-artifact`. It gives `morphea
+eval --ai-proposals` a concrete ablation input without enabling model execution
+or letting Python proposals alter deterministic scores.
 
 Example:
 
@@ -42,7 +43,9 @@ cargo run -p morphea -- ai run-provider \
   --provider-arg=--proposal-type \
   --provider-arg grouping \
   --provider-arg=--mask-artifact \
-  --provider-arg fixtures/golden/mark-same-color-repeat-blocks/masks/visible_shape_000.png
+  --provider-arg fixtures/golden/mark-same-color-repeat-blocks/masks/visible_shape_000.png \
+  --provider-arg=--feature-artifact \
+  --provider-arg target/ai/example-dense-feature-map.json
 
 cargo run -p morphea -- eval fixtures/golden/mark-same-color-repeat-blocks \
   --ai-proposals /tmp/morphea-ablation-ai-proposals.json \

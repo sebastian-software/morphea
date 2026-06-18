@@ -65,6 +65,7 @@ def build_bundle(
     candidate_svg: Path | None = None,
     input_path: Path | None = None,
     mask_artifacts: Sequence[Path] | None = None,
+    feature_artifacts: Sequence[Path] | None = None,
 ) -> dict:
     proposal_artifacts = []
     if candidate_svg is not None:
@@ -72,6 +73,16 @@ def build_bundle(
             {
                 "kind": "vectorized_svg",
                 "path": str(candidate_svg.resolve()),
+                "width": None,
+                "height": None,
+                "sha256": None,
+            }
+        )
+    for feature_artifact in feature_artifacts or []:
+        proposal_artifacts.append(
+            {
+                "kind": "dense_feature_map",
+                "path": str(feature_artifact.resolve()),
                 "width": None,
                 "height": None,
                 "sha256": None,
@@ -97,6 +108,8 @@ def build_bundle(
         metadata["input_path"] = str(input_path)
     if mask_artifacts:
         metadata["mask_artifact_count"] = len(mask_artifacts)
+    if feature_artifacts:
+        metadata["feature_artifact_count"] = len(feature_artifacts)
 
     return {
         "schema_version": SCHEMA_VERSION,
@@ -175,6 +188,13 @@ def main() -> None:
         type=Path,
         help="Optional PNG mask artifact to attach to the proposal. Repeatable.",
     )
+    parser.add_argument(
+        "--feature-artifact",
+        action="append",
+        default=[],
+        type=Path,
+        help="Optional JSON dense feature map artifact to attach. Repeatable.",
+    )
     args = parser.parse_args()
     proposal_id = args.proposal_id or f"proposal_{args.proposal_type}_000"
 
@@ -189,6 +209,7 @@ def main() -> None:
                 args.candidate_svg,
                 args.input,
                 args.mask_artifact,
+                args.feature_artifact,
             ),
             indent=2,
         )
