@@ -1502,7 +1502,10 @@ impl PrimitiveFixtureSpec {
                     ("y".to_owned(), serde_json::json!(192.0)),
                     ("width".to_owned(), serde_json::json!(256.0)),
                     ("height".to_owned(), serde_json::json!(128.0)),
-                    ("source_shape_count".to_owned(), serde_json::json!(2)),
+                    (
+                        "source_shape_count".to_owned(),
+                        serde_json::json!(self.source_shape_count()),
+                    ),
                     (
                         "export_equivalence_kind".to_owned(),
                         serde_json::json!("abutting_same_color_union"),
@@ -1779,6 +1782,13 @@ impl PrimitiveFixtureSpec {
         } else {
             1
         }
+    }
+
+    fn source_shape_count(&self) -> usize {
+        self.svg_body
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .count()
     }
 
     fn unique_palette_count(&self) -> usize {
@@ -2163,6 +2173,21 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             family: "mark",
             svg_body: r##"  <rect id="source_shape_000" x="128" y="192" width="256" height="64" fill="#0969da"/>
   <rect id="source_shape_001" x="128" y="256" width="256" height="64" fill="#0969da"/>"##,
+            palette: &["#0969da"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "mark-abutting-grid-rectangles-export-equivalence",
+            title: "Grid Abutting Rectangles Export Equivalence",
+            primitive_kind: "export_equivalent_abutting_rectangles",
+            family: "mark",
+            svg_body: r##"  <rect id="source_shape_000" x="128" y="192" width="128" height="64" fill="#0969da"/>
+  <rect id="source_shape_001" x="256" y="192" width="128" height="64" fill="#0969da"/>
+  <rect id="source_shape_002" x="128" y="256" width="128" height="64" fill="#0969da"/>
+  <rect id="source_shape_003" x="256" y="256" width="128" height="64" fill="#0969da"/>"##,
             palette: &["#0969da"],
             fill: None,
             stroke: None,
@@ -2874,7 +2899,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 47);
+        assert_eq!(summary.fixture_count, 48);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
@@ -2915,7 +2940,7 @@ mod tests {
         generate_minimal_golden_set(&dir, false).unwrap();
 
         let discovered = discover_fixture_directories(&dir).unwrap();
-        assert_eq!(discovered.len(), 47);
+        assert_eq!(discovered.len(), 48);
         assert_eq!(discovered[0].fixture_id, "background-ignore-dark-ellipse");
         assert_eq!(discovered[1].fixture_id, "background-ignore-white-circle");
         assert_eq!(
@@ -2961,39 +2986,43 @@ mod tests {
         assert_eq!(discovered[18].fixture_id, "lettering-pseudo-word-bars");
         assert_eq!(
             discovered[19].fixture_id,
-            "mark-abutting-rectangles-export-equivalence"
+            "mark-abutting-grid-rectangles-export-equivalence"
         );
         assert_eq!(
             discovered[20].fixture_id,
-            "mark-abutting-rectangles-vertical-export-equivalence"
+            "mark-abutting-rectangles-export-equivalence"
         );
         assert_eq!(
             discovered[21].fixture_id,
-            "mark-same-color-nonuniform-repeat-blocks"
+            "mark-abutting-rectangles-vertical-export-equivalence"
         );
         assert_eq!(
             discovered[22].fixture_id,
+            "mark-same-color-nonuniform-repeat-blocks"
+        );
+        assert_eq!(
+            discovered[23].fixture_id,
             "mark-same-color-overlap-ambiguity"
         );
-        assert_eq!(discovered[23].fixture_id, "mark-same-color-repeat-blocks");
+        assert_eq!(discovered[24].fixture_id, "mark-same-color-repeat-blocks");
         assert_eq!(
-            discovered[24].fixture_id,
+            discovered[25].fixture_id,
             "mark-same-color-repeat-blocks-vertical"
         );
-        assert_eq!(discovered[25].fixture_id, "mark-same-color-repeat-dots");
-        assert_eq!(discovered[26].fixture_id, "mark-two-color-blocks");
+        assert_eq!(discovered[26].fixture_id, "mark-same-color-repeat-dots");
+        assert_eq!(discovered[27].fixture_id, "mark-two-color-blocks");
         assert_eq!(
-            discovered[27].fixture_id,
+            discovered[28].fixture_id,
             "material-linear-gradient-deferred"
         );
-        assert_eq!(discovered[28].fixture_id, "material-raster-island-deferred");
-        assert_eq!(discovered[29].fixture_id, "material-soft-shadow-deferred");
-        assert_eq!(discovered[30].fixture_id, "material-transparency-deferred");
-        assert_eq!(discovered[42].fixture_id, "stroke-line-butt-cap");
-        assert_eq!(discovered[43].fixture_id, "stroke-line-round-cap");
-        assert_eq!(discovered[44].fixture_id, "stroke-line-vertical-butt-cap");
-        assert_eq!(discovered[45].fixture_id, "stroke-line-vertical-round-cap");
-        assert_eq!(discovered[46].fixture_id, "stroke-polyline-round-join");
+        assert_eq!(discovered[29].fixture_id, "material-raster-island-deferred");
+        assert_eq!(discovered[30].fixture_id, "material-soft-shadow-deferred");
+        assert_eq!(discovered[31].fixture_id, "material-transparency-deferred");
+        assert_eq!(discovered[43].fixture_id, "stroke-line-butt-cap");
+        assert_eq!(discovered[44].fixture_id, "stroke-line-round-cap");
+        assert_eq!(discovered[45].fixture_id, "stroke-line-vertical-butt-cap");
+        assert_eq!(discovered[46].fixture_id, "stroke-line-vertical-round-cap");
+        assert_eq!(discovered[47].fixture_id, "stroke-polyline-round-join");
 
         let blur_bundle = FixtureBundle::load(dir.join("degradation-blur-circle")).unwrap();
         assert!(
