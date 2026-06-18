@@ -1,6 +1,7 @@
 use crate::fixtures::GroundTruth;
 use crate::schema::{
-    ArtifactKind, ArtifactRef, Metadata, SCHEMA_VERSION, default_schema_version,
+    ArtifactKind, ArtifactRef, CorrectionOperation, CorrectionOperationType, CorrectionTarget,
+    CorrectionTargetKind, Metadata, SCHEMA_VERSION, default_schema_version,
     validate_schema_version,
 };
 use image::{ImageBuffer, Rgba, imageops::FilterType};
@@ -162,6 +163,12 @@ pub fn analyze_raster_to_layer_mask_bundle(
     let opaque_visible_pixels = visible_pixels.saturating_sub(uncertain_pixels);
     let partial_alpha_ratio = ratio(uncertain_pixels, visible_pixels);
     let artifact_risk_ratio = ratio(artifact_risk_pixels, visible_pixels);
+    let correction_operations = correction_operations_for_evidence(
+        uncertain_pixels,
+        artifact_risk_pixels,
+        partial_alpha_ratio,
+        artifact_risk_ratio,
+    );
     let mut segments = Vec::with_capacity(segment_seeds.len());
     let mut overlays = vec![];
     let output_dir = output_dir.map(Path::to_path_buf);
@@ -285,7 +292,7 @@ pub fn analyze_raster_to_layer_mask_bundle(
         palette,
         segments,
         overlays,
-        correction_operations: vec![],
+        correction_operations,
         metadata: Metadata::new(),
     })
 }
@@ -296,6 +303,51 @@ fn ratio(part: u64, total: u64) -> f64 {
     } else {
         part as f64 / total as f64
     }
+}
+
+fn correction_operations_for_evidence(
+    uncertain_pixels: u64,
+    artifact_risk_pixels: u64,
+    partial_alpha_ratio: f64,
+    artifact_risk_ratio: f64,
+) -> Vec<CorrectionOperation> {
+    if uncertain_pixels == 0 && artifact_risk_pixels == 0 {
+        return vec![];
+    }
+
+    let mut metadata = Metadata::new();
+    metadata.insert(
+        "partial_alpha_pixels".to_owned(),
+        serde_json::json!(uncertain_pixels),
+    );
+    metadata.insert(
+        "artifact_risk_pixels".to_owned(),
+        serde_json::json!(artifact_risk_pixels),
+    );
+    metadata.insert(
+        "partial_alpha_ratio".to_owned(),
+        serde_json::json!(partial_alpha_ratio),
+    );
+    metadata.insert(
+        "artifact_risk_ratio".to_owned(),
+        serde_json::json!(artifact_risk_ratio),
+    );
+
+    vec![CorrectionOperation {
+        schema_version: default_schema_version(),
+        operation_id: "op_annotate_uncertainty_000".to_owned(),
+        operation_type: CorrectionOperationType::AnnotateUncertainty,
+        inputs: vec![],
+        outputs: vec![CorrectionTarget {
+            target_id: "region_artifact_risk".to_owned(),
+            kind: CorrectionTargetKind::Region,
+        }],
+        rationale: Some(
+            "Partial-alpha or palette-unassigned pixels need review before treating boundary evidence as real geometry."
+                .to_owned(),
+        ),
+        metadata,
+    }]
 }
 
 pub fn write_layer_mask_bundle(
@@ -691,6 +743,21 @@ mod tests {
     }
 
     #[test]
+    fn correction_operations_annotate_uncertainty_evidence() {
+        assert!(correction_operations_for_evidence(0, 0, 0.0, 0.0).is_empty());
+
+        let operations = correction_operations_for_evidence(2, 3, 0.2, 0.3);
+        assert_eq!(operations.len(), 1);
+        assert_eq!(
+            operations[0].operation_type,
+            CorrectionOperationType::AnnotateUncertainty
+        );
+        assert_eq!(operations[0].outputs[0].target_id, "region_artifact_risk");
+        assert_eq!(operations[0].metadata["partial_alpha_pixels"], 2);
+        assert_eq!(operations[0].metadata["artifact_risk_pixels"], 3);
+    }
+
+    #[test]
     fn image_evidence_reports_antialias_ratios() {
         let path = std::env::temp_dir().join(format!(
             "morphea-antialias-evidence-{}.png",
@@ -730,6 +797,11 @@ mod tests {
         assert_eq!(bundle.image.antialias.partial_alpha_pixels, 1);
         assert_eq!(bundle.image.antialias.partial_alpha_ratio, 1.0 / 3.0);
         assert_eq!(bundle.image.antialias.artifact_risk_ratio, 2.0 / 3.0);
+        assert_eq!(bundle.correction_operations.len(), 1);
+        assert_eq!(
+            bundle.correction_operations[0].operation_type,
+            CorrectionOperationType::AnnotateUncertainty
+        );
 
         std::fs::remove_file(path).unwrap();
     }
