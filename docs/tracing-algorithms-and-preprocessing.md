@@ -349,7 +349,7 @@ Use multiple preprocessing branches when the input quality suggests them:
 | Adaptive threshold | uneven lighting or scan contrast | alternative binary masks |
 | Morphological cleanup | tiny holes/specks below reliable size | cleanup candidates, not destructive edits |
 
-### 6. Emit a Reviewable Layer Mask Bundle
+### 6. Emit a Reviewable Layer-Mask Bundle
 
 The first review/debug stage can be a layer decomposition stored as masks and overlays:
 

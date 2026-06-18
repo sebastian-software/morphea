@@ -24,7 +24,7 @@ The engine should not rely on a global classification of the entire image. Logos
 Pipeline:
 
 ```text
-Raster Image
+Raster image
   -> normalization
   -> low-level segmentation
   -> segment graph
@@ -32,15 +32,15 @@ Raster Image
   -> per-segment style/material classification
   -> per-segment vectorization strategy
   -> cross-segment shape and layer inference
-  -> render/compare optimization loop
-  -> simplification and SVG export
+  -> renderer-verified optimization
+  -> editable SVG scene graph
 ```
 
 Rendering remains the primary visual gate: candidate SVG scenes are rasterized and compared against the original. The canonical internal evaluator should use `resvg`; browser/editor rendering samples can be added as compatibility checks. AI provides hypotheses, groupings, and semantic priors, but it does not produce final SVG code without verification.
 
 ## Technical Architecture Direction
 
-The implementation should use a Rust core with a Python AI/research layer. Rust owns the deterministic engine: raster normalization, palette and alpha analysis, connected components, Segment Graph construction, contour extraction, primitive fitting, layer inference, SVG scene modeling, rendering, metrics, CLI behavior, and stable tests.
+The implementation should use a Rust core with a Python AI/research layer. Rust owns the deterministic engine: raster normalization, palette and alpha analysis, connected components, segment graph construction, contour extraction, primitive fitting, layer inference, SVG scene modeling, rendering, metrics, CLI behavior, and stable tests.
 
 Python owns model-driven proposal generation and research iteration: SAM/DINO/Grounding-style models, embeddings, experimental grouping, synthetic-data training, notebooks, and optional proposal services. Python output should cross into the Rust core as structured proposals, not as final SVG.
 
@@ -403,7 +403,7 @@ MVP scope:
 - PNG input and SVG-rendered-raster input with alpha.
 - Layer-mask bundle output for review/debug before final SVG.
 - Palette extraction with an antialias model.
-- Connected components and Segment Graph.
+- Connected components and segment graph.
 - Path extraction for flat-fill segments.
 - Primitive fitting according to the canonical MVP primitive set in [ADR 0009](docs/adr/0009-use-shape-first-mvp-scope.md).
 - Basic compound paths, holes, counters, and cutout candidates.

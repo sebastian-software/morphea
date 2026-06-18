@@ -1,7 +1,7 @@
 # Planning Documentation Audit
 
 Date: 2026-06-18
-Status: Resolved
+Status: Resolved with verified follow-ups (see Verification Pass)
 
 This document is a point-in-time audit of Morphea's planning corpus: the
 `README.md`, the working document, the strategy notes in `docs/`, the ADRs,
@@ -67,15 +67,15 @@ This audit has been actioned as a planning hardening pass. Findings were either 
 | C1 | Accepted | Centralized the MVP primitive set through ADR 0009 and replaced duplicate lists with links. |
 | C2 | Accepted | README MVP now includes the LayerMaskBundle stage. |
 | C3 | Accepted | README points to the canonical evaluation strategy instead of maintaining a divergent metric list. |
-| C4 | Accepted | The working document now references the layer-mask stage before final SVG and aligns final export wording with the milestone plan. |
-| C5 | Accepted | Added `docs/glossary.md` for canonical boundary-object and export-profile terms. |
+| C4 | Partially accepted (completed in verification pass) | Layer-mask wording was aligned, but the duplicated Core Idea pipeline diagram still diverged (README vs working document) until the 2026-06-18 verification pass reconciled both to one canonical diagram. |
+| C5 | Partially accepted (completed in verification pass) | The glossary was added, but repo-wide casing drift remained until the 2026-06-18 verification pass cleaned the core documents (prose `segment graph`, `layer-mask bundle` spelling). Markdown heading title-case is treated as acceptable. |
 | C6 | Accepted | Added `docs/open-questions.md`; local open-question sections now point to the central tracker where appropriate. |
 | C7 | Accepted | Added glossary. |
 | C8 | Partially accepted | Added status metadata to new planning artifacts and adopted a convention: ADR/RFC/milestone/scope/tracker docs carry status; dossiers may remain date-only unless they represent decisions. |
 | C9 | Accepted | Clarified `faithful-editable` as a balancing policy, not a sixth export-profile enum. |
 | C10 | Accepted | Linked the ADR template from the ADR index and aligned rule wording with the template. |
 | D1 | Accepted | Updated VectorEZ in the landscape/index to use the validated official-site dossier instead of stale comparison-table facts. |
-| D2 | Accepted | Added dossiers for ImageTracer.js, Primitive, and LIVE Layer-wise Image Vectorization; updated research/index docs. Geometrize remains covered indirectly by the Primitive-style approximation family until a separate high-value source is found. |
+| D2 | Partially accepted | Dossiers for ImageTracer.js, Primitive, and LIVE were added and linked. Still open: a dedicated Geometrize reference, the DiffVG primary source (Li et al. 2020) in its own dossier, and promoting Im2Vec/DeepSVG into the main competitor list. |
 | D3 | Accepted | Added "as of 2026-06-17" and public/self-reported claim caveats to major commercial dossiers. |
 | D4 | Accepted | Minimized small-company personal data in the people/research lineage document; retained named public founder/research lineage only where analytically relevant. |
 | D5 | Accepted | Added explicit GPL-family reuse cautions to Potrace and AutoTrace dossiers and ADR 0027. |
@@ -89,6 +89,47 @@ This audit has been actioned as a planning hardening pass. Findings were either 
 | F3 | Accepted | ADR 0004 title and decision language now say "primary visual gate"; the renderer is no longer presented as construction truth. |
 | F4 | Accepted | README ADR rule list now matches the template/index requirements. |
 | F5 | Accepted | Added a central milestone scope map in the ADR index. |
+
+## Verification Pass
+
+Verification date: 2026-06-18
+
+An independent re-audit checked the Resolution Pass dispositions against the
+actual files. Most held and are substantial, but a few were optimistic and the
+implementation work introduced new drift. This pass corrects them.
+
+Corrected dispositions:
+
+- **C4 (pipeline diagram)** was marked Accepted, but the duplicated Core Idea
+  diagram still diverged. README and the working document now share one
+  canonical diagram ending in `renderer-verified optimization -> editable SVG
+  scene graph`, with consistent `Raster image` casing.
+- **C5 (casing)** added the glossary but left repo-wide drift. The core
+  documents were cleaned (prose `segment graph`, `layer-mask bundle` spelling).
+- **D2 (missing references)** is partial, not done: Geometrize, the DiffVG
+  primary source, and Im2Vec/DeepSVG promotion are still open.
+
+New regressions found and fixed:
+
+- **ADR index drift:** ADRs 0031-0041 were added during implementation but were
+  missing from the ADR index and milestone scope map. The index now lists all
+  41 ADRs, plus an ADR Granularity note recording that 0031-0041 are
+  finer-grained validation records and that future implementation-only
+  validations should not get their own ADR.
+- **Orphan document:** `takeover-from-old-morphea.md` had no inbound links, and
+  `implementation-progress.md` / `region-graph-reconstruction-roadmap.md` were
+  missing from the README index. All three are now linked.
+
+Still open (tracked, not yet done):
+
+- **B3 cross-links:** ADR 0029 does not yet link ADRs 0006/0012/0023 by number.
+- **D2 references:** Geometrize, the DiffVG primary source, Im2Vec/DeepSVG.
+- **C6 residue:** `competitor-gap-analysis.md` still lists "Decisions Needed"
+  that ADRs 0020-0023 already resolved.
+
+A documentation consistency check (`scripts/check_docs_consistency.py`) now runs
+in CI to catch ADR index drift and dead links automatically, so these
+invariants no longer depend on a manual pass.
 
 ---
 

@@ -50,6 +50,29 @@ ADRs are used to capture durable decisions about goals, architecture, modeling c
 | [0028](0028-use-file-subprocess-python-rust-transport.md) | Accepted | Use file/subprocess Python-Rust proposal transport |
 | [0029](0029-version-boundary-schemas-and-cli.md) | Accepted | Version boundary schemas and CLI contracts |
 | [0030](0030-define-runtime-contracts.md) | Accepted | Define runtime contracts |
+| [0031](0031-validate-scene-candidate-metrics.md) | Accepted | Validate scene candidate metrics |
+| [0032](0032-validate-ai-proposal-confidence.md) | Accepted | Validate AI proposal confidence |
+| [0033](0033-validate-scene-graph-references.md) | Accepted | Validate scene graph references |
+| [0034](0034-validate-expected-metric-gate-values.md) | Accepted | Validate expected metric gate values |
+| [0035](0035-validate-ground-truth-references.md) | Accepted | Validate ground truth references |
+| [0036](0036-validate-fixture-manifest-artifacts.md) | Accepted | Validate fixture manifest artifacts |
+| [0037](0037-validate-artifact-reference-extensions.md) | Accepted | Validate artifact reference extensions |
+| [0038](0038-reject-duplicate-fixture-ids.md) | Accepted | Reject duplicate fixture IDs |
+| [0039](0039-add-ai-proposal-validation-cli.md) | Accepted | Add AI proposal validation CLI |
+| [0040](0040-add-empty-python-proposal-provider.md) | Accepted | Add empty Python proposal provider |
+| [0041](0041-import-ai-proposals-as-report-evidence.md) | Accepted | Import AI proposals as report evidence |
+
+## ADR Granularity
+
+ADRs 0031-0041 are finer-grained schema, fixture, and AI-boundary validation
+records that were produced alongside implementation slices. They are kept for
+traceability, but they are more granular than the "use one ADR per decision,
+keep ADRs short" rule above intends, and they predate the Decision Drivers and
+date conventions used by 0001-0030.
+
+Going forward, pure implementation-only validations should be captured in code,
+tests, and the working document rather than in a dedicated ADR. Reserve ADRs for
+genuine architecture, modeling, or direction decisions with real alternatives.
 
 ## Milestone Scope Map
 
@@ -65,3 +88,4 @@ This map keeps ambitious accepted decisions tied to delivery phases.
 | M5 Strokes/repetition/lettering | 0018, 0020 |
 | M6 AI proposals | 0002, 0003, 0017, 0028 |
 | M7 Robustness/product surface | 0008, 0022, 0030 |
+| Cross-cutting hardening (schema/fixture/AI validation) | 0031, 0032, 0033, 0034, 0035, 0036, 0037, 0038, 0039, 0040, 0041 |

@@ -10,7 +10,7 @@ This document sketches how Morphea should recognize shapes and how the AI layer 
 Raster input
   -> deterministic observations
   -> proposal bank
-  -> layer mask bundle
+  -> layer-mask bundle
   -> candidate generation
   -> candidate scoring
   -> scene graph selection
@@ -336,7 +336,7 @@ After render comparison, AI can inspect high-error regions and propose:
 - deferred-material misclassification
 - raster fallback required
 
-## Layer Mask Bundle
+## Layer-Mask Bundle
 
 Before final SVG selection, Morphea should be able to emit a reviewable bundle:
 

@@ -7,6 +7,16 @@ on:
       - main
 
 jobs:
+  docs:
+    name: Docs consistency
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check documentation consistency
+        run: python3 scripts/check_docs_consistency.py
+
   smoke:
     name: Smoke
     runs-on: ubuntu-latest

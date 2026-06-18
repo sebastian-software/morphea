@@ -379,7 +379,7 @@ EvaluationReport {
 Artifacts should include:
 
 - input raster
-- layer mask bundle directory
+- layer-mask bundle directory
 - visible segment masks
 - layer hypothesis masks
 - amodal/full-shape masks
@@ -395,7 +395,7 @@ Artifacts should include:
 - JSON scene graph summary when available
 - proposal provenance summary
 
-## Layer Mask Bundle Evaluation
+## Layer-Mask Bundle Evaluation
 
 The layer-mask bundle should be evaluable independently from final SVG output.
 

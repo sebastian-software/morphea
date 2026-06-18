@@ -50,7 +50,7 @@ The low-level pipeline must compute more than color regions. It must estimate co
 
 The scoring function should penalize overfitting to unsupported small raster irregularities while still preserving real sharp details when evidence is strong.
 
-Layer mask bundles should include uncertainty overlays for artifact-vs-geometry decisions.
+Layer-mask bundles should include uncertainty overlays for artifact-vs-geometry decisions.
 
 Synthetic fixtures must include controlled rasterization, low-resolution exports, antialias variants, compression, and tiny real-vs-fake notch cases.
 
