@@ -38,11 +38,8 @@ jobs:
       - name: Run tests
         run: cargo test --workspace
 
-      - name: Regenerate fixtures
-        run: cargo run -- fixtures generate --force
-
-      - name: Check generated fixtures are committed
-        run: git diff --exit-code fixtures/golden
+      - name: Check deterministic fixture corpus
+        run: cargo run -- fixtures check --generated-output target/fixtures/check-generated --report target/fixtures/check-report.json
 
       - name: Evaluate Golden baseline
         run: cargo run -- eval smoke --baseline-vectorize --output target/eval/ci-baseline-smoke
@@ -63,6 +60,7 @@ jobs:
             target/analyze/ci-analyze-smoke/batch_report.json
             target/vectorize/ci-editable-smoke/batch_report.json
             target/vectorize/ci-editable-smoke/compatibility_sample.html
+            target/fixtures/check-report.json
             target/vectorize/ci-editable-smoke/**/report.json
             target/vectorize/ci-editable-smoke/**/scene_graph.json
             target/vectorize/ci-editable-smoke/**/region_graph.json

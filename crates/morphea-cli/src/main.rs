@@ -60,6 +60,8 @@ struct FixturesCommand {
 enum FixturesSubcommand {
     /// Generate deterministic fixtures.
     Generate(GenerateFixturesArgs),
+    /// Verify committed fixtures match deterministic generator output.
+    Check(CheckFixturesArgs),
 }
 
 #[derive(Debug, Args)]
@@ -70,6 +72,19 @@ struct GenerateFixturesArgs {
     /// Overwrite generated files if they already exist.
     #[arg(long)]
     force: bool,
+}
+
+#[derive(Debug, Args)]
+struct CheckFixturesArgs {
+    /// Fixture directory to verify against generated output.
+    #[arg(long, default_value = "fixtures/golden")]
+    fixtures: PathBuf,
+    /// Temporary output directory for deterministic generator output.
+    #[arg(long, default_value = "target/fixtures/check-generated")]
+    generated_output: PathBuf,
+    /// JSON report path for fixture drift results.
+    #[arg(long, default_value = "target/fixtures/check-report.json")]
+    report: PathBuf,
 }
 
 #[derive(Debug, Args)]
@@ -305,6 +320,7 @@ fn main() -> anyhow::Result<()> {
     match cli.command {
         Command::Fixtures(command) => match command.command {
             FixturesSubcommand::Generate(args) => generate_fixtures(args),
+            FixturesSubcommand::Check(args) => check_fixtures(args),
         },
         Command::Eval(command) => eval_command(command),
         Command::Analyze(command) => analyze_command(command),
@@ -352,6 +368,149 @@ fn generate_fixtures(_args: GenerateFixturesArgs) -> anyhow::Result<()> {
     let summary = generate_minimal_golden_set(&_args.output, _args.force)
         .with_context(|| format!("failed to generate fixtures in {}", _args.output.display()))?;
     println!("{}", serde_json::to_string_pretty(&summary)?);
+    Ok(())
+}
+
+fn check_fixtures(args: CheckFixturesArgs) -> anyhow::Result<()> {
+    if args.generated_output.exists() {
+        fs::remove_dir_all(&args.generated_output).with_context(|| {
+            format!(
+                "failed to clear generated fixture check output {}",
+                args.generated_output.display()
+            )
+        })?;
+    }
+    let generated_summary = generate_minimal_golden_set(&args.generated_output, false)
+        .with_context(|| {
+            format!(
+                "failed to generate fixture check output in {}",
+                args.generated_output.display()
+            )
+        })?;
+    let comparison = compare_fixture_directories(&args.fixtures, &args.generated_output)
+        .with_context(|| {
+            format!(
+                "failed to compare {} against {}",
+                args.fixtures.display(),
+                args.generated_output.display()
+            )
+        })?;
+    let passed = comparison.passed();
+    let report = serde_json::json!({
+        "schema_version": SCHEMA_VERSION,
+        "kind": "morphea_fixture_drift_report",
+        "command": "fixtures check",
+        "passed": passed,
+        "fixtures": &args.fixtures,
+        "generated_output": &args.generated_output,
+        "report": &args.report,
+        "fixture_count": generated_summary.fixture_count,
+        "missing_files": comparison.missing_files,
+        "unexpected_files": comparison.unexpected_files,
+        "mismatched_files": comparison.mismatched_files,
+    });
+
+    if let Some(parent) = args.report.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("failed to create {}", parent.display()))?;
+    }
+    fs::write(&args.report, serde_json::to_string_pretty(&report)?)
+        .with_context(|| format!("failed to write {}", args.report.display()))?;
+    println!("{}", serde_json::to_string_pretty(&report)?);
+
+    if passed {
+        Ok(())
+    } else {
+        anyhow::bail!("fixture drift detected; see {}", args.report.display())
+    }
+}
+
+struct FixtureDirectoryComparison {
+    missing_files: Vec<String>,
+    unexpected_files: Vec<String>,
+    mismatched_files: Vec<String>,
+}
+
+impl FixtureDirectoryComparison {
+    fn passed(&self) -> bool {
+        self.missing_files.is_empty()
+            && self.unexpected_files.is_empty()
+            && self.mismatched_files.is_empty()
+    }
+}
+
+fn compare_fixture_directories(
+    checked_root: &Path,
+    generated_root: &Path,
+) -> anyhow::Result<FixtureDirectoryComparison> {
+    let checked_files = collect_fixture_files(checked_root)
+        .with_context(|| format!("failed to collect {}", checked_root.display()))?;
+    let generated_files = collect_fixture_files(generated_root)
+        .with_context(|| format!("failed to collect {}", generated_root.display()))?;
+
+    let checked_keys = checked_files.keys().cloned().collect::<BTreeSet<_>>();
+    let generated_keys = generated_files.keys().cloned().collect::<BTreeSet<_>>();
+    let missing_files = generated_keys
+        .difference(&checked_keys)
+        .cloned()
+        .collect::<Vec<_>>();
+    let unexpected_files = checked_keys
+        .difference(&generated_keys)
+        .cloned()
+        .collect::<Vec<_>>();
+    let mut mismatched_files = Vec::new();
+
+    for relative_path in generated_keys.intersection(&checked_keys) {
+        let checked_path = checked_files
+            .get(relative_path)
+            .context("checked file disappeared during fixture comparison")?;
+        let generated_path = generated_files
+            .get(relative_path)
+            .context("generated file disappeared during fixture comparison")?;
+        if fs::read(checked_path)
+            .with_context(|| format!("failed to read {}", checked_path.display()))?
+            != fs::read(generated_path)
+                .with_context(|| format!("failed to read {}", generated_path.display()))?
+        {
+            mismatched_files.push(relative_path.clone());
+        }
+    }
+
+    Ok(FixtureDirectoryComparison {
+        missing_files,
+        unexpected_files,
+        mismatched_files,
+    })
+}
+
+fn collect_fixture_files(root: &Path) -> anyhow::Result<BTreeMap<String, PathBuf>> {
+    let mut files = BTreeMap::new();
+    collect_fixture_files_inner(root, root, &mut files)?;
+    Ok(files)
+}
+
+fn collect_fixture_files_inner(
+    root: &Path,
+    current: &Path,
+    files: &mut BTreeMap<String, PathBuf>,
+) -> anyhow::Result<()> {
+    for entry in fs::read_dir(current)
+        .with_context(|| format!("failed to read directory {}", current.display()))?
+    {
+        let entry =
+            entry.with_context(|| format!("failed to read entry in {}", current.display()))?;
+        let path = entry.path();
+        if path.is_dir() {
+            collect_fixture_files_inner(root, &path, files)?;
+        } else if path.is_file() {
+            let relative_path = path
+                .strip_prefix(root)
+                .with_context(|| format!("failed to relativize {}", path.display()))?
+                .to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "/");
+            files.insert(relative_path, path);
+        }
+    }
     Ok(())
 }
 
@@ -2266,6 +2425,33 @@ mod tests {
         let written: serde_json::Value =
             serde_json::from_slice(&fs::read(&report_path).unwrap()).unwrap();
         assert_eq!(written["kind"], "morphea_smoke_batch_report");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn fixture_directory_comparison_reports_drift() {
+        let dir =
+            std::env::temp_dir().join(format!("morphea-fixture-drift-test-{}", std::process::id()));
+        if dir.exists() {
+            fs::remove_dir_all(&dir).unwrap();
+        }
+        let checked = dir.join("checked");
+        let generated = dir.join("generated");
+        fs::create_dir_all(checked.join("nested")).unwrap();
+        fs::create_dir_all(generated.join("nested")).unwrap();
+        fs::write(checked.join("same.txt"), b"same").unwrap();
+        fs::write(generated.join("same.txt"), b"same").unwrap();
+        fs::write(checked.join("different.txt"), b"old").unwrap();
+        fs::write(generated.join("different.txt"), b"new").unwrap();
+        fs::write(checked.join("unexpected.txt"), b"unexpected").unwrap();
+        fs::write(generated.join("nested/missing.txt"), b"missing").unwrap();
+
+        let comparison = compare_fixture_directories(&checked, &generated).unwrap();
+
+        assert!(!comparison.passed());
+        assert_eq!(comparison.missing_files, vec!["nested/missing.txt"]);
+        assert_eq!(comparison.unexpected_files, vec!["unexpected.txt"]);
+        assert_eq!(comparison.mismatched_files, vec!["different.txt"]);
         fs::remove_dir_all(&dir).unwrap();
     }
 
