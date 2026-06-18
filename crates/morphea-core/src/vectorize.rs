@@ -106,6 +106,16 @@ pub fn vectorize_visible_alpha_editable(
     if let Some(ring) = detect_concentric_circle_ring(&mask, width, height) {
         return Ok(circle_ring_vectorization(width, height, fill, ring));
     }
+    if let Some(star) = detect_upright_star(&mask, width, height) {
+        return Ok(named_polygon_vectorization(
+            width,
+            height,
+            fill,
+            &star,
+            "star",
+            "editable_star",
+        ));
+    }
     if let Some(pentagon) = detect_upright_pentagon(&mask, width, height) {
         return Ok(polygon_vectorization(width, height, fill, &pentagon));
     }
@@ -554,6 +564,27 @@ fn polygon_vectorization(
     fill: [u8; 4],
     points: &[Point],
 ) -> BaselineVectorization {
+    let kind = if is_rotated_rectangle(points) {
+        "rotated_rectangle"
+    } else {
+        "polygon"
+    };
+    let scene_id = if is_rotated_rectangle(points) {
+        "editable_rotated_rectangle"
+    } else {
+        "editable_polygon"
+    };
+    named_polygon_vectorization(canvas_width, canvas_height, fill, points, kind, scene_id)
+}
+
+fn named_polygon_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    fill: [u8; 4],
+    points: &[Point],
+    kind: &str,
+    scene_id: &str,
+) -> BaselineVectorization {
     let point_data = points
         .iter()
         .map(|point| format!("{},{}", point.x, point.y))
@@ -568,21 +599,7 @@ fn polygon_vectorization(
         svg,
         path_count: 1,
         node_count: points.len() as u32,
-        scene_graph: scene_graph(
-            if is_rotated_rectangle(points) {
-                "editable_rotated_rectangle"
-            } else {
-                "editable_polygon"
-            },
-            vec![scene_node(
-                "node_000",
-                if is_rotated_rectangle(points) {
-                    "rotated_rectangle"
-                } else {
-                    "polygon"
-                },
-            )],
-        ),
+        scene_graph: scene_graph(scene_id, vec![scene_node("node_000", kind)]),
     }
 }
 
@@ -857,6 +874,42 @@ fn detect_upright_pentagon(mask: &[u8], width: u32, height: u32) -> Option<Vec<P
     ];
 
     if polygon_matches_mask(mask, width, height, &points, 0.25, 0.01) {
+        Some(points)
+    } else {
+        None
+    }
+}
+
+fn detect_upright_star(mask: &[u8], width: u32, height: u32) -> Option<Vec<Point>> {
+    let (rect, visible) = visible_bounding_rect(mask, width, height)?;
+    if rect.width < 64 || rect.height < 64 {
+        return None;
+    }
+
+    let aspect = f64::from(rect.width) / f64::from(rect.height);
+    let fill_ratio = visible as f64 / (f64::from(rect.width) * f64::from(rect.height));
+    if !(1.0..=1.14).contains(&aspect) || !(0.32..=0.52).contains(&fill_ratio) {
+        return None;
+    }
+
+    let x = f64::from(rect.x);
+    let y = f64::from(rect.y);
+    let w = f64::from(rect.width);
+    let h = f64::from(rect.height);
+    let points = vec![
+        point_from_f64(x + w * 0.5, y),
+        point_from_f64(x + w * 0.625, y + h * 0.378),
+        point_from_f64(x + w, y + h * 0.384),
+        point_from_f64(x + w * 0.699, y + h * 0.622),
+        point_from_f64(x + w * 0.807, y + h),
+        point_from_f64(x + w * 0.5, y + h * 0.774),
+        point_from_f64(x + w * 0.193, y + h),
+        point_from_f64(x + w * 0.301, y + h * 0.622),
+        point_from_f64(x, y + h * 0.384),
+        point_from_f64(x + w * 0.375, y + h * 0.378),
+    ];
+
+    if polygon_matches_mask(mask, width, height, &points, 0.25, 0.012) {
         Some(points)
     } else {
         None
@@ -1758,6 +1811,27 @@ mod tests {
     }
 
     #[test]
+    fn detects_upright_star() {
+        let width = 512;
+        let height = 512;
+        let star = vec![
+            Point { x: 256, y: 72 },
+            Point { x: 300, y: 196 },
+            Point { x: 432, y: 198 },
+            Point { x: 326, y: 276 },
+            Point { x: 364, y: 400 },
+            Point { x: 256, y: 326 },
+            Point { x: 148, y: 400 },
+            Point { x: 186, y: 276 },
+            Point { x: 80, y: 198 },
+            Point { x: 212, y: 196 },
+        ];
+        let mask = rasterize_polygon_mask(width, height, &star);
+        let detected = detect_upright_star(&mask, width, height).unwrap();
+        assert_eq!(detected.len(), 10);
+    }
+
+    #[test]
     fn does_not_classify_rectangle_as_pentagon() {
         let width = 16;
         let height = 16;
@@ -1768,6 +1842,41 @@ mod tests {
             }
         }
         assert!(detect_upright_pentagon(&mask, width, height).is_none());
+    }
+
+    #[test]
+    fn does_not_classify_pentagon_as_star() {
+        let width = 512;
+        let height = 512;
+        let pentagon = vec![
+            Point { x: 256, y: 88 },
+            Point { x: 416, y: 204 },
+            Point { x: 354, y: 392 },
+            Point { x: 158, y: 392 },
+            Point { x: 96, y: 204 },
+        ];
+        let mask = rasterize_polygon_mask(width, height, &pentagon);
+        assert!(detect_upright_star(&mask, width, height).is_none());
+    }
+
+    #[test]
+    fn classifies_named_polygon_as_star() {
+        let points = vec![
+            Point { x: 4, y: 0 },
+            Point { x: 5, y: 3 },
+            Point { x: 8, y: 3 },
+            Point { x: 6, y: 5 },
+            Point { x: 7, y: 8 },
+            Point { x: 4, y: 6 },
+            Point { x: 1, y: 8 },
+            Point { x: 2, y: 5 },
+            Point { x: 0, y: 3 },
+            Point { x: 3, y: 3 },
+        ];
+        let vectorization =
+            named_polygon_vectorization(8, 8, [251, 133, 0, 255], &points, "star", "editable_star");
+        assert_eq!(vectorization.node_count, 10);
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "star");
     }
 
     #[test]
