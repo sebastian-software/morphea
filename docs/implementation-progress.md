@@ -65,6 +65,10 @@ Current status update: fixture manifests now validate artifact file extensions,
 positive raster dimensions, and unique raster sizes before artifact existence
 checks.
 
+Current status update: fixture manifests now also validate each `ArtifactRef`
+extension against its `ArtifactKind`, so SVG, PNG, and JSON artifacts cannot be
+misdeclared silently.
+
 ### Should expected metric values be numeric now?
 
 Only for self-render gates. The generated `expected_metrics.json` files use strict `0.0` thresholds for `pixel_error`, `edge_error`, and `local_max_error` because the fixture raster is rendered from `source.svg`. Structural and editability thresholds remain `null` until M1/M3 produce real baseline measurements.

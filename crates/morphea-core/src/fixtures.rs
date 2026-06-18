@@ -192,6 +192,9 @@ impl FixtureManifest {
                 });
             }
         }
+        for artifact in &self.artifacts {
+            validate_artifact_ref_extension(artifact)?;
+        }
 
         Ok(())
     }
@@ -210,6 +213,37 @@ fn require_extension(
             path: path.to_owned(),
             extension,
         })
+    }
+}
+
+fn validate_artifact_ref_extension(artifact: &ArtifactRef) -> Result<(), SchemaError> {
+    let (kind, extension) = artifact_kind_extension(&artifact.kind);
+    if artifact.path.ends_with(extension) {
+        Ok(())
+    } else {
+        Err(SchemaError::InvalidArtifactRefExtension {
+            kind,
+            path: artifact.path.clone(),
+            extension,
+        })
+    }
+}
+
+fn artifact_kind_extension(kind: &ArtifactKind) -> (&'static str, &'static str) {
+    match kind {
+        ArtifactKind::SourceSvg => ("source_svg", ".svg"),
+        ArtifactKind::InputRaster => ("input_raster", ".png"),
+        ArtifactKind::PreviewRaster => ("preview_raster", ".png"),
+        ArtifactKind::GroundTruth => ("ground_truth", ".json"),
+        ArtifactKind::ExpectedMetrics => ("expected_metrics", ".json"),
+        ArtifactKind::EvaluationReport => ("evaluation_report", ".json"),
+        ArtifactKind::RenderedRaster => ("rendered_raster", ".png"),
+        ArtifactKind::VectorizedSvg => ("vectorized_svg", ".svg"),
+        ArtifactKind::LayerMaskBundle => ("layer_mask_bundle", ".json"),
+        ArtifactKind::SceneGraph => ("scene_graph", ".json"),
+        ArtifactKind::AiProposalBundle => ("ai_proposal_bundle", ".json"),
+        ArtifactKind::Heatmap => ("heatmap", ".png"),
+        ArtifactKind::EdgeDiff => ("edge_diff", ".png"),
     }
 }
 
@@ -1117,6 +1151,28 @@ mod tests {
             SchemaError::InvalidFixtureFileExtension {
                 field: "source_svg",
                 extension: ".svg",
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn fixture_manifest_rejects_invalid_artifact_ref_extensions() {
+        let mut manifest = primitive_manifest();
+        manifest.artifacts.push(ArtifactRef {
+            kind: ArtifactKind::SceneGraph,
+            path: "scene_graph.svg".to_owned(),
+            width: None,
+            height: None,
+            sha256: None,
+        });
+
+        let err = manifest.validate().unwrap_err();
+        assert!(matches!(
+            err,
+            SchemaError::InvalidArtifactRefExtension {
+                kind: "scene_graph",
+                extension: ".json",
                 ..
             }
         ));

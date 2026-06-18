@@ -43,6 +43,12 @@ pub enum SchemaError {
         path: String,
         extension: &'static str,
     },
+    #[error("artifact kind `{kind}` path `{path}` must end with `{extension}`")]
+    InvalidArtifactRefExtension {
+        kind: &'static str,
+        path: String,
+        extension: &'static str,
+    },
     #[error("fixture raster input `{path}` dimensions must be positive")]
     InvalidFixtureRasterDimensions { path: String },
     #[error("duplicate fixture raster size {width}x{height}")]
