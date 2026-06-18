@@ -3217,8 +3217,13 @@ fn detect_solid_axis_aligned_ellipse(mask: &[u8], width: u32, height: u32) -> Op
     }
 
     let mismatch_ratio = mismatches as f64 / union as f64;
+    let max_mismatch_ratio = if rect.width < 64 || rect.height < 64 {
+        0.09
+    } else {
+        0.08
+    };
     let fill_ratio = visible as f64 / (f64::from(rect.width) * f64::from(rect.height));
-    if mismatch_ratio <= 0.08 && (0.65..=0.86).contains(&fill_ratio) {
+    if mismatch_ratio <= max_mismatch_ratio && (0.65..=0.86).contains(&fill_ratio) {
         Some(ellipse)
     } else {
         None
@@ -4787,6 +4792,31 @@ mod tests {
                 })
             })
             .collect();
+        assert!(detect_solid_axis_aligned_ellipse(&mask, width, height).is_some());
+    }
+
+    #[test]
+    fn detects_small_axis_aligned_ellipse_with_raster_tolerance() {
+        let width = 48;
+        let height = 48;
+        let ellipse = Ellipse {
+            cx: 24.0,
+            cy: 24.0,
+            rx: 24.0,
+            ry: 24.0,
+        };
+        let mask: Vec<u8> = (0..height)
+            .flat_map(|y| {
+                (0..width).map(move |x| {
+                    if point_inside_ellipse(x, y, ellipse, -0.04) {
+                        255
+                    } else {
+                        0
+                    }
+                })
+            })
+            .collect();
+
         assert!(detect_solid_axis_aligned_ellipse(&mask, width, height).is_some());
     }
 
