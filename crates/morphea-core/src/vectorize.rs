@@ -1,3 +1,4 @@
+use crate::schema::{Metadata, SceneGraph, SceneNode, default_schema_version};
 use std::{collections::BTreeMap, path::Path};
 use thiserror::Error;
 
@@ -45,11 +46,12 @@ struct AxisAlignedStroke {
     width: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BaselineVectorization {
     pub svg: String,
     pub path_count: u32,
     pub node_count: u32,
+    pub scene_graph: SceneGraph,
 }
 
 pub fn vectorize_visible_alpha_to_svg(
@@ -134,6 +136,7 @@ fn color_segment_baseline_from_rgba(
             ),
             path_count: 0,
             node_count: 0,
+            scene_graph: scene_graph("empty", vec![]),
         };
     }
 
@@ -168,6 +171,12 @@ fn color_segment_baseline_from_rgba(
         svg,
         path_count,
         node_count,
+        scene_graph: scene_graph(
+            "faithful_color_segments",
+            (0..path_count)
+                .map(|index| scene_node(&format!("node_{index:03}"), "path"))
+                .collect(),
+        ),
     }
 }
 
@@ -220,6 +229,12 @@ fn color_segment_editable_from_rgba(
         svg,
         path_count,
         node_count,
+        scene_graph: scene_graph(
+            "editable_color_segments",
+            (0..path_count)
+                .map(|index| scene_node(&format!("node_{index:03}"), "shape"))
+                .collect(),
+        ),
     }
 }
 
@@ -266,6 +281,13 @@ fn contour_baseline_from_mask(
         svg,
         path_count,
         node_count,
+        scene_graph: scene_graph(
+            "faithful_contour",
+            (!paths.is_empty())
+                .then(|| scene_node("node_000", "path"))
+                .into_iter()
+                .collect(),
+        ),
     }
 }
 
@@ -284,6 +306,10 @@ fn rect_vectorization(
         svg,
         path_count: 1,
         node_count: 4,
+        scene_graph: scene_graph(
+            "editable_rectangle",
+            vec![scene_node("node_000", "rectangle")],
+        ),
     }
 }
 
@@ -320,6 +346,10 @@ fn rounded_rect_vectorization(
         svg,
         path_count: 1,
         node_count: 8,
+        scene_graph: scene_graph(
+            "editable_rounded_rectangle",
+            vec![scene_node("node_000", "rounded_rectangle")],
+        ),
     }
 }
 
@@ -346,6 +376,7 @@ fn axis_aligned_stroke_vectorization(
         svg,
         path_count: 1,
         node_count: 2,
+        scene_graph: scene_graph("editable_stroke", vec![scene_node("node_000", "stroke")]),
     }
 }
 
@@ -389,6 +420,21 @@ fn ellipse_vectorization(
         svg,
         path_count: 1,
         node_count: 4,
+        scene_graph: scene_graph(
+            if (ellipse.rx - ellipse.ry).abs() < 0.001 {
+                "editable_circle"
+            } else {
+                "editable_ellipse"
+            },
+            vec![scene_node(
+                "node_000",
+                if (ellipse.rx - ellipse.ry).abs() < 0.001 {
+                    "circle"
+                } else {
+                    "ellipse"
+                },
+            )],
+        ),
     }
 }
 
@@ -432,6 +478,7 @@ fn circle_ring_vectorization(
         svg,
         path_count: 1,
         node_count: 8,
+        scene_graph: scene_graph("editable_ring", vec![scene_node("node_000", "ring")]),
     }
 }
 
@@ -455,6 +502,26 @@ fn polygon_vectorization(
         svg,
         path_count: 1,
         node_count: points.len() as u32,
+        scene_graph: scene_graph("editable_polygon", vec![scene_node("node_000", "polygon")]),
+    }
+}
+
+fn scene_graph(scene_id: &str, nodes: Vec<SceneNode>) -> SceneGraph {
+    SceneGraph {
+        schema_version: default_schema_version(),
+        scene_id: scene_id.to_owned(),
+        nodes,
+        groups: vec![],
+        metadata: Metadata::new(),
+    }
+}
+
+fn scene_node(node_id: &str, kind: &str) -> SceneNode {
+    SceneNode {
+        node_id: node_id.to_owned(),
+        kind: kind.to_owned(),
+        parent_group: None,
+        metadata: Metadata::new(),
     }
 }
 
@@ -1183,6 +1250,18 @@ mod tests {
         let vectorization = color_segment_baseline_from_rgba(&raw, 4, 1, 0);
         assert_eq!(vectorization.path_count, 2);
         assert_eq!(vectorization.node_count, 8);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "faithful_color_segments"
+        );
+        assert_eq!(vectorization.scene_graph.nodes.len(), 2);
+        assert!(
+            vectorization
+                .scene_graph
+                .nodes
+                .iter()
+                .all(|node| node.kind == "path")
+        );
         assert!(vectorization.svg.contains(r##"fill="#1f6feb""##));
         assert!(vectorization.svg.contains(r##"fill="#d73a49""##));
     }
@@ -1195,6 +1274,18 @@ mod tests {
         let vectorization = color_segment_editable_from_rgba(&raw, 4, 1, 0);
         assert_eq!(vectorization.path_count, 2);
         assert_eq!(vectorization.node_count, 8);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_color_segments"
+        );
+        assert_eq!(vectorization.scene_graph.nodes.len(), 2);
+        assert!(
+            vectorization
+                .scene_graph
+                .nodes
+                .iter()
+                .all(|node| node.kind == "shape")
+        );
         assert!(vectorization.svg.contains("<rect"));
         assert!(!vectorization.svg.contains("<path"));
     }

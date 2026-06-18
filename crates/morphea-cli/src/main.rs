@@ -11,6 +11,7 @@ use morphea_core::{
         LayerMaskBundle, LayerMaskOptions, analyze_raster_to_layer_mask_bundle,
         attach_visible_iou_from_ground_truth, write_layer_mask_bundle,
     },
+    schema::{ArtifactKind, ArtifactRef},
     vectorize::{vectorize_visible_alpha_baseline, vectorize_visible_alpha_editable},
 };
 use std::{fs, path::PathBuf};
@@ -560,18 +561,33 @@ fn vectorize_to_output(
     }
     fs::write(output, &vectorization.svg)
         .with_context(|| format!("failed to write {}", output.display()))?;
+    let scene_graph_path = output.with_file_name("scene_graph.json");
+    fs::write(
+        &scene_graph_path,
+        serde_json::to_string_pretty(&vectorization.scene_graph)?,
+    )
+    .with_context(|| format!("failed to write {}", scene_graph_path.display()))?;
     let comparison =
         compare_svg_to_raster(&vectorization.svg, input, artifacts.map(PathBuf::as_path))
             .with_context(|| "failed to compare vectorized output against input raster")?;
+    let mut artifacts = comparison.artifacts;
+    artifacts.push(ArtifactRef {
+        kind: ArtifactKind::SceneGraph,
+        path: scene_graph_path.display().to_string(),
+        width: None,
+        height: None,
+        sha256: None,
+    });
     let summary = serde_json::json!({
             "output": output,
+            "scene_graph": scene_graph_path,
             "profile": vectorize_profile_name(profile),
             "render_metrics": comparison.metrics,
             "editability_metrics": {
                 "path_count": vectorization.path_count,
                 "node_count": vectorization.node_count,
             },
-            "artifacts": comparison.artifacts,
+            "artifacts": artifacts,
     });
     Ok(VectorizeOutput {
         summary,
