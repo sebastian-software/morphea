@@ -1062,6 +1062,11 @@ the compatibility sample, and the demo gallery. It is the current HTML entry
 point for the bundled deterministic run; the existing `vectorize smoke`
 `demo_gallery.html` remains the curated input/output reconstruction gallery.
 
+Current status update: the deterministic HTML report now mirrors the vectorize
+demo-gallery sample count, pass/fail count, and selected family distribution in
+its top summary area, so reviewers can see whether the product-through slice is
+healthy before opening the gallery itself.
+
 Current status update: Smoke `batch_report.json` artifacts now include
 `engine_version` plus a `producer` block naming the CLI producer and version.
 This keeps CI/API consumers from having to infer which executable produced a

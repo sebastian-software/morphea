@@ -701,6 +701,7 @@ fn deterministic_test_html_report(report: &serde_json::Value) -> String {
     let approved_samples =
         qualitative_release_gate.and_then(|gate| gate.get("approved_sample_count"));
     let sample_count = qualitative_release_gate.and_then(|gate| gate.get("sample_count"));
+    let demo_gallery_summary = deterministic_report_demo_gallery_summary(report);
 
     let mut html = String::from(
         r#"<!doctype html>
@@ -722,6 +723,8 @@ h1 { font-size: 24px; margin: 0 0 10px; }
 .metric { border: 1px solid #d8e1ec; background: #fff; border-radius: 6px; padding: 10px; }
 .metric dt { color: #667386; font-size: 12px; margin-bottom: 4px; }
 .metric dd { margin: 0; font-size: 16px; font-variant-numeric: tabular-nums; }
+.family-strip { display: flex; gap: 6px; flex-wrap: wrap; margin: -4px 0 16px; }
+.family-chip { border: 1px solid #d8e1ec; background: #fff; border-radius: 6px; padding: 5px 7px; font-size: 12px; color: #526070; }
 table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #d8e1ec; border-radius: 6px; overflow: hidden; }
 th, td { border-bottom: 1px solid #e5ebf2; padding: 9px 10px; text-align: left; font-size: 13px; vertical-align: top; }
 th { color: #526070; font-weight: 600; background: #eef3f8; }
@@ -757,7 +760,33 @@ a:hover { text-decoration: underline; }
         "sample count",
         deterministic_report_display_value(sample_count),
     );
-    html.push_str("</section>\n<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">failed cases</th><th class=\"num\">failed gates</th><th>artifacts</th></tr></thead>\n<tbody>\n");
+    push_report_metric(
+        &mut html,
+        "demo samples",
+        deterministic_demo_sample_count(demo_gallery_summary),
+    );
+    push_report_metric(
+        &mut html,
+        "demo passed",
+        deterministic_report_display_value(
+            demo_gallery_summary.and_then(|summary| summary.get("passed_count")),
+        ),
+    );
+    push_report_metric(
+        &mut html,
+        "demo failed",
+        deterministic_report_display_value(
+            demo_gallery_summary.and_then(|summary| summary.get("failed_count")),
+        ),
+    );
+    push_report_metric(
+        &mut html,
+        "demo families",
+        deterministic_demo_family_count(demo_gallery_summary),
+    );
+    html.push_str("</section>\n");
+    push_report_demo_family_chips(&mut html, demo_gallery_summary);
+    html.push_str("<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">failed cases</th><th class=\"num\">failed gates</th><th>artifacts</th></tr></thead>\n<tbody>\n");
 
     if let Some(phases) = report.get("phases").and_then(serde_json::Value::as_array) {
         for phase in phases {
@@ -804,6 +833,62 @@ a:hover { text-decoration: underline; }
 
     html.push_str("</tbody>\n</table>\n</main>\n</body>\n</html>\n");
     html
+}
+
+fn deterministic_report_demo_gallery_summary(
+    report: &serde_json::Value,
+) -> Option<&serde_json::Value> {
+    report
+        .get("phases")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|phases| {
+            phases
+                .iter()
+                .find_map(|phase| phase.get("demo_gallery_summary"))
+        })
+}
+
+fn deterministic_demo_sample_count(summary: Option<&serde_json::Value>) -> String {
+    let selected = summary.and_then(|summary| summary.get("selected_sample_count"));
+    let available = summary.and_then(|summary| summary.get("available_sample_count"));
+    match (
+        selected.and_then(serde_json::Value::as_u64),
+        available.and_then(serde_json::Value::as_u64),
+    ) {
+        (Some(selected), Some(available)) => format!("{selected} / {available}"),
+        _ => deterministic_report_display_value(selected),
+    }
+}
+
+fn deterministic_demo_family_count(summary: Option<&serde_json::Value>) -> String {
+    summary
+        .and_then(|summary| summary.get("families"))
+        .and_then(serde_json::Value::as_array)
+        .map(|families| families.len().to_string())
+        .unwrap_or_else(|| "n/a".to_owned())
+}
+
+fn push_report_demo_family_chips(html: &mut String, summary: Option<&serde_json::Value>) {
+    let Some(families) = summary
+        .and_then(|summary| summary.get("families"))
+        .and_then(serde_json::Value::as_array)
+    else {
+        return;
+    };
+    if families.is_empty() {
+        return;
+    }
+    html.push_str("<section class=\"family-strip\" aria-label=\"Demo gallery families\">\n");
+    for family_record in families {
+        let family = deterministic_report_display_value(family_record.get("family"));
+        let sample_count = deterministic_report_display_value(family_record.get("sample_count"));
+        html.push_str(&format!(
+            "<span class=\"family-chip\">{}: {}</span>\n",
+            escape_html(&family),
+            escape_html(&sample_count)
+        ));
+    }
+    html.push_str("</section>\n");
 }
 
 fn push_report_metric(html: &mut String, label: &str, value: String) {
@@ -5920,9 +6005,14 @@ mod tests {
         }));
         let vectorize_demo_gallery_summary = serde_json::json!({
             "path": "target/test/deterministic/vectorize-editable-smoke/demo_gallery.html",
-            "selected_sample_count": 24,
-            "passed_count": 24,
+            "available_sample_count": 217,
+            "selected_sample_count": 30,
+            "passed_count": 30,
             "failed_count": 0,
+            "families": [
+                {"family": "mark", "sample_count": 12},
+                {"family": "primitive", "sample_count": 3},
+            ],
         });
         let report = deterministic_test_report(
             &args,
@@ -6013,7 +6103,7 @@ mod tests {
         );
         assert_eq!(
             phases[4]["demo_gallery_summary"]["selected_sample_count"],
-            24
+            30
         );
         assert_eq!(phases[4]["demo_gallery_summary"]["failed_count"], 0);
         assert_eq!(phases[4]["elapsed_ms"], 5);
@@ -6065,6 +6155,16 @@ mod tests {
                     "batch_report": "target/test/deterministic/vectorize-editable-smoke/batch_report.json",
                     "compatibility_sample": "target/test/deterministic/vectorize-editable-smoke/compatibility_sample.html",
                     "demo_gallery": "target/test/deterministic/vectorize-editable-smoke/demo_gallery.html",
+                    "demo_gallery_summary": {
+                        "available_sample_count": 217,
+                        "selected_sample_count": 30,
+                        "passed_count": 30,
+                        "failed_count": 0,
+                        "families": [
+                            {"family": "mark", "sample_count": 12},
+                            {"family": "primitive", "sample_count": 3},
+                        ],
+                    },
                     "summary": {
                         "fixture_count": 111,
                         "input_count": 227,
@@ -6083,6 +6183,11 @@ mod tests {
         assert!(html.contains("eval_baseline_smoke"));
         assert!(html.contains("<td class=\"num\">111</td>"));
         assert!(html.contains("<td class=\"num\">227</td>"));
+        assert!(html.contains("<dt>demo samples</dt><dd>30 / 217</dd>"));
+        assert!(html.contains("<dt>demo passed</dt><dd>30</dd>"));
+        assert!(html.contains("<dt>demo failed</dt><dd>0</dd>"));
+        assert!(html.contains("<dt>demo families</dt><dd>2</dd>"));
+        assert!(html.contains("mark: 12"));
         assert!(html.contains("href=\"fixtures/check-report.json\""));
         assert!(html.contains("href=\"eval-baseline-smoke/batch_report.json\""));
         assert!(html.contains("href=\"vectorize-editable-smoke/compatibility_sample.html\""));
