@@ -3132,6 +3132,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         vectorize_demo_gallery_summary(&demo_gallery, args.profile, &demo_samples);
     let family_summary = smoke_family_summary(&family_records);
     let gate_summary = smoke_gate_summary(&gate_records);
+    let timing_summary = smoke_timing_summary(&timing_records);
     let review_index = write_vectorize_smoke_index(
         &args.output,
         args.profile,
@@ -3144,6 +3145,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
             demo_gallery_summary: &demo_gallery_summary,
             family_summary: &family_summary,
             gate_summary: &gate_summary,
+            timing_summary: &timing_summary,
             failed_cases: &failed_index_cases,
         },
     )?;
@@ -3196,7 +3198,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         "stroke_detail_summary": smoke_stroke_detail_summary(&stroke_detail_records),
         "same_color_ambiguity_summary": smoke_same_color_ambiguity_summary(&same_color_ambiguity_records),
         "export_equivalence_summary": smoke_export_equivalence_summary(&export_equivalence_records),
-        "timing_summary": smoke_timing_summary(&timing_records),
+        "timing_summary": timing_summary,
         "failed": failed,
         "fixtures": results,
     });
@@ -4684,6 +4686,7 @@ struct VectorizeSmokeIndexArtifacts<'a> {
     demo_gallery_summary: &'a serde_json::Value,
     family_summary: &'a [serde_json::Value],
     gate_summary: &'a serde_json::Value,
+    timing_summary: &'a serde_json::Value,
     failed_cases: &'a [VectorizeSmokeFailedCase],
 }
 
@@ -4751,6 +4754,12 @@ h1 { font-size: 24px; margin: 0 0 6px; }
 .gate-summary th, .gate-summary td { border-top: 1px solid #edf1f5; padding: 5px 6px; }
 .gate-summary td { font-variant-numeric: tabular-nums; }
 .gate-summary tr.failed td:first-child { color: #991b1b; font-weight: 650; }
+.timing-summary { margin: 0 0 14px; border: 1px solid #d8e1ec; background: #fff; border-radius: 6px; padding: 10px 12px; }
+.timing-summary summary { cursor: pointer; font-size: 13px; font-weight: 650; }
+.timing-summary table { width: 100%; margin-top: 9px; border-collapse: collapse; font-size: 12px; }
+.timing-summary th { text-align: left; color: #667386; font-weight: 650; }
+.timing-summary th, .timing-summary td { border-top: 1px solid #edf1f5; padding: 5px 6px; }
+.timing-summary td { font-variant-numeric: tabular-nums; }
 .links { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
 .link-card { display: block; border: 1px solid #cfd8e3; background: #fff; border-radius: 6px; padding: 12px; color: #172033; text-decoration: none; }
 .link-card:hover { border-color: #0b63ce; }
@@ -4819,6 +4828,31 @@ h1 { font-size: 24px; margin: 0 0 6px; }
         "gate failed",
         deterministic_report_display_value(artifacts.gate_summary.get("failed_gate_count")),
     );
+    push_demo_stat(
+        &mut html,
+        "measured",
+        deterministic_report_display_value(artifacts.timing_summary.get("measured_count")),
+    );
+    push_demo_stat(
+        &mut html,
+        "skipped",
+        deterministic_report_display_value(artifacts.timing_summary.get("skipped_count")),
+    );
+    push_demo_stat(
+        &mut html,
+        "total ms",
+        deterministic_report_display_value(artifacts.timing_summary.get("total_elapsed_ms")),
+    );
+    push_demo_stat(
+        &mut html,
+        "avg ms",
+        deterministic_report_display_value(artifacts.timing_summary.get("average_elapsed_ms")),
+    );
+    push_demo_stat(
+        &mut html,
+        "max ms",
+        deterministic_report_display_value(artifacts.timing_summary.get("max_elapsed_ms")),
+    );
     html.push_str("</section>\n");
     if !artifacts.failed_cases.is_empty() {
         html.push_str("<section class=\"failed-cases\" aria-label=\"Failed cases\">\n");
@@ -4842,6 +4876,7 @@ h1 { font-size: 24px; margin: 0 0 6px; }
     }
     push_vectorize_family_summary(&mut html, artifacts.family_summary);
     push_vectorize_gate_summary(&mut html, artifacts.gate_summary);
+    push_vectorize_timing_summary(&mut html, artifacts.timing_summary);
     html.push_str("<section class=\"links\" aria-label=\"Smoke artifacts\">\n");
     html.push_str(&format!(
         "<a class=\"link-card\" href=\"{}\"><strong>Batch report</strong><span>Machine-readable smoke summary and per-fixture results.</span></a>\n",
@@ -4971,6 +5006,39 @@ fn push_vectorize_gate_summary(html: &mut String, gate_summary: &serde_json::Val
             escape_html(&deterministic_report_display_value(
                 check.get("skipped_count")
             ))
+        ));
+    }
+    html.push_str("</tbody></table>\n</details>\n");
+}
+
+fn push_vectorize_timing_summary(html: &mut String, timing_summary: &serde_json::Value) {
+    let case_count = deterministic_report_display_value(timing_summary.get("case_count"));
+    if case_count == "n/a" {
+        return;
+    }
+
+    let average_elapsed_ms =
+        deterministic_report_display_value(timing_summary.get("average_elapsed_ms"));
+    let max_elapsed_ms = deterministic_report_display_value(timing_summary.get("max_elapsed_ms"));
+    html.push_str(&format!(
+        "<details class=\"timing-summary\" open><summary>Timing: {} cases, avg {} ms, max {} ms</summary>\n",
+        escape_html(&case_count),
+        escape_html(&average_elapsed_ms),
+        escape_html(&max_elapsed_ms)
+    ));
+    html.push_str("<table><thead><tr><th>metric</th><th>value</th></tr></thead><tbody>\n");
+    for (label, key) in [
+        ("measured cases", "measured_count"),
+        ("skipped cases", "skipped_count"),
+        ("total elapsed ms", "total_elapsed_ms"),
+        ("average elapsed ms", "average_elapsed_ms"),
+        ("max elapsed ms", "max_elapsed_ms"),
+        ("render calls", "render_calls_total"),
+    ] {
+        html.push_str(&format!(
+            "<tr><td>{}</td><td>{}</td></tr>\n",
+            escape_html(label),
+            escape_html(&deterministic_report_display_value(timing_summary.get(key)))
         ));
     }
     html.push_str("</tbody></table>\n</details>\n");
@@ -8559,6 +8627,15 @@ mod tests {
                 },
             ],
         });
+        let timing_summary = serde_json::json!({
+            "case_count": 6,
+            "measured_count": 6,
+            "skipped_count": 0,
+            "total_elapsed_ms": 120,
+            "average_elapsed_ms": 20.0,
+            "max_elapsed_ms": 44,
+            "render_calls_total": 6,
+        });
 
         let path = write_vectorize_smoke_index(
             &dir,
@@ -8572,6 +8649,7 @@ mod tests {
                 demo_gallery_summary: &demo_gallery_summary,
                 family_summary: &family_summary,
                 gate_summary: &gate_summary,
+                timing_summary: &timing_summary,
                 failed_cases: &[],
             },
         )
@@ -8596,6 +8674,13 @@ mod tests {
         ));
         assert!(html.contains("<dt>gate checks</dt><dd>2</dd>"));
         assert!(html.contains("<dt>gate failed</dt><dd>0</dd>"));
+        assert!(html.contains("<dt>measured</dt><dd>6</dd>"));
+        assert!(html.contains("<dt>skipped</dt><dd>0</dd>"));
+        assert!(html.contains("<dt>total ms</dt><dd>120</dd>"));
+        assert!(html.contains("<dt>avg ms</dt><dd>20.0</dd>"));
+        assert!(html.contains("<dt>max ms</dt><dd>44</dd>"));
+        assert!(html.contains("Timing: 6 cases, avg 20.0 ms, max 44 ms"));
+        assert!(html.contains("<tr><td>render calls</td><td>6</td></tr>"));
         assert!(html.contains("Gate checks: 2 total, 0 failed"));
         assert!(html.contains(
             "<tr><td>render_pixel_error</td><td>217</td><td>217</td><td>0</td><td>10</td></tr>"
@@ -8654,6 +8739,15 @@ mod tests {
                 },
             ],
         });
+        let timing_summary = serde_json::json!({
+            "case_count": 2,
+            "measured_count": 2,
+            "skipped_count": 0,
+            "total_elapsed_ms": 70,
+            "average_elapsed_ms": 35.0,
+            "max_elapsed_ms": 50,
+            "render_calls_total": 2,
+        });
         let failed_cases = vec![
             VectorizeSmokeFailedCase {
                 label: "primitive-circle-solid:input-512.png".to_owned(),
@@ -8677,6 +8771,7 @@ mod tests {
                 demo_gallery_summary: &demo_gallery_summary,
                 family_summary: &family_summary,
                 gate_summary: &gate_summary,
+                timing_summary: &timing_summary,
                 failed_cases: &failed_cases,
             },
         )
@@ -8688,6 +8783,8 @@ mod tests {
         assert!(html.contains(
             "<tr class=\"failed\"><td>primitive</td><td>1</td><td>2</td><td>1</td><td>1</td><td>0</td></tr>"
         ));
+        assert!(html.contains("<dt>avg ms</dt><dd>35.0</dd>"));
+        assert!(html.contains("Timing: 2 cases, avg 35.0 ms, max 50 ms"));
         assert!(html.contains("<dt>gate failed</dt><dd>1</dd>"));
         assert!(html.contains(
             "<tr class=\"failed\"><td>compatibility</td><td>2</td><td>1</td><td>1</td><td>0</td></tr>"
