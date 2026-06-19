@@ -3806,7 +3806,13 @@ const DEMO_GALLERY_FIXTURE_PRIORITY: &[&str] = &[
     "stroke-line-round-cap",
     "stroke-polyline-round-join",
     "mark-same-color-repeat-blocks",
+    "mark-same-color-repeat-blocks-vertical",
+    "mark-same-color-repeat-dots",
+    "mark-same-color-repeat-dots-vertical",
+    "mark-same-color-repeat-ellipses",
+    "mark-same-color-repeat-ellipses-vertical",
     "mark-same-color-repeat-triangles",
+    "mark-same-color-repeat-triangles-vertical",
     "mark-same-color-repeat-stars",
     "mark-same-color-overlap-ambiguity",
     "mark-same-color-circle-overlap-ambiguity",
@@ -3819,7 +3825,7 @@ const DEMO_GALLERY_FIXTURE_PRIORITY: &[&str] = &[
     "degradation-lowres-circle",
 ];
 
-const DEMO_GALLERY_SAMPLE_LIMIT: usize = 24;
+const DEMO_GALLERY_SAMPLE_LIMIT: usize = 30;
 
 fn write_vectorize_demo_gallery(
     output: &Path,
@@ -3828,6 +3834,10 @@ fn write_vectorize_demo_gallery(
 ) -> anyhow::Result<PathBuf> {
     let path = output.join("demo_gallery.html");
     let selected = selected_vectorize_demo_samples(samples, DEMO_GALLERY_SAMPLE_LIMIT);
+    let selected_sample_count = selected.len();
+    let passed_count = selected.iter().filter(|sample| sample.passed).count();
+    let failed_count = selected_sample_count.saturating_sub(passed_count);
+    let families = demo_gallery_family_counts(&selected);
     let mut html = String::from(
         r#"<!doctype html>
 <html lang="en">
@@ -3840,6 +3850,12 @@ body { font-family: system-ui, sans-serif; margin: 24px; color: #172033; backgro
 header { max-width: 1120px; margin: 0 auto 20px; }
 h1 { font-size: 24px; margin: 0 0 6px; }
 .subhead { margin: 0; color: #526070; font-size: 14px; }
+.overview { max-width: 1120px; margin: -6px auto 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.stat { border: 1px solid #d8e1ec; background: #fff; border-radius: 6px; padding: 9px 10px; }
+.stat dt { margin: 0 0 3px; color: #667386; font-size: 11px; text-transform: uppercase; letter-spacing: 0; }
+.stat dd { margin: 0; font-size: 15px; font-variant-numeric: tabular-nums; }
+.family-strip { max-width: 1120px; margin: 0 auto 18px; display: flex; gap: 6px; flex-wrap: wrap; }
+.family-chip { border: 1px solid #d8e1ec; background: #fff; border-radius: 6px; padding: 5px 7px; font-size: 12px; color: #526070; }
 .grid { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
 .sample { border: 1px solid #cfd8e3; background: #fff; border-radius: 6px; overflow: hidden; }
 .sample.failed { border-color: #dc2626; }
@@ -3866,8 +3882,29 @@ a:hover { text-decoration: underline; }
         "<header><h1>Morphea {} Vectorize Demo Gallery</h1><p class=\"subhead\">Input raster, generated SVG, and core smoke metrics for a curated slice of the Golden corpus.</p></header>\n",
         escape_html(vectorize_profile_name(profile))
     ));
+    html.push_str("<section class=\"overview\" aria-label=\"Gallery summary\">\n");
+    push_demo_stat(
+        &mut html,
+        "selected",
+        format!("{selected_sample_count} of {}", samples.len()),
+    );
+    push_demo_stat(&mut html, "passed", passed_count.to_string());
+    push_demo_stat(&mut html, "failed", failed_count.to_string());
+    push_demo_stat(&mut html, "families", families.len().to_string());
+    html.push_str("</section>\n");
+    if !families.is_empty() {
+        html.push_str("<div class=\"family-strip\" aria-label=\"Selected families\">\n");
+        for (family, sample_count) in &families {
+            html.push_str(&format!(
+                "<span class=\"family-chip\">{}: {}</span>\n",
+                escape_html(family),
+                sample_count
+            ));
+        }
+        html.push_str("</div>\n");
+    }
     html.push_str("<main class=\"grid\">\n");
-    for sample in selected {
+    for sample in &selected {
         let status_class = if sample.passed { "passed" } else { "failed" };
         html.push_str(&format!("<section class=\"sample {status_class}\">\n"));
         html.push_str("<div class=\"visuals\">\n");
@@ -3959,12 +3996,7 @@ fn vectorize_demo_gallery_summary(
     let selected_sample_count = selected.len();
     let passed_count = selected.iter().filter(|sample| sample.passed).count();
     let failed_count = selected_sample_count.saturating_sub(passed_count);
-    let mut family_counts: std::collections::BTreeMap<String, usize> =
-        std::collections::BTreeMap::new();
-    for sample in &selected {
-        *family_counts.entry(sample.family.clone()).or_insert(0) += 1;
-    }
-    let families = family_counts
+    let families = demo_gallery_family_counts(&selected)
         .into_iter()
         .map(|(family, sample_count)| {
             serde_json::json!({
@@ -4040,6 +4072,23 @@ fn selected_vectorize_demo_samples(
         }
     }
     selected
+}
+
+fn demo_gallery_family_counts(samples: &[&VectorizeDemoSample]) -> Vec<(String, usize)> {
+    let mut family_counts: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
+    for sample in samples {
+        *family_counts.entry(sample.family.clone()).or_insert(0) += 1;
+    }
+    family_counts.into_iter().collect()
+}
+
+fn push_demo_stat(html: &mut String, label: &str, value: String) {
+    html.push_str(&format!(
+        "<dl class=\"stat\"><dt>{}</dt><dd>{}</dd></dl>\n",
+        escape_html(label),
+        escape_html(&value)
+    ));
 }
 
 fn push_demo_metric(html: &mut String, label: &str, value: String) {
@@ -6355,6 +6404,9 @@ mod tests {
         assert_eq!(path, dir.join("demo_gallery.html"));
         let html = fs::read_to_string(&path).unwrap();
         assert!(html.contains("Morphea editable_conservative Vectorize Demo Gallery"));
+        assert!(html.contains("<dt>selected</dt><dd>1 of 1</dd>"));
+        assert!(html.contains("<dt>passed</dt><dd>1</dd>"));
+        assert!(html.contains("primitive: 1"));
         assert!(html.contains("primitive-circle-solid/input-512/input.png"));
         assert!(html.contains("primitive-circle-solid/input-512/output.svg"));
         assert!(html.contains("primitive recovery"));
@@ -6381,7 +6433,7 @@ mod tests {
 
         assert_eq!(summary["path"], "target/vectorize/demo_gallery.html");
         assert_eq!(summary["profile"], "editable_conservative");
-        assert_eq!(summary["limit"], 24);
+        assert_eq!(summary["limit"], 30);
         assert_eq!(summary["available_sample_count"], 3);
         assert_eq!(summary["selected_sample_count"], 3);
         assert_eq!(summary["passed_count"], 2);
@@ -6399,6 +6451,41 @@ mod tests {
         assert_eq!(summary["families"][0]["sample_count"], 2);
         assert_eq!(summary["families"][1]["family"], "primitive");
         assert_eq!(summary["families"][1]["sample_count"], 1);
+    }
+
+    #[test]
+    fn vectorize_demo_gallery_prioritizes_same_color_repetition_variants() {
+        let samples = vec![
+            demo_sample("ad-hoc-non-priority", "mark", "input-512.png", true),
+            demo_sample(
+                "mark-same-color-repeat-dots-vertical",
+                "mark",
+                "input-512.png",
+                true,
+            ),
+            demo_sample("mark-same-color-repeat-dots", "mark", "input-512.png", true),
+            demo_sample(
+                "mark-same-color-repeat-blocks-vertical",
+                "mark",
+                "input-512.png",
+                true,
+            ),
+        ];
+        let selected = selected_vectorize_demo_samples(&samples, 10);
+        let selected_ids = selected
+            .iter()
+            .map(|sample| sample.fixture_id.as_str())
+            .collect::<Vec<_>>();
+
+        assert_eq!(
+            selected_ids,
+            vec![
+                "mark-same-color-repeat-blocks-vertical",
+                "mark-same-color-repeat-dots",
+                "mark-same-color-repeat-dots-vertical",
+                "ad-hoc-non-priority",
+            ]
+        );
     }
 
     #[test]

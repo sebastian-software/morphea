@@ -917,12 +917,18 @@ It also writes `demo_gallery.html`, a curated product-through gallery that copie
 each selected input raster into the smoke output, shows it beside the generated
 SVG, and links the per-input `report.json`. The gallery surfaces core smoke
 metrics such as pixel error, path/node counts, recovery scores, and construction
-decision counts, so a reviewer can inspect representative reconstruction
-families without opening raw JSON first. The batch report now also includes
+decision counts, plus selected/pass/family context in the HTML header, so a
+reviewer can inspect representative reconstruction families without opening raw
+JSON first. The batch report now also includes
 `demo_gallery_summary` with the gallery path, selection limit, available and
 selected sample counts, pass/fail counts, family counts, and the selected sample
 paths. That keeps the HTML pass-through discoverable for humans while letting
 CI/API consumers inspect the curated demo slice without scraping the page.
+
+Current status update: the demo gallery now selects up to 30 samples and
+prioritizes same-color repetition coverage across horizontal and vertical block,
+dot, ellipse, and triangle variants, keeping the current M5 instance-recovery
+surface visible in the product-through HTML artifact.
 
 ### Should vectorize reports summarize construction choices now?
 
