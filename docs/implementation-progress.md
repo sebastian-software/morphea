@@ -1192,6 +1192,12 @@ its top summary area, so reviewers can see whether the product-through slice is
 healthy before opening the gallery itself.
 
 Current status update: the deterministic HTML report now also mirrors the
+vectorize demo-gallery selected construction names and failed gates as compact
+chips when `demo_gallery_summary.samples` is present. This keeps the bundled
+HTML entry point aligned with the richer product-through demo gallery without
+requiring reviewers to open the gallery or per-sample reports first.
+
+Current status update: the deterministic HTML report now also mirrors the
 vectorize compatibility-sample shown, pass, and fail counts in the top summary
 area, so reviewers can see whether the manual browser/editor early-warning
 slice is healthy before opening `compatibility_sample.html`.

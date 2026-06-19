@@ -948,6 +948,7 @@ a:hover { text-decoration: underline; }
     );
     html.push_str("</section>\n");
     push_report_demo_family_chips(&mut html, demo_gallery_summary);
+    push_report_demo_sample_decision_chips(&mut html, demo_gallery_summary);
     html.push_str("<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th>timing</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">families</th><th>failed cases</th><th class=\"num\">failed gates</th><th>compatibility</th><th>construction</th><th>recovery</th><th>reconstruction</th><th>same color</th><th>gate checks</th><th>artifacts</th></tr></thead>\n<tbody>\n");
 
     if let Some(phases) = report.get("phases").and_then(serde_json::Value::as_array) {
@@ -1087,6 +1088,64 @@ fn push_report_demo_family_chips(html: &mut String, summary: Option<&serde_json:
         ));
     }
     html.push_str("</section>\n");
+}
+
+fn push_report_demo_sample_decision_chips(html: &mut String, summary: Option<&serde_json::Value>) {
+    let selected_constructions =
+        demo_gallery_sample_value_counts(summary, "selected_constructions");
+    let failed_gates = demo_gallery_sample_value_counts(summary, "failed_gates");
+    if selected_constructions.is_empty() && failed_gates.is_empty() {
+        return;
+    }
+
+    html.push_str(
+        "<section class=\"family-strip\" aria-label=\"Demo gallery sample decisions\">\n",
+    );
+    for (construction, count) in selected_constructions {
+        html.push_str(&format!(
+            "<span class=\"family-chip\">construction {}: {}</span>\n",
+            escape_html(&construction),
+            count
+        ));
+    }
+    if failed_gates.is_empty() {
+        html.push_str("<span class=\"family-chip\">failed gates: none</span>\n");
+    } else {
+        for (gate, count) in failed_gates {
+            html.push_str(&format!(
+                "<span class=\"family-chip\">failed gate {}: {}</span>\n",
+                escape_html(&gate),
+                count
+            ));
+        }
+    }
+    html.push_str("</section>\n");
+}
+
+fn demo_gallery_sample_value_counts(
+    summary: Option<&serde_json::Value>,
+    key: &str,
+) -> Vec<(String, usize)> {
+    let mut counts = BTreeMap::<String, usize>::new();
+    let Some(samples) = summary
+        .and_then(|summary| summary.get("samples"))
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Vec::new();
+    };
+
+    for sample in samples {
+        let Some(values) = sample.get(key).and_then(serde_json::Value::as_array) else {
+            continue;
+        };
+        for value in values {
+            if let Some(value) = value.as_str() {
+                *counts.entry(value.to_owned()).or_default() += 1;
+            }
+        }
+    }
+
+    counts.into_iter().collect()
 }
 
 fn push_report_metric(html: &mut String, label: &str, value: String) {
@@ -8183,11 +8242,23 @@ mod tests {
         let vectorize_demo_gallery_summary = serde_json::json!({
             "available_sample_count": 217,
             "selected_sample_count": 30,
-            "passed_count": 30,
-            "failed_count": 0,
+            "passed_count": 29,
+            "failed_count": 1,
             "families": [
                 {"family": "mark", "sample_count": 12},
                 {"family": "primitive", "sample_count": 3},
+            ],
+            "samples": [
+                {
+                    "fixture_id": "layer-foreground-circle-on-rectangle",
+                    "selected_constructions": ["amodal_full_rectangle", "foreground_circle"],
+                    "failed_gates": [],
+                },
+                {
+                    "fixture_id": "primitive-rotated-rectangle-solid",
+                    "selected_constructions": ["polygon"],
+                    "failed_gates": ["render_pixel_error"],
+                },
             ],
         });
         let mut vectorize_summary = serde_json::json!({
@@ -8469,10 +8540,14 @@ mod tests {
         assert!(html.contains("<dt>compat passed</dt><dd>24</dd>"));
         assert!(html.contains("<dt>compat failed</dt><dd>0</dd>"));
         assert!(html.contains("<dt>demo samples</dt><dd>30 / 217</dd>"));
-        assert!(html.contains("<dt>demo passed</dt><dd>30</dd>"));
-        assert!(html.contains("<dt>demo failed</dt><dd>0</dd>"));
+        assert!(html.contains("<dt>demo passed</dt><dd>29</dd>"));
+        assert!(html.contains("<dt>demo failed</dt><dd>1</dd>"));
         assert!(html.contains("<dt>demo families</dt><dd>2</dd>"));
         assert!(html.contains("mark: 12"));
+        assert!(html.contains("construction amodal_full_rectangle: 1"));
+        assert!(html.contains("construction foreground_circle: 1"));
+        assert!(html.contains("construction polygon: 1"));
+        assert!(html.contains("failed gate render_pixel_error: 1"));
         assert!(html.contains("href=\"fixtures/check-report.json\""));
         assert!(html.contains("href=\"eval-baseline-smoke/batch_report.json\""));
         assert!(html.contains("href=\"vectorize-editable-smoke/index.html\""));
