@@ -830,6 +830,12 @@ into `construction_summary`, including total decision count, selected
 construction counts, and rejected-alternative counts. This keeps M4b decision
 coverage visible in the stable M7c batch artifact.
 
+Current status update: compound-path negative-space constructions now also
+record `background_overlay_cutout` as the rejected alternative, so true cutouts
+are visible in the same construction-decision summary as foreground-layer cases.
+This keeps the cutout-vs-overlay choice explicit instead of reporting only the
+selected `compound_path_evenodd` construction.
+
 Current status update: `vectorize smoke` layer-order reports now include
 `expected_layer_order` and `recovered_layer_order` records with shape/node IDs,
 kinds, z-order, layer index, strategy, and recovered construction where

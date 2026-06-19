@@ -186,6 +186,8 @@ fn annotate_scene_graph_layer_order(scene_graph: &mut SceneGraph) {
     }
 }
 
+const BACKGROUND_OVERLAY_CUTOUT_ALTERNATIVE: &str = "background_overlay_cutout";
+
 fn annotate_scene_graph_construction_decisions(scene_graph: &mut SceneGraph) {
     let decisions = scene_graph
         .nodes
@@ -1777,6 +1779,10 @@ fn circle_ring_vectorization(
                     ("inner_radius", serde_json::json!(ring.inner_r)),
                     ("cutout_count", serde_json::json!(1)),
                     ("construction", serde_json::json!("compound_path_evenodd")),
+                    (
+                        "rejected_alternative",
+                        serde_json::json!(BACKGROUND_OVERLAY_CUTOUT_ALTERNATIVE),
+                    ),
                 ],
             )],
         ),
@@ -1864,6 +1870,10 @@ fn rect_circle_cutout_scene_node(
                 ("cutout_cx", serde_json::json!(circle.cx)),
                 ("cutout_cy", serde_json::json!(circle.cy)),
                 ("cutout_r", serde_json::json!(circle.rx)),
+                (
+                    "rejected_alternative",
+                    serde_json::json!(BACKGROUND_OVERLAY_CUTOUT_ALTERNATIVE),
+                ),
             ],
         )
     } else {
@@ -1883,6 +1893,10 @@ fn rect_circle_cutout_scene_node(
                 ("cutout_cy", serde_json::json!(circle.cy)),
                 ("cutout_rx", serde_json::json!(circle.rx)),
                 ("cutout_ry", serde_json::json!(circle.ry)),
+                (
+                    "rejected_alternative",
+                    serde_json::json!(BACKGROUND_OVERLAY_CUTOUT_ALTERNATIVE),
+                ),
             ],
         )
     };
@@ -6286,6 +6300,10 @@ mod tests {
             vectorization.scene_graph.nodes[0].metadata["construction"],
             serde_json::json!("compound_path_evenodd")
         );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["rejected_alternative"],
+            BACKGROUND_OVERLAY_CUTOUT_ALTERNATIVE
+        );
     }
 
     #[test]
@@ -6335,6 +6353,10 @@ mod tests {
         assert_eq!(
             vectorization.scene_graph.nodes[0].metadata["cutout_count"],
             serde_json::json!(1)
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["rejected_alternative"],
+            BACKGROUND_OVERLAY_CUTOUT_ALTERNATIVE
         );
         assert!(vectorization.svg.contains("fill-rule=\"evenodd\""));
     }
@@ -6401,6 +6423,10 @@ mod tests {
             vectorization.scene_graph.nodes[0]
                 .metadata
                 .contains_key("cutout_ry")
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["rejected_alternative"],
+            BACKGROUND_OVERLAY_CUTOUT_ALTERNATIVE
         );
         assert!(vectorization.svg.contains("fill-rule=\"evenodd\""));
     }
