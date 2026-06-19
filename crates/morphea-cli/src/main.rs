@@ -3036,6 +3036,7 @@ fn construction_decision_count(decisions: &serde_json::Value) -> usize {
 
 fn svg_compatibility_report(svg: &str, profile: VectorizeProfile) -> serde_json::Value {
     let external_references = svg_external_reference_values(svg);
+    let inline_event_handlers = svg_inline_event_handler_attributes(svg);
     let checks = vec![
         compatibility_check(
             "svg_root",
@@ -3051,6 +3052,11 @@ fn svg_compatibility_report(svg: &str, profile: VectorizeProfile) -> serde_json:
             "no_script",
             !svg.contains("<script"),
             "export does not include script elements",
+        ),
+        compatibility_check(
+            "no_inline_event_handlers",
+            inline_event_handlers.is_empty(),
+            "export does not include inline SVG event handler attributes",
         ),
         compatibility_check(
             "no_foreign_object",
@@ -3108,6 +3114,40 @@ fn svg_external_reference_values(svg: &str) -> Vec<String> {
         }
     }
     references.into_iter().collect()
+}
+
+fn svg_inline_event_handler_attributes(svg: &str) -> Vec<String> {
+    let lower = svg.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let mut attributes = BTreeSet::new();
+    let mut cursor = 0;
+    while cursor + 3 < bytes.len() {
+        if bytes[cursor] != b'o' || bytes[cursor + 1] != b'n' {
+            cursor += 1;
+            continue;
+        }
+        if cursor > 0 && !bytes[cursor - 1].is_ascii_whitespace() && bytes[cursor - 1] != b'<' {
+            cursor += 1;
+            continue;
+        }
+        let mut name_end = cursor + 2;
+        while bytes
+            .get(name_end)
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'-')
+        {
+            name_end += 1;
+        }
+        if name_end == cursor + 2 {
+            cursor += 1;
+            continue;
+        }
+        let value_start = skip_ascii_whitespace(&lower, name_end);
+        if bytes.get(value_start) == Some(&b'=') {
+            attributes.insert(lower[cursor..name_end].to_owned());
+        }
+        cursor = name_end;
+    }
+    attributes.into_iter().collect()
 }
 
 fn skip_ascii_whitespace(value: &str, mut cursor: usize) -> usize {
@@ -6009,8 +6049,14 @@ mod tests {
     #[test]
     fn svg_compatibility_accepts_plain_svg_export() {
         let report = svg_compatibility_report(
-            r##"<svg xmlns="http://www.w3.org/2000/svg"><circle cx="1" cy="1" r="1"/></svg>"##,
+            r##"<svg xmlns="http://www.w3.org/2000/svg"><circle cx="1" cy="1" r="1" opacity="0.5"/></svg>"##,
             VectorizeProfile::Editable,
+        );
+        assert_eq!(
+            svg_inline_event_handler_attributes(
+                r##"<svg xmlns="http://www.w3.org/2000/svg"><circle opacity="0.5"/></svg>"##
+            ),
+            Vec::<String>::new()
         );
         assert_eq!(report["passed"].as_bool(), Some(true));
     }
@@ -6050,6 +6096,24 @@ mod tests {
             .find(|check| check["name"] == "no_external_references")
             .unwrap();
         assert_eq!(external_check["passed"].as_bool(), Some(false));
+    }
+
+    #[test]
+    fn svg_compatibility_rejects_inline_event_handlers() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><circle onclick='alert(2)' r="1"/></svg>"##;
+        let report = svg_compatibility_report(svg, VectorizeProfile::Editable);
+
+        assert_eq!(
+            svg_inline_event_handler_attributes(svg),
+            vec!["onclick".to_owned(), "onload".to_owned()]
+        );
+        assert_eq!(report["passed"].as_bool(), Some(false));
+        let checks = report["checks"].as_array().unwrap();
+        let event_check = checks
+            .iter()
+            .find(|check| check["name"] == "no_inline_event_handlers")
+            .unwrap();
+        assert_eq!(event_check["passed"].as_bool(), Some(false));
     }
 
     #[test]
