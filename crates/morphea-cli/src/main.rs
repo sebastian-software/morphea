@@ -5043,6 +5043,8 @@ fn svg_compatibility_report(svg: &str, profile: VectorizeProfile) -> serde_json:
     let text_element_count = lower.matches("<text").count() + lower.matches("<tspan").count();
     let animation_element_count = lower.matches("<animate").count() + lower.matches("<set").count();
     let filter_effect_count = lower.matches("<filter").count();
+    let clipping_or_mask_element_count =
+        lower.matches("<clippath").count() + lower.matches("<mask").count();
     let foreign_object_count = lower.matches("<foreignobject").count();
     let external_references = svg_external_reference_values(svg);
     let external_url_references = svg_external_url_reference_values(svg);
@@ -5089,6 +5091,12 @@ fn svg_compatibility_report(svg: &str, profile: VectorizeProfile) -> serde_json:
             filter_effect_count == 0,
             "export does not include SVG filter effects",
             filter_effect_count,
+        ),
+        compatibility_check_with_issue_count(
+            "no_clipping_or_mask_elements",
+            clipping_or_mask_element_count == 0,
+            "export does not include SVG clipPath or mask elements",
+            clipping_or_mask_element_count,
         ),
         compatibility_check_with_values(
             "no_inline_event_handlers",
@@ -9848,8 +9856,24 @@ mod tests {
     }
 
     #[test]
+    fn svg_compatibility_rejects_clipping_and_mask_elements() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"><defs><clipPath id="clip"><circle r="1"/></clipPath><MASK id="fade"><rect width="2" height="2"/></MASK></defs><rect clip-path="url(#clip)" mask="url(#fade)" width="2" height="2"/></svg>"##;
+        let report = svg_compatibility_report(svg, VectorizeProfile::Editable);
+
+        assert_eq!(svg_external_url_reference_values(svg), Vec::<String>::new());
+        assert_eq!(report["passed"].as_bool(), Some(false));
+        let checks = report["checks"].as_array().unwrap();
+        let clipping_mask_check = checks
+            .iter()
+            .find(|check| check["name"] == "no_clipping_or_mask_elements")
+            .unwrap();
+        assert_eq!(clipping_mask_check["passed"].as_bool(), Some(false));
+        assert_eq!(clipping_mask_check["issue_count"].as_u64(), Some(2));
+    }
+
+    #[test]
     fn svg_compatibility_rejects_elements_case_insensitively() {
-        let svg = r##"<SVG xmlns="http://www.w3.org/2000/svg"><IMAGE href="fallback.png"/><SCRIPT></SCRIPT><STYLE>.a{fill:red}</STYLE><FILTER></FILTER><FOREIGNOBJECT></FOREIGNOBJECT></SVG>"##;
+        let svg = r##"<SVG xmlns="http://www.w3.org/2000/svg"><IMAGE href="fallback.png"/><SCRIPT></SCRIPT><STYLE>.a{fill:red}</STYLE><FILTER></FILTER><CLIPPATH></CLIPPATH><MASK></MASK><FOREIGNOBJECT></FOREIGNOBJECT></SVG>"##;
         let report = svg_compatibility_report(svg, VectorizeProfile::Faithful);
 
         assert_eq!(report["passed"].as_bool(), Some(false));
@@ -9859,6 +9883,7 @@ mod tests {
             ("no_script", 1),
             ("no_style_elements", 1),
             ("no_filter_effects", 1),
+            ("no_clipping_or_mask_elements", 2),
             ("no_foreign_object", 1),
         ] {
             let check = checks.iter().find(|check| check["name"] == name).unwrap();
