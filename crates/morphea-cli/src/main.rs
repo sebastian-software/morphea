@@ -5042,6 +5042,7 @@ fn svg_compatibility_report(svg: &str, profile: VectorizeProfile) -> serde_json:
     let style_count = lower.matches("<style").count();
     let text_element_count = lower.matches("<text").count() + lower.matches("<tspan").count();
     let animation_element_count = lower.matches("<animate").count() + lower.matches("<set").count();
+    let filter_effect_count = lower.matches("<filter").count();
     let foreign_object_count = lower.matches("<foreignobject").count();
     let external_references = svg_external_reference_values(svg);
     let external_url_references = svg_external_url_reference_values(svg);
@@ -5082,6 +5083,12 @@ fn svg_compatibility_report(svg: &str, profile: VectorizeProfile) -> serde_json:
             animation_element_count == 0,
             "export does not include SVG animation elements",
             animation_element_count,
+        ),
+        compatibility_check_with_issue_count(
+            "no_filter_effects",
+            filter_effect_count == 0,
+            "export does not include SVG filter effects",
+            filter_effect_count,
         ),
         compatibility_check_with_values(
             "no_inline_event_handlers",
@@ -9825,8 +9832,24 @@ mod tests {
     }
 
     #[test]
+    fn svg_compatibility_rejects_filter_effects() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"><defs><FILTER id="shadow"><feGaussianBlur stdDeviation="2"/></FILTER></defs><circle filter="url(#shadow)" r="1"/></svg>"##;
+        let report = svg_compatibility_report(svg, VectorizeProfile::Editable);
+
+        assert_eq!(svg_external_url_reference_values(svg), Vec::<String>::new());
+        assert_eq!(report["passed"].as_bool(), Some(false));
+        let checks = report["checks"].as_array().unwrap();
+        let filter_check = checks
+            .iter()
+            .find(|check| check["name"] == "no_filter_effects")
+            .unwrap();
+        assert_eq!(filter_check["passed"].as_bool(), Some(false));
+        assert_eq!(filter_check["issue_count"].as_u64(), Some(1));
+    }
+
+    #[test]
     fn svg_compatibility_rejects_elements_case_insensitively() {
-        let svg = r##"<SVG xmlns="http://www.w3.org/2000/svg"><IMAGE href="fallback.png"/><SCRIPT></SCRIPT><STYLE>.a{fill:red}</STYLE><FOREIGNOBJECT></FOREIGNOBJECT></SVG>"##;
+        let svg = r##"<SVG xmlns="http://www.w3.org/2000/svg"><IMAGE href="fallback.png"/><SCRIPT></SCRIPT><STYLE>.a{fill:red}</STYLE><FILTER></FILTER><FOREIGNOBJECT></FOREIGNOBJECT></SVG>"##;
         let report = svg_compatibility_report(svg, VectorizeProfile::Faithful);
 
         assert_eq!(report["passed"].as_bool(), Some(false));
@@ -9835,6 +9858,7 @@ mod tests {
             ("no_embedded_raster", 1),
             ("no_script", 1),
             ("no_style_elements", 1),
+            ("no_filter_effects", 1),
             ("no_foreign_object", 1),
         ] {
             let check = checks.iter().find(|check| check["name"] == name).unwrap();
