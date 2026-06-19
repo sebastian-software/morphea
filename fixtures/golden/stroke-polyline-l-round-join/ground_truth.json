@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "stroke-polyline-l-round-join",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#1f883d"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "centerline_stroke",
+      "expected_strategy": "primitive-centerline_stroke",
+      "params": {
+        "centerline_kind": "polyline",
+        "centerline_points": [
+          [
+            144.0,
+            144.0
+          ],
+          [
+            144.0,
+            344.0
+          ],
+          [
+            368.0,
+            344.0
+          ]
+        ],
+        "linecap": "round",
+        "linejoin": "round",
+        "point_count": 3,
+        "stroke_width": 36.0
+      },
+      "stroke": "#1f883d",
+      "visible_mask": "masks/visible_shape_000.png"
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 0
+  },
+  "metadata": {}
+}

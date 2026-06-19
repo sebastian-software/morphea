@@ -4645,6 +4645,54 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             connected_components: 1,
             holes: 0,
         },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-polyline-inverted-round-join",
+            title: "Inverted Round-Join Stroke Polyline",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M128 160 L256 384 L384 160" fill="none" stroke="#2da44e" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>"##,
+            palette: &["#2da44e"],
+            fill: None,
+            stroke: Some("#2da44e"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-polyline-l-round-join",
+            title: "L-Shaped Round-Join Stroke Polyline",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M144 144 L144 344 L368 344" fill="none" stroke="#1f883d" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>"##,
+            palette: &["#1f883d"],
+            fill: None,
+            stroke: Some("#1f883d"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-polyline-step-round-join",
+            title: "Step Round-Join Stroke Polyline",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M128 160 L256 160 L256 352 L384 352" fill="none" stroke="#8250df" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>"##,
+            palette: &["#8250df"],
+            fill: None,
+            stroke: Some("#8250df"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-polyline-zigzag-round-join",
+            title: "Zigzag Round-Join Stroke Polyline",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M128 256 L256 144 L384 256 L256 368" fill="none" stroke="#bf3989" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>"##,
+            palette: &["#bf3989"],
+            fill: None,
+            stroke: Some("#bf3989"),
+            connected_components: 1,
+            holes: 0,
+        },
     ]
 }
 
@@ -4922,7 +4970,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 98);
+        assert_eq!(summary.fixture_count, 102);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
@@ -4974,7 +5022,10 @@ mod tests {
         expected_ids.sort_unstable();
         assert_eq!(fixture_ids, expected_ids);
         assert_eq!(fixture_ids.first(), Some(&"background-ignore-dark-ellipse"));
-        assert_eq!(fixture_ids.last(), Some(&"stroke-polyline-round-join"));
+        assert_eq!(
+            fixture_ids.last(),
+            Some(&"stroke-polyline-zigzag-round-join")
+        );
 
         let blur_bundle = FixtureBundle::load(dir.join("degradation-blur-circle")).unwrap();
         assert!(
