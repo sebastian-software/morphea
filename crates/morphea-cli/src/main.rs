@@ -5040,6 +5040,7 @@ fn svg_compatibility_report(svg: &str, profile: VectorizeProfile) -> serde_json:
     let embedded_raster_count = lower.matches("<image").count();
     let script_count = lower.matches("<script").count();
     let style_count = lower.matches("<style").count();
+    let text_element_count = lower.matches("<text").count() + lower.matches("<tspan").count();
     let foreign_object_count = lower.matches("<foreignobject").count();
     let external_references = svg_external_reference_values(svg);
     let external_url_references = svg_external_url_reference_values(svg);
@@ -5068,6 +5069,12 @@ fn svg_compatibility_report(svg: &str, profile: VectorizeProfile) -> serde_json:
             style_count == 0,
             "export does not include embedded style elements",
             style_count,
+        ),
+        compatibility_check_with_issue_count(
+            "no_text_elements",
+            text_element_count == 0,
+            "export does not include live SVG text elements",
+            text_element_count,
         ),
         compatibility_check_with_values(
             "no_inline_event_handlers",
@@ -9778,6 +9785,21 @@ mod tests {
             event_check["inline_event_handlers"],
             serde_json::json!(["onclick", "onload"])
         );
+    }
+
+    #[test]
+    fn svg_compatibility_rejects_text_elements_until_text_export_is_supported() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"><text x="1" y="2"><tspan>Logo</tspan></text></svg>"##;
+        let report = svg_compatibility_report(svg, VectorizeProfile::Editable);
+
+        assert_eq!(report["passed"].as_bool(), Some(false));
+        let checks = report["checks"].as_array().unwrap();
+        let text_check = checks
+            .iter()
+            .find(|check| check["name"] == "no_text_elements")
+            .unwrap();
+        assert_eq!(text_check["passed"].as_bool(), Some(false));
+        assert_eq!(text_check["issue_count"].as_u64(), Some(2));
     }
 
     #[test]
