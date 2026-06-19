@@ -492,13 +492,16 @@ fn deterministic_test(args: DeterministicTestArgs) -> anyhow::Result<()> {
     phase_timings.vectorize_editable_smoke = vectorize_started.elapsed().as_millis();
 
     let report_path = args.output.join("deterministic_test_report.json");
+    let report_paths = DeterministicTestReportPaths {
+        fixtures_report: &fixtures_report,
+        eval_output: &eval_output,
+        analyze_output: &analyze_output,
+        vectorize_output: &vectorize_output,
+        report_path: &report_path,
+    };
     let report = deterministic_test_report(
         &args,
-        &fixtures_report,
-        &eval_output,
-        &analyze_output,
-        &vectorize_output,
-        &report_path,
+        report_paths,
         started.elapsed().as_millis(),
         phase_timings,
     );
@@ -515,19 +518,24 @@ struct DeterministicTestPhaseTimings {
     vectorize_editable_smoke: u128,
 }
 
+#[derive(Debug, Clone, Copy)]
+struct DeterministicTestReportPaths<'a> {
+    fixtures_report: &'a Path,
+    eval_output: &'a Path,
+    analyze_output: &'a Path,
+    vectorize_output: &'a Path,
+    report_path: &'a Path,
+}
+
 fn deterministic_test_report(
     args: &DeterministicTestArgs,
-    fixtures_report: &Path,
-    eval_output: &Path,
-    analyze_output: &Path,
-    vectorize_output: &Path,
-    report_path: &Path,
+    paths: DeterministicTestReportPaths<'_>,
     elapsed_ms: u128,
     phase_timings: DeterministicTestPhaseTimings,
 ) -> serde_json::Value {
-    let eval_report = smoke_batch_report_path(eval_output);
-    let analyze_report = smoke_batch_report_path(analyze_output);
-    let vectorize_report = smoke_batch_report_path(vectorize_output);
+    let eval_report = smoke_batch_report_path(paths.eval_output);
+    let analyze_report = smoke_batch_report_path(paths.analyze_output);
+    let vectorize_report = smoke_batch_report_path(paths.vectorize_output);
     serde_json::json!({
         "schema_version": SCHEMA_VERSION,
         "kind": DETERMINISTIC_TEST_REPORT_KIND,
@@ -537,14 +545,14 @@ fn deterministic_test_report(
         "passed": true,
         "fixtures": &args.fixtures,
         "output": &args.output,
-        "report": report_path,
+        "report": paths.report_path,
         "elapsed_ms": elapsed_ms,
         "phases": [
             {
                 "name": "fixtures_check",
                 "passed": true,
                 "elapsed_ms": phase_timings.fixtures_check,
-                "report": fixtures_report,
+                "report": paths.fixtures_report,
             },
             {
                 "name": "eval_baseline_smoke",
@@ -563,7 +571,7 @@ fn deterministic_test_report(
                 "passed": true,
                 "elapsed_ms": phase_timings.vectorize_editable_smoke,
                 "batch_report": vectorize_report,
-                "compatibility_sample": vectorize_output.join("compatibility_sample.html"),
+                "compatibility_sample": paths.vectorize_output.join("compatibility_sample.html"),
             },
         ],
     })
@@ -4750,13 +4758,20 @@ mod tests {
             artifacts: false,
         };
         let report_path = args.output.join("deterministic_test_report.json");
+        let fixtures_report = args.output.join("fixtures/check-report.json");
+        let eval_output = args.output.join("eval-baseline-smoke");
+        let analyze_output = args.output.join("analyze-smoke");
+        let vectorize_output = args.output.join("vectorize-editable-smoke");
+        let report_paths = DeterministicTestReportPaths {
+            fixtures_report: &fixtures_report,
+            eval_output: &eval_output,
+            analyze_output: &analyze_output,
+            vectorize_output: &vectorize_output,
+            report_path: &report_path,
+        };
         let report = deterministic_test_report(
             &args,
-            &args.output.join("fixtures/check-report.json"),
-            &args.output.join("eval-baseline-smoke"),
-            &args.output.join("analyze-smoke"),
-            &args.output.join("vectorize-editable-smoke"),
-            &report_path,
+            report_paths,
             42,
             DeterministicTestPhaseTimings {
                 fixtures_check: 1,
