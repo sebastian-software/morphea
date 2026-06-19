@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "layer-foreground-narrow-quadrilateral-on-rectangle",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#1d4ed8",
+    "#f97316"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "rectangle",
+      "expected_strategy": "amodal-rectangle-under-polygon",
+      "params": {
+        "height": 256.0,
+        "layer_index": 0,
+        "occluded_by": [
+          "shape_001"
+        ],
+        "width": 352.0,
+        "x": 80.0,
+        "y": 128.0,
+        "z_order": 0
+      },
+      "fill": "#1d4ed8",
+      "visible_mask": "masks/visible_shape_000.png",
+      "amodal_mask": "masks/amodal_shape_000.png"
+    },
+    {
+      "shape_id": "shape_001",
+      "kind": "polygon",
+      "expected_strategy": "foreground-polygon-layer",
+      "params": {
+        "layer_index": 1,
+        "point_count": 4,
+        "z_order": 1
+      },
+      "fill": "#f97316",
+      "visible_mask": "masks/visible_shape_001.png"
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 0
+  },
+  "metadata": {}
+}

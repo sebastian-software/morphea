@@ -3149,6 +3149,15 @@ impl PrimitiveFixtureSpec {
             "layer-foreground-irregular-wide-pentagon-on-rectangle" => {
                 Some("168,216 296,176 384,232 344,312 200,320")
             }
+            "layer-foreground-right-scalene-triangle-on-rectangle" => {
+                Some("280,176 392,216 336,344")
+            }
+            "layer-foreground-narrow-quadrilateral-on-rectangle" => {
+                Some("232,160 336,192 312,352 192,304")
+            }
+            "layer-foreground-notched-pentagon-on-rectangle" => {
+                Some("280,168 360,232 300,328 168,344 144,216")
+            }
             _ => None,
         }
     }
@@ -3659,6 +3668,45 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             family: "layer_foreground",
             svg_body: r##"  <rect id="shape_000" x="80" y="128" width="352" height="256" fill="#1d4ed8"/>
   <polygon id="shape_001" points="168,216 296,176 384,232 344,312 200,320" fill="#f97316"/>"##,
+            palette: &["#1d4ed8", "#f97316"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-foreground-right-scalene-triangle-on-rectangle",
+            title: "Right Scalene Triangle Foreground on Rectangle Layer",
+            primitive_kind: "foreground_irregular_polygon_on_rectangle",
+            family: "layer_foreground",
+            svg_body: r##"  <rect id="shape_000" x="80" y="128" width="352" height="256" fill="#1d4ed8"/>
+  <polygon id="shape_001" points="280,176 392,216 336,344" fill="#f97316"/>"##,
+            palette: &["#1d4ed8", "#f97316"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-foreground-narrow-quadrilateral-on-rectangle",
+            title: "Narrow Quadrilateral Foreground on Rectangle Layer",
+            primitive_kind: "foreground_irregular_polygon_on_rectangle",
+            family: "layer_foreground",
+            svg_body: r##"  <rect id="shape_000" x="80" y="128" width="352" height="256" fill="#1d4ed8"/>
+  <polygon id="shape_001" points="232,160 336,192 312,352 192,304" fill="#f97316"/>"##,
+            palette: &["#1d4ed8", "#f97316"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-foreground-notched-pentagon-on-rectangle",
+            title: "Mirrored Irregular Pentagon Foreground on Rectangle Layer",
+            primitive_kind: "foreground_irregular_polygon_on_rectangle",
+            family: "layer_foreground",
+            svg_body: r##"  <rect id="shape_000" x="80" y="128" width="352" height="256" fill="#1d4ed8"/>
+  <polygon id="shape_001" points="280,168 360,232 300,328 168,344 144,216" fill="#f97316"/>"##,
             palette: &["#1d4ed8", "#f97316"],
             fill: None,
             stroke: None,
@@ -5169,7 +5217,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 114);
+        assert_eq!(summary.fixture_count, 117);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
