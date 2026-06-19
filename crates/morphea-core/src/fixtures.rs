@@ -1228,6 +1228,16 @@ impl PrimitiveFixtureSpec {
                         "candidate_kind": candidate_kind,
                         "primitive_fit": primitive_fit,
                         "export_policy": "visible_union_until_gated",
+                        "selected_construction": "visible_union",
+                        "visible_alternative": "visible_union_fallback",
+                        "report_only_alternative": "same_color_split",
+                        "blocked_export_reason": "requires_blocking_render_topology_editability_gates",
+                        "required_export_gates": [
+                            "render_parity",
+                            "topology_parity",
+                            "editability_non_regression",
+                        ],
+                        "decision_rationale": "strong_evidence_candidate_export_deferred_until_blocking_gates",
                     }),
                 );
             }

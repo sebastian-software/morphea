@@ -4656,14 +4656,12 @@ fn same_color_split_candidate_matches(
     expected: &serde_json::Value,
     recovered: &serde_json::Value,
 ) -> bool {
-    ["candidate_kind", "primitive_fit", "status"]
-        .into_iter()
-        .all(|field| {
-            let Some(expected_value) = expected.get(field).and_then(|value| value.as_str()) else {
-                return true;
-            };
-            recovered.get(field).and_then(|value| value.as_str()) == Some(expected_value)
-        })
+    let Some(expected_fields) = expected.as_object() else {
+        return false;
+    };
+    expected_fields
+        .iter()
+        .all(|(field, expected_value)| recovered.get(field) == Some(expected_value))
 }
 
 fn recovered_same_color_ambiguity_strategy(scene_metadata: &Metadata) -> Option<String> {
@@ -6453,6 +6451,17 @@ mod tests {
                         "candidate_kind": "same_color_two_rectangle_split",
                         "primitive_fit": "two_axis_aligned_rectangles",
                         "status": "verified_report_only",
+                        "export_policy": "visible_union_until_gated",
+                        "selected_construction": "visible_union",
+                        "visible_alternative": "visible_union_fallback",
+                        "report_only_alternative": "same_color_split",
+                        "blocked_export_reason": "requires_blocking_render_topology_editability_gates",
+                        "required_export_gates": [
+                            "render_parity",
+                            "topology_parity",
+                            "editability_non_regression",
+                        ],
+                        "decision_rationale": "strong_evidence_candidate_export_deferred_until_blocking_gates",
                     }),
                 ),
             ]
@@ -6472,6 +6481,17 @@ mod tests {
                         "candidate_kind": "same_color_two_rectangle_split",
                         "primitive_fit": "two_axis_aligned_rectangles",
                         "status": "verified_report_only",
+                        "export_policy": "visible_union_until_gated",
+                        "selected_construction": "visible_union",
+                        "visible_alternative": "visible_union_fallback",
+                        "report_only_alternative": "same_color_split",
+                        "blocked_export_reason": "requires_blocking_render_topology_editability_gates",
+                        "required_export_gates": [
+                            "render_parity",
+                            "topology_parity",
+                            "editability_non_regression",
+                        ],
+                        "decision_rationale": "strong_evidence_candidate_export_deferred_until_blocking_gates",
                     },
                     {
                         "candidate_kind": "same_color_three_rectangle_split",

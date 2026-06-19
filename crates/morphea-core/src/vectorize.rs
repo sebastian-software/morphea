@@ -1303,6 +1303,16 @@ fn same_color_split_candidate_metadata(candidate: &SameColorSplitCandidate) -> s
         "candidate_kind": candidate_kind,
         "status": "verified_report_only",
         "export_policy": "visible_union_until_gated",
+        "selected_construction": "visible_union",
+        "visible_alternative": "visible_union_fallback",
+        "report_only_alternative": "same_color_split",
+        "blocked_export_reason": "requires_blocking_render_topology_editability_gates",
+        "required_export_gates": [
+            "render_parity",
+            "topology_parity",
+            "editability_non_regression",
+        ],
+        "decision_rationale": "strong_evidence_candidate_export_deferred_until_blocking_gates",
         "primitive_fit": primitive_fit,
         "primitives": primitives,
         "overlap_area": candidate.overlap_area,
@@ -6709,6 +6719,26 @@ mod tests {
             "same_color_two_rectangle_split"
         );
         assert_eq!(candidates[0]["status"], "verified_report_only");
+        assert_eq!(candidates[0]["selected_construction"], "visible_union");
+        assert_eq!(
+            candidates[0]["visible_alternative"],
+            "visible_union_fallback"
+        );
+        assert_eq!(
+            candidates[0]["blocked_export_reason"],
+            "requires_blocking_render_topology_editability_gates"
+        );
+        assert_eq!(
+            candidates[0]["decision_rationale"],
+            "strong_evidence_candidate_export_deferred_until_blocking_gates"
+        );
+        assert_eq!(
+            candidates[0]["required_export_gates"]
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
         assert_eq!(candidates[0]["primitives"].as_array().unwrap().len(), 2);
         assert_eq!(candidates[0]["primitives"][0]["kind"], "rectangle");
     }
