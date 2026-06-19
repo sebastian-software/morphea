@@ -1010,9 +1010,20 @@ upload of the smoke `batch_report.json` files plus the fixture and qualitative
 reports and vectorize compatibility sample. Generated-sample matrices and perf
 tiers remain deferred until the current Golden gates stay cheap and stable.
 
+### Should next fixture promotions be validated one at a time?
+
+No. Once a policy and construction family are clear, the faster path is to
+promote small cohesive batches instead of testing every single fixture as its
+own implementation slice. A good batch is usually around three closely related
+fixtures, or one narrow mechanism plus its fixtures. The batch still needs the
+normal committed-fixture drift, docs, smoke, render, topology, and editability
+gates before commit; intermediate per-fixture gates are only needed when the
+batch fails or starts mixing unrelated behavior. Batching changes cadence, not
+acceptance quality.
+
 ## Next Implementation Steps
 
-1. Continue expanding the Golden corpus beyond the 36-fixture RFC target only through safe fully-green promotions. The current abutting-rectangle export-equivalence family is covered broadly and its policy is explicit: same-color source splits with no visible raster boundary export as the visible union. Future export-equivalence families should only be promoted after their own runtime-evidence policy is explicit.
+1. Continue expanding the Golden corpus beyond the 36-fixture RFC target through safe fully-green thematic batches rather than one-fixture slices. The current abutting-rectangle export-equivalence family is covered broadly and its policy is explicit: same-color source splits with no visible raster boundary export as the visible union. Future export-equivalence families should only be promoted after their own runtime-evidence policy is explicit.
 2. Broaden M4b topology/layer reasoning beyond the current deterministic foreground and occlusion slices: next same-color work should report verified hidden-source split candidates with strong evidence before changing export away from visible-union ambiguity fallback; additional non-axis/symmetric foreground cases beyond the current diamond and rotated-rectangle coverage, and material-aware layer choices should only proceed once they stay fully green without weakening editability gates.
 3. Keep M7c reports API-ready as the corpus grows: amodal, layer-order, same-color ambiguity, export-equivalence, compatibility, construction, timing, fixture/input count, and family summaries should remain stable batch artifacts before adding generated/perf tiers.
 4. Keep real model runtime integration out of the core until candidate-SVG proposal ablations show measurable improvement over the deterministic baseline on promoted fixtures.
