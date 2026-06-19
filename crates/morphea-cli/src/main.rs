@@ -507,6 +507,18 @@ fn deterministic_test(args: DeterministicTestArgs) -> anyhow::Result<()> {
         min_export_equivalence_recovery: None,
     })
     .with_context(|| "deterministic editable vectorization smoke failed")?;
+    let vectorize_batch_report = smoke_batch_report_path(&vectorize_output);
+    let vectorize_report_value: serde_json::Value = read_json(&vectorize_batch_report)
+        .with_context(|| {
+            format!(
+                "failed to read vectorize batch report {}",
+                vectorize_batch_report.display()
+            )
+        })?;
+    let vectorize_demo_gallery_summary = vectorize_report_value
+        .get("demo_gallery_summary")
+        .cloned()
+        .ok_or_else(|| anyhow::anyhow!("vectorize batch report missing demo_gallery_summary"))?;
     phase_timings.vectorize_editable_smoke = vectorize_started.elapsed().as_millis();
 
     let report_path = args.output.join("deterministic_test_report.json");
@@ -522,6 +534,7 @@ fn deterministic_test(args: DeterministicTestArgs) -> anyhow::Result<()> {
         &args,
         report_paths,
         qualitative_release_gate,
+        vectorize_demo_gallery_summary,
         started.elapsed().as_millis(),
         phase_timings,
     );
@@ -553,6 +566,7 @@ fn deterministic_test_report(
     args: &DeterministicTestArgs,
     paths: DeterministicTestReportPaths<'_>,
     qualitative_release_gate: serde_json::Value,
+    vectorize_demo_gallery_summary: serde_json::Value,
     elapsed_ms: u128,
     phase_timings: DeterministicTestPhaseTimings,
 ) -> serde_json::Value {
@@ -603,6 +617,7 @@ fn deterministic_test_report(
                 "batch_report": vectorize_report,
                 "compatibility_sample": paths.vectorize_output.join("compatibility_sample.html"),
                 "demo_gallery": paths.vectorize_output.join("demo_gallery.html"),
+                "demo_gallery_summary": vectorize_demo_gallery_summary,
             },
         ],
     })
@@ -5558,10 +5573,17 @@ mod tests {
                 }
             ],
         }));
+        let vectorize_demo_gallery_summary = serde_json::json!({
+            "path": "target/test/deterministic/vectorize-editable-smoke/demo_gallery.html",
+            "selected_sample_count": 24,
+            "passed_count": 24,
+            "failed_count": 0,
+        });
         let report = deterministic_test_report(
             &args,
             report_paths,
             qualitative_release_gate,
+            vectorize_demo_gallery_summary,
             42,
             DeterministicTestPhaseTimings {
                 fixtures_check: 1,
@@ -5616,6 +5638,11 @@ mod tests {
             phases[4]["demo_gallery"],
             "target/test/deterministic/vectorize-editable-smoke/demo_gallery.html"
         );
+        assert_eq!(
+            phases[4]["demo_gallery_summary"]["selected_sample_count"],
+            24
+        );
+        assert_eq!(phases[4]["demo_gallery_summary"]["failed_count"], 0);
         assert_eq!(phases[4]["elapsed_ms"], 5);
     }
 
