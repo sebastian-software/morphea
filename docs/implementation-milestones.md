@@ -259,6 +259,7 @@ Goal: make the engine usable as a product.
 - Expand batch mode, deterministic test mode, and API-ready reports.
 - Add selected export-profile compatibility checks.
 - Add a small browser/editor compatibility sample, a curated input/output demo gallery, and a static review entry point from the MVP fixture set as early-warning/product-through artifacts, then expand selected checks later.
+- Expose a product-through demo command that generates the current HTML review/gallery artifact set without forking the smoke-gated report path.
 - Batch reports are deterministic and suitable for CI artifacts.
 
 ## Public Interfaces and Artifacts
@@ -270,6 +271,7 @@ Primary CLI commands:
 - `morphea eval`
 - `morphea analyze`
 - `morphea vectorize`
+- `morphea demo html`
 - `morphea test deterministic`
 
 Primary committed fixture layout:

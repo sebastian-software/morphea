@@ -56,6 +56,8 @@ enum Command {
     Analyze(AnalyzeCommand),
     /// Vectorize a raster input.
     Vectorize(VectorizeCommand),
+    /// Generate product-through demo artifacts.
+    Demo(DemoCommand),
     /// Work with optional AI proposal artifacts.
     Ai(AiCommand),
     /// Run bundled deterministic verification suites.
@@ -68,6 +70,31 @@ enum Command {
 struct TestCommand {
     #[command(subcommand)]
     command: TestSubcommand,
+}
+
+#[derive(Debug, Args)]
+struct DemoCommand {
+    #[command(subcommand)]
+    command: DemoSubcommand,
+}
+
+#[derive(Debug, Subcommand)]
+enum DemoSubcommand {
+    /// Generate the current editable HTML demo/review artifact set.
+    Html(DemoHtmlArgs),
+}
+
+#[derive(Debug, Args)]
+struct DemoHtmlArgs {
+    /// Root directory containing Golden fixture directories.
+    #[arg(long, default_value = "fixtures/golden")]
+    fixtures: PathBuf,
+    /// Output directory for the demo HTML, generated SVGs, and batch report.
+    #[arg(long, default_value = "target/demo/html")]
+    output: PathBuf,
+    /// Also emit rendered-vector and diff artifacts.
+    #[arg(long)]
+    artifacts: bool,
 }
 
 #[derive(Debug, Subcommand)]
@@ -410,6 +437,7 @@ fn main() -> anyhow::Result<()> {
         Command::Eval(command) => eval_command(command),
         Command::Analyze(command) => analyze_command(command),
         Command::Vectorize(command) => vectorize_command(command),
+        Command::Demo(command) => demo_command(command),
         Command::Ai(command) => ai_command(command),
         Command::Test(command) => test_command(command),
         Command::Version => {
@@ -427,6 +455,47 @@ fn main() -> anyhow::Result<()> {
 fn test_command(command: TestCommand) -> anyhow::Result<()> {
     match command.command {
         TestSubcommand::Deterministic(args) => deterministic_test(args),
+    }
+}
+
+fn demo_command(command: DemoCommand) -> anyhow::Result<()> {
+    match command.command {
+        DemoSubcommand::Html(args) => demo_html(args),
+    }
+}
+
+fn demo_html(args: DemoHtmlArgs) -> anyhow::Result<()> {
+    vectorize_smoke(editable_vectorize_smoke_args(
+        args.fixtures,
+        args.output,
+        args.artifacts,
+    ))
+    .with_context(|| "demo HTML generation failed")
+}
+
+fn editable_vectorize_smoke_args(
+    fixtures: PathBuf,
+    output: PathBuf,
+    artifacts: bool,
+) -> VectorizeSmokeArgs {
+    VectorizeSmokeArgs {
+        fixtures,
+        output,
+        profile: VectorizeProfile::Editable,
+        artifacts,
+        max_pixel_error: 0.001,
+        max_path_count: None,
+        max_node_count: None,
+        min_primitive_recovery: None,
+        min_group_recovery: None,
+        min_lettering_group_recovery: None,
+        min_instance_recovery: None,
+        min_stroke_recovery: None,
+        min_stroke_detail_recovery: None,
+        min_cutout_recovery: None,
+        min_amodal_recovery: None,
+        min_layer_order_recovery: None,
+        min_export_equivalence_recovery: None,
     }
 }
 
@@ -505,25 +574,11 @@ fn deterministic_test(args: DeterministicTestArgs) -> anyhow::Result<()> {
     phase_timings.analyze_smoke = analyze_started.elapsed().as_millis();
 
     let vectorize_started = Instant::now();
-    vectorize_smoke(VectorizeSmokeArgs {
-        fixtures: args.fixtures.clone(),
-        output: vectorize_output.clone(),
-        profile: VectorizeProfile::Editable,
-        artifacts: args.artifacts,
-        max_pixel_error: 0.001,
-        max_path_count: None,
-        max_node_count: None,
-        min_primitive_recovery: None,
-        min_group_recovery: None,
-        min_lettering_group_recovery: None,
-        min_instance_recovery: None,
-        min_stroke_recovery: None,
-        min_stroke_detail_recovery: None,
-        min_cutout_recovery: None,
-        min_amodal_recovery: None,
-        min_layer_order_recovery: None,
-        min_export_equivalence_recovery: None,
-    })
+    vectorize_smoke(editable_vectorize_smoke_args(
+        args.fixtures.clone(),
+        vectorize_output.clone(),
+        args.artifacts,
+    ))
     .with_context(|| "deterministic editable vectorization smoke failed")?;
     let vectorize_batch_report = smoke_batch_report_path(&vectorize_output);
     let vectorize_report_value: serde_json::Value = read_json(&vectorize_batch_report)
@@ -7194,6 +7249,33 @@ mod tests {
             "max_recovery": 1.0,
             "average_recovery": 1.0,
         })
+    }
+
+    #[test]
+    fn editable_vectorize_smoke_args_use_product_demo_defaults() {
+        let args = editable_vectorize_smoke_args(
+            PathBuf::from("fixtures/golden"),
+            PathBuf::from("target/demo/html"),
+            true,
+        );
+
+        assert_eq!(args.fixtures, PathBuf::from("fixtures/golden"));
+        assert_eq!(args.output, PathBuf::from("target/demo/html"));
+        assert_eq!(args.profile, VectorizeProfile::Editable);
+        assert!(args.artifacts);
+        assert_eq!(args.max_pixel_error, 0.001);
+        assert_eq!(args.max_path_count, None);
+        assert_eq!(args.max_node_count, None);
+        assert_eq!(args.min_primitive_recovery, None);
+        assert_eq!(args.min_group_recovery, None);
+        assert_eq!(args.min_lettering_group_recovery, None);
+        assert_eq!(args.min_instance_recovery, None);
+        assert_eq!(args.min_stroke_recovery, None);
+        assert_eq!(args.min_stroke_detail_recovery, None);
+        assert_eq!(args.min_cutout_recovery, None);
+        assert_eq!(args.min_amodal_recovery, None);
+        assert_eq!(args.min_layer_order_recovery, None);
+        assert_eq!(args.min_export_equivalence_recovery, None);
     }
 
     #[test]
