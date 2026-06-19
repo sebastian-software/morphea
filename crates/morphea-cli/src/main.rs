@@ -791,7 +791,7 @@ a:hover { text-decoration: underline; }
     );
     html.push_str("</section>\n");
     push_report_demo_family_chips(&mut html, demo_gallery_summary);
-    html.push_str("<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th>timing</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">families</th><th class=\"num\">failed cases</th><th class=\"num\">failed gates</th><th>gate checks</th><th>artifacts</th></tr></thead>\n<tbody>\n");
+    html.push_str("<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th>timing</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">families</th><th class=\"num\">failed cases</th><th class=\"num\">failed gates</th><th>compatibility</th><th>gate checks</th><th>artifacts</th></tr></thead>\n<tbody>\n");
 
     if let Some(phases) = report.get("phases").and_then(serde_json::Value::as_array) {
         for phase in phases {
@@ -827,6 +827,7 @@ a:hover { text-decoration: underline; }
                 &mut html,
                 summary.and_then(|value| value.get("failed_gate_count")),
             );
+            push_report_compatibility_summary(&mut html, summary);
             push_report_gate_summary(&mut html, summary);
             html.push_str("<td><div class=\"links\">");
             push_report_link(&mut html, output, phase.get("report"), "report");
@@ -951,6 +952,71 @@ fn push_report_timing_summary(html: &mut String, summary: Option<&serde_json::Va
     html.push_str("</ul></details></td>");
 }
 
+fn push_report_compatibility_summary(html: &mut String, summary: Option<&serde_json::Value>) {
+    let Some(compatibility_summary) =
+        summary.and_then(|summary| summary.get("compatibility_summary"))
+    else {
+        html.push_str("<td>n/a</td>");
+        return;
+    };
+
+    let passed_count =
+        deterministic_report_display_value(compatibility_summary.get("passed_count"));
+    let case_count = deterministic_report_display_value(compatibility_summary.get("case_count"));
+    let failed_count =
+        deterministic_report_display_value(compatibility_summary.get("failed_count"));
+    html.push_str(&format!(
+        "<td><details><summary>{} / {} passed, {} failed</summary>",
+        escape_html(&passed_count),
+        escape_html(&case_count),
+        escape_html(&failed_count)
+    ));
+
+    html.push_str("<ul class=\"detail-list\">");
+    html.push_str(&format!(
+        "<li>profile: {}</li>",
+        escape_html(&deterministic_report_display_value(
+            compatibility_summary.get("profile")
+        ))
+    ));
+    html.push_str(&format!(
+        "<li>skipped: {}</li>",
+        escape_html(&deterministic_report_display_value(
+            compatibility_summary.get("skipped_count")
+        ))
+    ));
+    if let Some(checks) = compatibility_summary
+        .get("checks")
+        .and_then(serde_json::Value::as_array)
+    {
+        for check in checks {
+            let name = deterministic_report_display_value(check.get("name"));
+            let passed_count = deterministic_report_display_value(check.get("passed_count"));
+            let failed_count = deterministic_report_display_value(check.get("failed_count"));
+            let issue_count = deterministic_report_display_value(check.get("issue_count"));
+            let class = if check
+                .get("failed_count")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0)
+                > 0
+            {
+                " class=\"gate-failed\""
+            } else {
+                ""
+            };
+            html.push_str(&format!(
+                "<li{}>{}: {} passed, {} failed, {} issues</li>",
+                class,
+                escape_html(&name),
+                escape_html(&passed_count),
+                escape_html(&failed_count),
+                escape_html(&issue_count)
+            ));
+        }
+    }
+    html.push_str("</ul></details></td>");
+}
+
 fn push_report_gate_summary(html: &mut String, summary: Option<&serde_json::Value>) {
     let Some(gate_summary) = summary.and_then(|summary| summary.get("gate_summary")) else {
         html.push_str("<td>n/a</td>");
@@ -1062,6 +1128,12 @@ fn deterministic_smoke_phase_summary(report: &serde_json::Value) -> serde_json::
     }
     if let Some(timing_summary) = report.get("timing_summary") {
         summary.insert("timing_summary".to_owned(), timing_summary.clone());
+    }
+    if let Some(compatibility_summary) = report.get("compatibility_summary") {
+        summary.insert(
+            "compatibility_summary".to_owned(),
+            compatibility_summary.clone(),
+        );
     }
     if let Some(family_summary) = report
         .get("family_summary")
@@ -6075,6 +6147,27 @@ mod tests {
                 "max_elapsed_ms": 88,
                 "render_calls_total": 227,
             },
+            "compatibility_summary": {
+                "profile": "editable_conservative",
+                "case_count": 227,
+                "passed_count": 217,
+                "failed_count": 0,
+                "skipped_count": 10,
+                "checks": [
+                    {
+                        "name": "svg_root",
+                        "passed_count": 217,
+                        "failed_count": 0,
+                        "issue_count": 0,
+                    },
+                    {
+                        "name": "no_script",
+                        "passed_count": 217,
+                        "failed_count": 0,
+                        "issue_count": 0,
+                    },
+                ],
+            },
             "gate_summary": {
                 "failed_gate_count": 2,
                 "gate_count": 18,
@@ -6127,6 +6220,15 @@ mod tests {
         assert_eq!(summary["timing_summary"]["case_count"], 227);
         assert_eq!(summary["timing_summary"]["render_calls_total"], 227);
         assert_eq!(summary["timing_summary"]["max_elapsed_ms"], 88);
+        assert_eq!(
+            summary["compatibility_summary"]["profile"],
+            "editable_conservative"
+        );
+        assert_eq!(summary["compatibility_summary"]["passed_count"], 217);
+        assert_eq!(
+            summary["compatibility_summary"]["checks"][0]["name"],
+            "svg_root"
+        );
         assert_eq!(summary["failed_gate_count"], 2);
         assert_eq!(summary["gate_count"], 18);
         assert_eq!(summary["record_count"], 3870);
@@ -6213,6 +6315,17 @@ mod tests {
                         "max_elapsed_ms": 1809,
                         "render_calls_total": 217,
                     },
+                    "compatibility_summary": {
+                        "profile": "editable_conservative",
+                        "case_count": 227,
+                        "passed_count": 217,
+                        "failed_count": 0,
+                        "skipped_count": 10,
+                        "checks": [
+                            {"name": "svg_root", "passed_count": 217, "failed_count": 0, "issue_count": 0},
+                            {"name": "no_script", "passed_count": 217, "failed_count": 0, "issue_count": 0},
+                        ],
+                    },
                     "family_summary": [
                         {"family": "mark", "fixture_count": 32, "case_count": 64, "passed_count": 64, "failed_count": 0, "skipped_count": 0},
                         {"family": "stroke", "fixture_count": 24, "case_count": 48, "passed_count": 48, "failed_count": 0, "skipped_count": 0},
@@ -6289,6 +6402,14 @@ mod tests {
         assert_eq!(
             phases[4]["summary"]["timing_summary"]["render_calls_total"],
             217
+        );
+        assert_eq!(
+            phases[4]["summary"]["compatibility_summary"]["profile"],
+            "editable_conservative"
+        );
+        assert_eq!(
+            phases[4]["summary"]["compatibility_summary"]["checks"][0]["name"],
+            "svg_root"
         );
         assert_eq!(phases[4]["summary"]["family_summary"][0]["family"], "mark");
         assert_eq!(phases[4]["summary"]["failed_gate_count"], 0);
@@ -6414,6 +6535,27 @@ mod tests {
                             "max_elapsed_ms": 1809,
                             "render_calls_total": 217,
                         },
+                        "compatibility_summary": {
+                            "profile": "editable_conservative",
+                            "case_count": 227,
+                            "passed_count": 217,
+                            "failed_count": 0,
+                            "skipped_count": 10,
+                            "checks": [
+                                {
+                                    "name": "svg_root",
+                                    "passed_count": 217,
+                                    "failed_count": 0,
+                                    "issue_count": 0,
+                                },
+                                {
+                                    "name": "no_script",
+                                    "passed_count": 217,
+                                    "failed_count": 0,
+                                    "issue_count": 0,
+                                },
+                            ],
+                        },
                         "gate_summary": {
                             "failed_gate_count": 0,
                             "gate_count": 2,
@@ -6451,12 +6593,16 @@ mod tests {
         assert!(html.contains("<td class=\"num\">227</td>"));
         assert!(html.contains("<th>timing</th>"));
         assert!(html.contains("<th class=\"num\">families</th>"));
+        assert!(html.contains("<th>compatibility</th>"));
         assert!(html.contains("<th>gate checks</th>"));
         assert!(html.contains("<td class=\"num\">2</td>"));
         assert!(html.contains("<summary>111 cases, avg 3 ms, max 7 ms</summary>"));
         assert!(html.contains("<li>render calls: 111</li>"));
         assert!(html.contains("<summary>227 cases, avg 203.5 ms, max 1809 ms</summary>"));
         assert!(html.contains("<li>skipped: 10</li>"));
+        assert!(html.contains("<summary>217 / 227 passed, 0 failed</summary>"));
+        assert!(html.contains("<li>profile: editable_conservative</li>"));
+        assert!(html.contains("<li>no_script: 217 passed, 0 failed, 0 issues</li>"));
         assert!(html.contains("<summary>2 checks, 222 records, 1 failed</summary>"));
         assert!(html.contains(
             "<li class=\"gate-failed\">render_pixel_error: 111 cases, 110 passed, 1 failed, 0 skipped</li>"
