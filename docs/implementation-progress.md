@@ -948,11 +948,11 @@ up to the first 24 generated SVG outputs with relative paths. This is still a
 manual early-warning sample, not a browser matrix or editor import automation.
 It also writes `demo_gallery.html`, a curated product-through gallery that copies
 each selected input raster into the smoke output, shows it beside the generated
-SVG, and links the per-input `report.json`. The gallery surfaces core smoke
-metrics such as pixel error, path/node counts, recovery scores, and construction
-decision counts, plus selected/pass/family context in the HTML header, so a
-reviewer can inspect representative reconstruction families without opening raw
-JSON first. The batch report now also includes
+SVG, and links the per-input raster, generated SVG, and `report.json`. The
+gallery surfaces core smoke metrics such as pixel error, path/node counts,
+recovery scores, and construction decision counts, plus selected/pass/family
+context in the HTML header, so a reviewer can inspect representative
+reconstruction families without opening raw JSON first. The batch report now also includes
 `demo_gallery_summary` with the gallery path, selection limit, available and
 selected sample counts, pass/fail counts, family counts, and the selected sample
 paths. That keeps the HTML pass-through discoverable for humans while letting
@@ -970,8 +970,9 @@ saved HTML review artifacts remain attributable without opening
 
 Current status update: the demo gallery now includes a selected-sample index
 above the card grid, with pass/fail labels and direct links to each selected
-sample's `report.json`. That makes the static product-through artifact easier
-to scan during manual review without scraping `batch_report.json`.
+sample's input raster, generated SVG, and `report.json`. Each sample card exposes
+the same three links. That makes the static product-through artifact easier to
+scan during manual review without scraping `batch_report.json`.
 
 Current status update: the vectorize compatibility sample now shows shown,
 passed, and failed counts above the SVG embed grid and links each embedded SVG

@@ -4618,6 +4618,7 @@ h1 { font-size: 24px; margin: 0 0 6px; }
 .sample-index ol { margin: 0; padding-left: 20px; columns: 2; font-size: 12px; }
 .sample-index li { margin: 3px 14px 3px 0; break-inside: avoid; overflow-wrap: anywhere; }
 .sample-index .status { color: #667386; }
+.artifact-links { display: inline-flex; gap: 7px; margin-left: 6px; }
 .grid { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
 .sample { border: 1px solid #cfd8e3; background: #fff; border-radius: 6px; overflow: hidden; }
 .sample.failed { border-color: #dc2626; }
@@ -4672,11 +4673,13 @@ a:hover { text-decoration: underline; }
         for sample in &selected {
             let status = if sample.passed { "passed" } else { "failed" };
             html.push_str(&format!(
-                "<li><a href=\"{}\">{} / {}</a> <span class=\"status\">{}</span></li>\n",
-                escape_html(&sample.report_path),
+                "<li><span>{} / {}</span> <span class=\"status\">{}</span> <span class=\"artifact-links\"><a href=\"{}\">input</a><a href=\"{}\">svg</a><a href=\"{}\">report</a></span></li>\n",
                 escape_html(&sample.fixture_id),
                 escape_html(&sample.input),
-                status
+                status,
+                escape_html(&sample.input_path),
+                escape_html(&sample.svg_path),
+                escape_html(&sample.report_path)
             ));
         }
         html.push_str("</ol>\n</section>\n");
@@ -4753,9 +4756,10 @@ a:hover { text-decoration: underline; }
         );
         html.push_str("</dl>\n");
         html.push_str(&format!(
-            "<div class=\"links\"><a href=\"{}\">report.json</a><a href=\"{}\">output.svg</a></div>\n",
+            "<div class=\"links\"><a href=\"{}\">input.png</a><a href=\"{}\">output.svg</a><a href=\"{}\">report.json</a></div>\n",
+            escape_html(&sample.input_path),
+            escape_html(&sample.svg_path),
             escape_html(&sample.report_path),
-            escape_html(&sample.svg_path)
         ));
         html.push_str("</div>\n</section>\n");
     }
@@ -7965,10 +7969,18 @@ mod tests {
         assert!(html.contains("primitive: 1"));
         assert!(html.contains("aria-label=\"Selected samples\""));
         assert!(html.contains(
-            "<a href=\"primitive-circle-solid/input-512/report.json\">primitive-circle-solid / input-512.png</a>"
+            "<span>primitive-circle-solid / input-512.png</span> <span class=\"status\">passed</span>"
         ));
+        assert!(html.contains("<a href=\"primitive-circle-solid/input-512/input.png\">input</a>"));
+        assert!(html.contains("<a href=\"primitive-circle-solid/input-512/output.svg\">svg</a>"));
+        assert!(
+            html.contains("<a href=\"primitive-circle-solid/input-512/report.json\">report</a>")
+        );
         assert!(html.contains("primitive-circle-solid/input-512/input.png"));
         assert!(html.contains("primitive-circle-solid/input-512/output.svg"));
+        assert!(
+            html.contains("<a href=\"primitive-circle-solid/input-512/input.png\">input.png</a>")
+        );
         assert!(html.contains("primitive recovery"));
         assert!(html.contains(&format!("engine: {}", env!("CARGO_PKG_VERSION"))));
         assert!(html.contains(&format!(
