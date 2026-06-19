@@ -508,6 +508,7 @@ fn demo_html_stdout_summary(
             .pointer("/gate_summary/failed_gate_count")
             .cloned()
             .unwrap_or(serde_json::Value::Null),
+        "family_summary": compact_family_stdout_summary(report.get("family_summary")),
         "gate_summary": compact_gate_stdout_summary(report.get("gate_summary")),
         "compatibility_sample_summary": compact_compatibility_sample_stdout_summary(
             report.get("compatibility_sample_summary")
@@ -528,6 +529,17 @@ fn demo_html_stdout_summary(
 fn write_demo_html_summary(path: &Path, summary: &serde_json::Value) -> anyhow::Result<()> {
     fs::write(path, serde_json::to_string_pretty(summary)?)
         .with_context(|| format!("failed to write {}", path.display()))
+}
+
+fn compact_family_stdout_summary(summary: Option<&serde_json::Value>) -> serde_json::Value {
+    let Some(families) = summary.and_then(serde_json::Value::as_array) else {
+        return serde_json::Value::Null;
+    };
+
+    serde_json::json!({
+        "family_count": families.len(),
+        "families": families,
+    })
 }
 
 fn compact_gate_stdout_summary(summary: Option<&serde_json::Value>) -> serde_json::Value {
@@ -7531,6 +7543,24 @@ mod tests {
             "batch_report": "target/demo/html/batch_report.json",
             "fixture_count": 111,
             "input_count": 227,
+            "family_summary": [
+                {
+                    "family": "mark",
+                    "fixture_count": 32,
+                    "case_count": 64,
+                    "passed_count": 64,
+                    "failed_count": 0,
+                    "skipped_count": 0,
+                },
+                {
+                    "family": "primitive",
+                    "fixture_count": 11,
+                    "case_count": 22,
+                    "passed_count": 22,
+                    "failed_count": 0,
+                    "skipped_count": 0,
+                },
+            ],
             "gate_summary": {
                 "gate_count": 2,
                 "record_count": 454,
@@ -7627,6 +7657,12 @@ mod tests {
         assert_eq!(summary["fixture_count"], 111);
         assert_eq!(summary["input_count"], 227);
         assert_eq!(summary["failed_gate_count"], 0);
+        assert_eq!(summary["family_summary"]["family_count"], 2);
+        assert_eq!(summary["family_summary"]["families"][0]["family"], "mark");
+        assert_eq!(
+            summary["family_summary"]["families"][0]["fixture_count"],
+            32
+        );
         assert_eq!(summary["gate_summary"]["gate_count"], 2);
         assert_eq!(summary["gate_summary"]["record_count"], 454);
         assert_eq!(summary["gate_summary"]["failed_gate_count"], 0);

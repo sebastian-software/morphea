@@ -1045,6 +1045,11 @@ check aggregates. The top-level `failed_gate_count` remains as a shortcut, but
 automation can inspect which gate family failed without opening
 `batch_report.json`.
 
+Current status update: `demo_summary.json` now also mirrors a compact
+`family_summary` with the full smoke family coverage counts. The curated
+`demo_gallery_summary.families` still describes only selected gallery samples,
+while `family_summary` describes the whole product-through smoke corpus.
+
 Current status update: the vectorize compatibility sample now links each
 embedded SVG to its paired `report.json`, so compatibility failures can be
 inspected from the HTML artifact without manually reconstructing the per-case
