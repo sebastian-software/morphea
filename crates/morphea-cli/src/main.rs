@@ -2613,6 +2613,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         .or_else(|| default_max_node_count(args.profile));
 
     let mut failed = Vec::new();
+    let mut failed_index_cases = Vec::new();
     let mut results = Vec::new();
     let mut family_records = Vec::new();
     let mut gate_records = Vec::new();
@@ -2940,9 +2941,6 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
             let failed_gates = failed_gate_names(&case_gate_records);
             gate_records.extend(case_gate_records);
             let passed = failed_gates.is_empty();
-            if !passed {
-                failed.push(format!("{}:{}", fixture.fixture_id, input.path));
-            }
             let mut summary = result.summary;
             summary["input"] = serde_json::json!({
                 "path": input.path,
@@ -3033,6 +3031,14 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
             let report_path = fixture_output.join("report.json");
             fs::write(&report_path, serde_json::to_string_pretty(&summary)?)
                 .with_context(|| format!("failed to write {}", report_path.display()))?;
+            if !passed {
+                let case_label = format!("{}:{}", fixture.fixture_id, input.path);
+                failed.push(case_label.clone());
+                failed_index_cases.push(VectorizeSmokeFailedCase {
+                    label: case_label,
+                    report_path: report_path.clone(),
+                });
+            }
             let demo_input_path = fixture_output.join("input.png");
             fs::copy(&input_path, &demo_input_path).with_context(|| {
                 format!(
@@ -3134,7 +3140,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
             compatibility_sample_summary: &compatibility_sample_summary,
             demo_gallery: &demo_gallery,
             demo_gallery_summary: &demo_gallery_summary,
-            failed_cases: &failed,
+            failed_cases: &failed_index_cases,
         },
     )?;
     let primitive_summary =
@@ -4672,7 +4678,12 @@ struct VectorizeSmokeIndexArtifacts<'a> {
     compatibility_sample_summary: &'a serde_json::Value,
     demo_gallery: &'a Path,
     demo_gallery_summary: &'a serde_json::Value,
-    failed_cases: &'a [String],
+    failed_cases: &'a [VectorizeSmokeFailedCase],
+}
+
+struct VectorizeSmokeFailedCase {
+    label: String,
+    report_path: PathBuf,
 }
 
 fn write_vectorize_smoke_index(
@@ -4719,6 +4730,7 @@ h1 { font-size: 24px; margin: 0 0 6px; }
 .failed-cases h2 { margin: 0 0 8px; font-size: 13px; }
 .failed-cases ul { margin: 0; padding-left: 18px; color: #991b1b; font-size: 13px; }
 .failed-cases li { margin: 3px 0; overflow-wrap: anywhere; }
+.failed-cases a { color: #991b1b; }
 .links { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
 .link-card { display: block; border: 1px solid #cfd8e3; background: #fff; border-radius: 6px; padding: 12px; color: #172033; text-decoration: none; }
 .link-card:hover { border-color: #0b63ce; }
@@ -4767,11 +4779,17 @@ h1 { font-size: 24px; margin: 0 0 6px; }
         html.push_str("<section class=\"failed-cases\" aria-label=\"Failed cases\">\n");
         html.push_str("<h2>Failed cases</h2>\n<ul>\n");
         for failed_case in artifacts.failed_cases.iter().take(12) {
-            html.push_str(&format!("<li>{}</li>\n", escape_html(failed_case)));
+            let report_href = vectorize_output_relative_link(output, &failed_case.report_path);
+            html.push_str(&format!(
+                "<li><a href=\"{}\">{}</a></li>\n",
+                escape_html(&report_href),
+                escape_html(&failed_case.label)
+            ));
         }
         if artifacts.failed_cases.len() > 12 {
             html.push_str(&format!(
-                "<li>{} more in batch_report.json</li>\n",
+                "<li><a href=\"{}\">{} more in batch_report.json</a></li>\n",
+                escape_html(&batch_report_href),
                 artifacts.failed_cases.len() - 12
             ));
         }
@@ -8401,8 +8419,14 @@ mod tests {
             "failed_count": 1,
         });
         let failed_cases = vec![
-            "primitive-circle-solid:input-512.png".to_owned(),
-            "fixture<&>:input-256.png".to_owned(),
+            VectorizeSmokeFailedCase {
+                label: "primitive-circle-solid:input-512.png".to_owned(),
+                report_path: dir.join("primitive-circle-solid/input-512/report.json"),
+            },
+            VectorizeSmokeFailedCase {
+                label: "fixture<&>:input-256.png".to_owned(),
+                report_path: dir.join("fixture<&>/input-256/report.json"),
+            },
         ];
 
         let path = write_vectorize_smoke_index(
@@ -8423,8 +8447,12 @@ mod tests {
         let html = fs::read_to_string(&path).unwrap();
         assert!(html.contains("<dt>status</dt><dd>failed</dd>"));
         assert!(html.contains("aria-label=\"Failed cases\""));
-        assert!(html.contains("<li>primitive-circle-solid:input-512.png</li>"));
-        assert!(html.contains("<li>fixture&lt;&amp;&gt;:input-256.png</li>"));
+        assert!(html.contains(
+            "<li><a href=\"primitive-circle-solid/input-512/report.json\">primitive-circle-solid:input-512.png</a></li>"
+        ));
+        assert!(html.contains(
+            "<li><a href=\"fixture&lt;&amp;&gt;/input-256/report.json\">fixture&lt;&amp;&gt;:input-256.png</a></li>"
+        ));
         fs::remove_dir_all(&dir).unwrap();
     }
 
