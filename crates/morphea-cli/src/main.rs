@@ -5039,6 +5039,7 @@ fn svg_compatibility_report(svg: &str, profile: VectorizeProfile) -> serde_json:
     let svg_root_present = lower.contains("<svg") && lower.contains("</svg>");
     let embedded_raster_count = lower.matches("<image").count();
     let script_count = lower.matches("<script").count();
+    let style_count = lower.matches("<style").count();
     let foreign_object_count = lower.matches("<foreignobject").count();
     let external_references = svg_external_reference_values(svg);
     let external_url_references = svg_external_url_reference_values(svg);
@@ -5061,6 +5062,12 @@ fn svg_compatibility_report(svg: &str, profile: VectorizeProfile) -> serde_json:
             script_count == 0,
             "export does not include script elements",
             script_count,
+        ),
+        compatibility_check_with_issue_count(
+            "no_style_elements",
+            style_count == 0,
+            "export does not include embedded style elements",
+            style_count,
         ),
         compatibility_check_with_values(
             "no_inline_event_handlers",
@@ -9775,7 +9782,7 @@ mod tests {
 
     #[test]
     fn svg_compatibility_rejects_elements_case_insensitively() {
-        let svg = r##"<SVG xmlns="http://www.w3.org/2000/svg"><IMAGE href="fallback.png"/><SCRIPT></SCRIPT><FOREIGNOBJECT></FOREIGNOBJECT></SVG>"##;
+        let svg = r##"<SVG xmlns="http://www.w3.org/2000/svg"><IMAGE href="fallback.png"/><SCRIPT></SCRIPT><STYLE>.a{fill:red}</STYLE><FOREIGNOBJECT></FOREIGNOBJECT></SVG>"##;
         let report = svg_compatibility_report(svg, VectorizeProfile::Faithful);
 
         assert_eq!(report["passed"].as_bool(), Some(false));
@@ -9783,6 +9790,7 @@ mod tests {
         for (name, issue_count) in [
             ("no_embedded_raster", 1),
             ("no_script", 1),
+            ("no_style_elements", 1),
             ("no_foreign_object", 1),
         ] {
             let check = checks.iter().find(|check| check["name"] == name).unwrap();

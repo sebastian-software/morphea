@@ -880,10 +880,10 @@ browser/editor compatibility should start with deterministic static checks
 before introducing a UI matrix. `vectorize smoke` now records a compatibility
 report and blocks outputs that lose the SVG root or introduce embedded raster
 images, external file/URL references in `href` or `xlink:href`, script elements,
-external file/URL references in `url(...)` paint/filter values, inline
-event-handler attributes such as `onload`/`onclick`, or `foreignObject`. Local
-fragment references such as `<use href="#shape">` and `url(#gradient)` remain
-allowed. This is not a full editor
+embedded style elements, external file/URL references in `url(...)`
+paint/filter values, inline event-handler attributes such as
+`onload`/`onclick`, or `foreignObject`. Local fragment references such as
+`<use href="#shape">` and `url(#gradient)` remain allowed. This is not a full editor
 compatibility suite yet; it is a cheap guard that prevents obvious product
 surface regressions while the SVG export profiles remain small. The batch
 report also summarizes compatibility pass/fail/skip counts, so CI/API consumers
@@ -905,6 +905,11 @@ Current status update: SVG compatibility checks now reject inline event-handler
 attributes in addition to script elements. This closes the active-content gap
 where an SVG could avoid `<script>` while still executing through attributes
 such as `onload` or `onclick`.
+
+Current status update: SVG compatibility checks now also reject embedded
+`<style>` elements, keeping MVP exports on explicit SVG presentation attributes
+for easier browser/editor inspection while still allowing normal `style`
+attributes to be checked for external `url(...)` dependencies.
 
 ### Should vectorize smoke write a browser/editor compatibility sample now?
 
