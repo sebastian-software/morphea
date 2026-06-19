@@ -1134,6 +1134,11 @@ demo-gallery sample count, pass/fail count, and selected family distribution in
 its top summary area, so reviewers can see whether the product-through slice is
 healthy before opening the gallery itself.
 
+Current status update: the deterministic HTML report now also mirrors the
+vectorize compatibility-sample shown, pass, and fail counts in the top summary
+area, so reviewers can see whether the manual browser/editor early-warning
+slice is healthy before opening `compatibility_sample.html`.
+
 Current status update: the deterministic HTML report now also exposes each
 smoke phase's mirrored gate summary as expandable per-gate check details,
 including case, pass, fail, and skip counts. This makes failed gate families

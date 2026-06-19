@@ -711,6 +711,7 @@ fn deterministic_test_html_report(report: &serde_json::Value) -> String {
     let approved_samples =
         qualitative_release_gate.and_then(|gate| gate.get("approved_sample_count"));
     let sample_count = qualitative_release_gate.and_then(|gate| gate.get("sample_count"));
+    let compatibility_sample_summary = deterministic_report_compatibility_sample_summary(report);
     let demo_gallery_summary = deterministic_report_demo_gallery_summary(report);
 
     let mut html = String::from(
@@ -776,6 +777,25 @@ a:hover { text-decoration: underline; }
         &mut html,
         "sample count",
         deterministic_report_display_value(sample_count),
+    );
+    push_report_metric(
+        &mut html,
+        "compat samples",
+        deterministic_compatibility_sample_count(compatibility_sample_summary),
+    );
+    push_report_metric(
+        &mut html,
+        "compat passed",
+        deterministic_report_display_value(
+            compatibility_sample_summary.and_then(|summary| summary.get("passed_count")),
+        ),
+    );
+    push_report_metric(
+        &mut html,
+        "compat failed",
+        deterministic_report_display_value(
+            compatibility_sample_summary.and_then(|summary| summary.get("failed_count")),
+        ),
     );
     push_report_metric(
         &mut html,
@@ -860,6 +880,21 @@ a:hover { text-decoration: underline; }
     html
 }
 
+fn deterministic_report_compatibility_sample_summary(
+    report: &serde_json::Value,
+) -> Option<&serde_json::Value> {
+    report
+        .get("phases")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|phases| {
+            phases.iter().find_map(|phase| {
+                phase
+                    .get("summary")
+                    .and_then(|summary| summary.get("compatibility_sample_summary"))
+            })
+        })
+}
+
 fn deterministic_report_demo_gallery_summary(
     report: &serde_json::Value,
 ) -> Option<&serde_json::Value> {
@@ -871,6 +906,18 @@ fn deterministic_report_demo_gallery_summary(
                 .iter()
                 .find_map(|phase| phase.get("demo_gallery_summary"))
         })
+}
+
+fn deterministic_compatibility_sample_count(summary: Option<&serde_json::Value>) -> String {
+    let shown = summary.and_then(|summary| summary.get("shown_sample_count"));
+    let available = summary.and_then(|summary| summary.get("available_sample_count"));
+    match (
+        shown.and_then(serde_json::Value::as_u64),
+        available.and_then(serde_json::Value::as_u64),
+    ) {
+        (Some(shown), Some(available)) => format!("{shown} / {available}"),
+        _ => deterministic_report_display_value(shown),
+    }
 }
 
 fn deterministic_demo_sample_count(summary: Option<&serde_json::Value>) -> String {
@@ -7562,6 +7609,21 @@ mod tests {
                 ],
             },
         });
+        vectorize_summary["compatibility_sample_summary"] = serde_json::json!({
+            "available_sample_count": 217,
+            "shown_sample_count": 24,
+            "passed_count": 24,
+            "failed_count": 0,
+            "samples": [
+                {
+                    "fixture_id": "primitive-circle-solid",
+                    "input": "input-512.png",
+                    "svg_path": "primitive-circle-solid/input-512/output.svg",
+                    "report_path": "primitive-circle-solid/input-512/report.json",
+                    "passed": true,
+                },
+            ],
+        });
         vectorize_summary["primitive_summary"] =
             recovery_summary_fixture("primitive_recovery", 217, 217, 1.0);
         vectorize_summary["group_summary"] =
@@ -7673,6 +7735,9 @@ mod tests {
             "<li class=\"gate-failed\">render_pixel_error: 111 cases, 110 passed, 1 failed, 0 skipped</li>"
         ));
         assert!(html.contains("<li>node_count: 227 cases, 227 passed, 0 failed, 0 skipped</li>"));
+        assert!(html.contains("<dt>compat samples</dt><dd>24 / 217</dd>"));
+        assert!(html.contains("<dt>compat passed</dt><dd>24</dd>"));
+        assert!(html.contains("<dt>compat failed</dt><dd>0</dd>"));
         assert!(html.contains("<dt>demo samples</dt><dd>30 / 217</dd>"));
         assert!(html.contains("<dt>demo passed</dt><dd>30</dd>"));
         assert!(html.contains("<dt>demo failed</dt><dd>0</dd>"));
