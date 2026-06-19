@@ -942,6 +942,10 @@ kind plus primitive-fit distributions. The same smoke gate now also checks
 metadata recorded in the six same-color overlap ambiguity fixtures, including
 their visible-union selection, report-only alternative, blocked-export reason,
 and required export gates.
+A separate `same_color_report_only_export_policy` smoke gate verifies that these
+candidates remain report-only, the SceneGraph records
+`report_only_visible_union_export` plus `visible_union`, and no same-color split
+construction leaks into exported SceneGraph nodes.
 
 Current status update: SVG compatibility checks now reject external file or URL
 references in `href` and `xlink:href` while still allowing local fragment
@@ -1035,6 +1039,6 @@ acceptance quality.
 ## Next Implementation Steps
 
 1. Continue expanding the Golden corpus beyond the 36-fixture RFC target through safe fully-green thematic batches rather than one-fixture slices. The current abutting-rectangle export-equivalence family is covered broadly and its policy is explicit: same-color source splits with no visible raster boundary export as the visible union. Future export-equivalence families should only be promoted after their own runtime-evidence policy is explicit.
-2. Broaden M4b topology/layer reasoning beyond the current deterministic foreground and occlusion slices: same-color work now gates report-only verified split candidates plus export-blocking rationale for the current rectangle, circle, and ellipse overlap families, so the next same-color batch should broaden beyond the current overlap fixture families or prepare explicit blocking export-gate enforcement before changing export away from visible-union ambiguity fallback; additional non-axis/symmetric foreground cases beyond the current diamond and rotated-rectangle coverage, and material-aware layer choices should only proceed once they stay fully green without weakening editability gates.
+2. Broaden M4b topology/layer reasoning beyond the current deterministic foreground and occlusion slices: same-color work now gates report-only verified split candidates, export-blocking rationale, and the report-only visible-union export policy for the current rectangle, circle, and ellipse overlap families, so the next same-color batch should broaden beyond the current overlap fixture families or design the first blocking export-split gate only after current candidates stay green; additional non-axis/symmetric foreground cases beyond the current diamond and rotated-rectangle coverage, and material-aware layer choices should only proceed once they stay fully green without weakening editability gates.
 3. Keep M7c reports API-ready as the corpus grows: amodal, layer-order, same-color ambiguity, export-equivalence, compatibility, construction, timing, fixture/input count, and family summaries should remain stable batch artifacts before adding generated/perf tiers.
 4. Keep real model runtime integration out of the core until candidate-SVG proposal ablations show measurable improvement over the deterministic baseline on promoted fixtures.
