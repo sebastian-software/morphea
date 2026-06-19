@@ -791,7 +791,7 @@ a:hover { text-decoration: underline; }
     );
     html.push_str("</section>\n");
     push_report_demo_family_chips(&mut html, demo_gallery_summary);
-    html.push_str("<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th>timing</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">families</th><th class=\"num\">failed cases</th><th class=\"num\">failed gates</th><th>compatibility</th><th>construction</th><th>recovery</th><th>reconstruction</th><th>same color</th><th>gate checks</th><th>artifacts</th></tr></thead>\n<tbody>\n");
+    html.push_str("<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th>timing</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">families</th><th>failed cases</th><th class=\"num\">failed gates</th><th>compatibility</th><th>construction</th><th>recovery</th><th>reconstruction</th><th>same color</th><th>gate checks</th><th>artifacts</th></tr></thead>\n<tbody>\n");
 
     if let Some(phases) = report.get("phases").and_then(serde_json::Value::as_array) {
         for phase in phases {
@@ -819,10 +819,7 @@ a:hover { text-decoration: underline; }
                 &mut html,
                 summary.and_then(|value| value.get("family_count")),
             );
-            push_report_table_number(
-                &mut html,
-                summary.and_then(|value| value.get("failed_case_count")),
-            );
+            push_report_failed_cases(&mut html, summary);
             push_report_table_number(
                 &mut html,
                 summary.and_then(|value| value.get("failed_gate_count")),
@@ -1188,6 +1185,39 @@ fn push_report_metric_recovery_summaries(html: &mut String, summary: Option<&ser
     html.push_str("</ul></details></td>");
 }
 
+fn push_report_failed_cases(html: &mut String, summary: Option<&serde_json::Value>) {
+    let failed_case_count = deterministic_report_display_value(
+        summary.and_then(|value| value.get("failed_case_count")),
+    );
+    let failed_cases = summary
+        .and_then(|value| value.get("failed_cases"))
+        .and_then(serde_json::Value::as_array);
+    let Some(failed_cases) = failed_cases else {
+        html.push_str(&format!(
+            "<td class=\"num\">{}</td>",
+            escape_html(&failed_case_count)
+        ));
+        return;
+    };
+    if failed_cases.is_empty() {
+        html.push_str(&format!(
+            "<td class=\"num\">{}</td>",
+            escape_html(&failed_case_count)
+        ));
+        return;
+    }
+
+    html.push_str(&format!(
+        "<td><details><summary>{}</summary><ul class=\"detail-list\">",
+        escape_html(&failed_case_count)
+    ));
+    for failed_case in failed_cases {
+        let failed_case = deterministic_report_display_value(Some(failed_case));
+        html.push_str(&format!("<li>{}</li>", escape_html(&failed_case)));
+    }
+    html.push_str("</ul></details></td>");
+}
+
 fn push_report_same_color_ambiguity_summary(
     html: &mut String,
     summary: Option<&serde_json::Value>,
@@ -1465,6 +1495,16 @@ fn deterministic_smoke_phase_summary(report: &serde_json::Value) -> serde_json::
         .get("failed")
         .and_then(serde_json::Value::as_array)
         .map_or(0, Vec::len);
+    if let Some(failed_cases) = report
+        .get("failed")
+        .and_then(serde_json::Value::as_array)
+        .filter(|failed_cases| !failed_cases.is_empty())
+    {
+        summary.insert(
+            "failed_cases".to_owned(),
+            serde_json::Value::Array(failed_cases.clone()),
+        );
+    }
     summary.insert(
         "failed_case_count".to_owned(),
         serde_json::json!(failed_case_count),
@@ -6736,6 +6776,7 @@ mod tests {
         assert_eq!(summary["family_summary"][0]["family"], "mark");
         assert_eq!(summary["family_summary"][0]["fixture_count"], 32);
         assert_eq!(summary["failed_case_count"], 1);
+        assert_eq!(summary["failed_cases"][0], "fixture-a");
         assert_eq!(summary["timing_summary"]["case_count"], 227);
         assert_eq!(summary["timing_summary"]["render_calls_total"], 227);
         assert_eq!(summary["timing_summary"]["max_elapsed_ms"], 88);
@@ -7125,6 +7166,7 @@ mod tests {
         let eval_summary = serde_json::json!({
             "fixture_count": 111,
             "failed_case_count": 1,
+            "failed_cases": ["primitive-circle-solid:input-512.png"],
             "failed_gate_count": 1,
             "timing_summary": {
                 "case_count": 111,
@@ -7371,6 +7413,7 @@ mod tests {
         assert!(html.contains("eval_baseline_smoke"));
         assert!(html.contains("<td class=\"num\">111</td>"));
         assert!(html.contains("<td class=\"num\">227</td>"));
+        assert!(html.contains("<li>primitive-circle-solid:input-512.png</li>"));
         assert!(html.contains("<th>timing</th>"));
         assert!(html.contains("<th class=\"num\">families</th>"));
         assert!(html.contains("<th>compatibility</th>"));

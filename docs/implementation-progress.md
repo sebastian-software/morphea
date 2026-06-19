@@ -1122,6 +1122,12 @@ the existing per-case metrics. Deterministic smoke phase summaries mirror those
 objects, and the deterministic HTML report exposes them as a recovery section
 before the deeper reconstruction summaries.
 
+Current status update: deterministic smoke phase summaries now also mirror the
+`failed` case identifiers from nested smoke batch reports as `failed_cases`.
+The deterministic HTML report shows those case ids inline when a phase fails,
+so reviewers can jump from the top-level entry point to the concrete fixture
+without opening the nested batch JSON first.
+
 Current status update: Smoke `batch_report.json` artifacts now include
 `engine_version` plus a `producer` block naming the CLI producer and version.
 This keeps CI/API consumers from having to infer which executable produced a
