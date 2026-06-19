@@ -1816,6 +1816,10 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                     &result.scene_metadata,
                     &result.scene_nodes,
                 );
+            let recovered_same_color_split_candidates =
+                recovered_same_color_split_candidates(&result.scene_metadata);
+            let recovered_same_color_verified_split_candidate_count =
+                recovered_same_color_split_candidates.len();
             let same_color_ambiguity_recovery = same_color_ambiguity_recovery(
                 &bundle.ground_truth,
                 &result.scene_metadata,
@@ -1831,6 +1835,8 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 recovered_strategy: recovered_same_color_ambiguity_strategy,
                 recovered_rejected_alternatives:
                     recovered_same_color_ambiguity_rejected_alternatives,
+                recovered_verified_split_candidate_count:
+                    recovered_same_color_verified_split_candidate_count,
             });
             let expected_export_equivalence = expected_export_equivalence(&bundle.ground_truth);
             let expected_export_equivalence_unions =
@@ -1977,6 +1983,8 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "expected_source_shapes": expected_same_color_ambiguity_source_shapes,
                 "expected_ambiguity_strategy": expected_same_color_ambiguity_strategy,
                 "expected_ambiguity_kinds": expected_same_color_ambiguity_kinds,
+                "recovered_split_candidates": recovered_same_color_split_candidates,
+                "recovered_verified_split_candidate_count": recovered_same_color_verified_split_candidate_count,
                 "same_color_ambiguity_recovery": same_color_ambiguity_recovery,
                 "min_same_color_ambiguity_recovery": min_same_color_ambiguity_recovery,
             });
@@ -2444,6 +2452,7 @@ struct SmokeSameColorAmbiguityRecord {
     expected_kinds: Vec<String>,
     recovered_strategy: Option<String>,
     recovered_rejected_alternatives: Vec<String>,
+    recovered_verified_split_candidate_count: usize,
 }
 
 impl SmokeSameColorAmbiguityRecord {
@@ -2457,6 +2466,7 @@ impl SmokeSameColorAmbiguityRecord {
             expected_kinds: Vec::new(),
             recovered_strategy: None,
             recovered_rejected_alternatives: Vec::new(),
+            recovered_verified_split_candidate_count: 0,
         }
     }
 }
@@ -2958,6 +2968,8 @@ fn smoke_same_color_ambiguity_summary(
     let mut recovered_strategies = BTreeMap::<String, usize>::new();
     let mut ambiguity_kinds = BTreeMap::<String, SmokeSameColorAmbiguityAccumulator>::new();
     let mut recovered_rejected_alternatives = BTreeMap::<String, usize>::new();
+    let mut recovered_verified_split_candidate_count = 0;
+    let mut recovered_verified_split_candidate_case_count = 0;
 
     for record in records {
         if record.skipped {
@@ -2972,6 +2984,11 @@ fn smoke_same_color_ambiguity_summary(
         expected_source_shape_count += record.expected_source_shapes;
         if record.recovered {
             recovered_case_count += 1;
+        }
+        if record.recovered_verified_split_candidate_count > 0 {
+            recovered_verified_split_candidate_case_count += 1;
+            recovered_verified_split_candidate_count +=
+                record.recovered_verified_split_candidate_count;
         }
         if let Some(strategy) = &record.expected_strategy {
             *expected_strategies.entry(strategy.clone()).or_default() += 1;
@@ -3040,6 +3057,8 @@ fn smoke_same_color_ambiguity_summary(
         "recovered_strategies": recovered_strategies,
         "ambiguity_kinds": ambiguity_kinds,
         "recovered_rejected_alternatives": recovered_rejected_alternatives,
+        "recovered_verified_split_candidate_count": recovered_verified_split_candidate_count,
+        "recovered_verified_split_candidate_case_count": recovered_verified_split_candidate_case_count,
     })
 }
 
@@ -4511,6 +4530,23 @@ fn recovered_same_color_ambiguity_rejected_alternatives(
         }
     }
     alternatives.into_iter().collect()
+}
+
+fn recovered_same_color_split_candidates(scene_metadata: &Metadata) -> Vec<serde_json::Value> {
+    scene_metadata
+        .get("same_color_split_candidates")
+        .and_then(|value| value.as_array())
+        .map(|candidates| {
+            candidates
+                .iter()
+                .filter(|candidate| {
+                    candidate.get("status").and_then(|value| value.as_str())
+                        == Some("verified_report_only")
+                })
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn export_equivalence_recovery(ground_truth: &GroundTruth, scene_nodes: &[SceneNode]) -> f64 {
@@ -6247,6 +6283,19 @@ mod tests {
                 "ambiguity_strategy".to_owned(),
                 serde_json::json!("fallback_visible_union"),
             ),
+            (
+                "same_color_split_candidates".to_owned(),
+                serde_json::json!([
+                    {
+                        "candidate_kind": "same_color_two_rectangle_split",
+                        "status": "verified_report_only",
+                    },
+                    {
+                        "candidate_kind": "same_color_three_rectangle_split",
+                        "status": "insufficient_evidence",
+                    }
+                ]),
+            ),
         ]
         .into_iter()
         .collect();
@@ -6293,6 +6342,10 @@ mod tests {
             vec!["split_same_color_amodal_rectangles".to_owned()]
         );
         assert_eq!(
+            recovered_same_color_split_candidates(&scene_metadata).len(),
+            1
+        );
+        assert_eq!(
             same_color_ambiguity_recovery(&ground_truth, &scene_metadata, &recovered),
             1.0
         );
@@ -6316,6 +6369,7 @@ mod tests {
                 recovered_rejected_alternatives: vec![
                     "split_same_color_amodal_rectangles".to_owned(),
                 ],
+                recovered_verified_split_candidate_count: 1,
             },
             SmokeSameColorAmbiguityRecord {
                 skipped: false,
@@ -6326,6 +6380,7 @@ mod tests {
                 expected_kinds: vec!["same_color_overlap".to_owned()],
                 recovered_strategy: None,
                 recovered_rejected_alternatives: Vec::new(),
+                recovered_verified_split_candidate_count: 0,
             },
             SmokeSameColorAmbiguityRecord {
                 skipped: false,
@@ -6336,6 +6391,7 @@ mod tests {
                 expected_kinds: Vec::new(),
                 recovered_strategy: None,
                 recovered_rejected_alternatives: Vec::new(),
+                recovered_verified_split_candidate_count: 0,
             },
             SmokeSameColorAmbiguityRecord::skipped(),
         ]);
@@ -6364,6 +6420,8 @@ mod tests {
             "split_same_color_amodal_rectangles"
         );
         assert_eq!(summary["recovered_rejected_alternatives"][0]["count"], 1);
+        assert_eq!(summary["recovered_verified_split_candidate_count"], 1);
+        assert_eq!(summary["recovered_verified_split_candidate_case_count"], 1);
     }
 
     #[test]

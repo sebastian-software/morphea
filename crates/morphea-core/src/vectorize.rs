@@ -97,6 +97,14 @@ struct RectangleBehindPolygonOverlay {
     confidence: f64,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+struct SameColorSplitCandidate {
+    rects: Vec<Rect>,
+    overlap_area: u64,
+    render_mismatch_ratio: f64,
+    confidence: f64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct LineStroke {
     x1: f64,
@@ -253,6 +261,9 @@ fn construction_decision_for_node(node: &SceneNode) -> Option<serde_json::Value>
         .and_then(|value| value.as_f64())
     {
         decision.insert("confidence".to_owned(), serde_json::json!(confidence));
+    }
+    if let Some(candidates) = node.metadata.get("report_only_candidates") {
+        decision.insert("report_only_candidates".to_owned(), candidates.clone());
     }
 
     Some(serde_json::Value::Object(decision))
@@ -1163,6 +1174,12 @@ fn same_color_overlap_ambiguity_fallback_from_mask(
 "#,
         rgba_to_css(fill)
     );
+    let split_candidate = same_color_two_rectangle_split_candidate(mask, width, height);
+    let split_candidates = split_candidate
+        .as_ref()
+        .map(|candidate| serde_json::json!([same_color_split_candidate_metadata(candidate)]))
+        .unwrap_or_else(|| serde_json::json!([]));
+    let verified_split_candidate_count = split_candidates.as_array().map_or(0, Vec::len);
     let node = scene_node_with_metadata(
         "node_000",
         "path",
@@ -1179,6 +1196,11 @@ fn same_color_overlap_ambiguity_fallback_from_mask(
             ("width", serde_json::json!(rect.width)),
             ("height", serde_json::json!(rect.height)),
             ("fill_ratio", serde_json::json!(fill_ratio)),
+            (
+                "verified_split_candidate_count",
+                serde_json::json!(verified_split_candidate_count),
+            ),
+            ("report_only_candidates", split_candidates.clone()),
         ],
     );
     let mut scene_graph = scene_graph("same_color_overlap_ambiguity_fallback", vec![node]);
@@ -1200,6 +1222,17 @@ fn same_color_overlap_ambiguity_fallback_from_mask(
         "rejected_alternative".to_owned(),
         serde_json::json!("split_same_color_amodal_rectangles"),
     );
+    scene_graph.metadata.insert(
+        "same_color_split_candidate_policy".to_owned(),
+        serde_json::json!("report_only_visible_union_export"),
+    );
+    scene_graph.metadata.insert(
+        "same_color_verified_split_candidate_count".to_owned(),
+        serde_json::json!(verified_split_candidate_count),
+    );
+    scene_graph
+        .metadata
+        .insert("same_color_split_candidates".to_owned(), split_candidates);
 
     Some(BaselineVectorization {
         svg,
@@ -1207,6 +1240,207 @@ fn same_color_overlap_ambiguity_fallback_from_mask(
         node_count: paths.iter().map(|path| path.node_count).sum(),
         scene_graph,
     })
+}
+
+fn same_color_split_candidate_metadata(candidate: &SameColorSplitCandidate) -> serde_json::Value {
+    serde_json::json!({
+        "candidate_id": "same_color_split_candidate_000",
+        "candidate_kind": "same_color_two_rectangle_split",
+        "status": "verified_report_only",
+        "export_policy": "visible_union_until_gated",
+        "primitive_fit": "two_axis_aligned_rectangles",
+        "rectangles": candidate.rects.iter().map(|rect| rect_bbox(*rect)).collect::<Vec<_>>(),
+        "overlap_area": candidate.overlap_area,
+        "render_mismatch_ratio": candidate.render_mismatch_ratio,
+        "confidence": candidate.confidence,
+        "evidence": [
+            "exact_rectangular_union",
+            "axis_alignment",
+            "positive_overlap",
+            "single_connected_component",
+            "render_equivalent_candidate",
+        ],
+    })
+}
+
+fn same_color_two_rectangle_split_candidate(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<SameColorSplitCandidate> {
+    let horizontal = dominant_horizontal_rect(mask, width, height)?;
+    let vertical = dominant_vertical_rect(mask, width, height)?;
+    if horizontal == vertical {
+        return None;
+    }
+    let overlap_area = rect_intersection_area(horizontal, vertical);
+    if overlap_area == 0 {
+        return None;
+    }
+    let rects = vec![horizontal, vertical];
+    let render_mismatch_ratio = rect_union_mismatch_ratio(mask, width, height, &rects)?;
+    if render_mismatch_ratio > 0.0 {
+        return None;
+    }
+
+    Some(SameColorSplitCandidate {
+        rects,
+        overlap_area,
+        render_mismatch_ratio,
+        confidence: 1.0,
+    })
+}
+
+fn dominant_horizontal_rect(mask: &[u8], width: u32, height: u32) -> Option<Rect> {
+    let mut best_span_width = 0;
+    let mut rows = Vec::<(u32, u32, u32)>::new();
+    for y in 0..height {
+        let Some((min_x, max_x, visible)) = row_span(mask, width, height, y) else {
+            continue;
+        };
+        let span_width = max_x - min_x + 1;
+        if visible != u64::from(span_width) {
+            continue;
+        }
+        if span_width > best_span_width {
+            best_span_width = span_width;
+            rows.clear();
+        }
+        if span_width == best_span_width {
+            rows.push((y, min_x, max_x));
+        }
+    }
+
+    band_rect_from_rows(&rows)
+}
+
+fn dominant_vertical_rect(mask: &[u8], width: u32, height: u32) -> Option<Rect> {
+    let mut best_span_height = 0;
+    let mut columns = Vec::<(u32, u32, u32)>::new();
+    for x in 0..width {
+        let Some((min_y, max_y, visible)) = column_span(mask, width, height, x) else {
+            continue;
+        };
+        let span_height = max_y - min_y + 1;
+        if visible != u64::from(span_height) {
+            continue;
+        }
+        if span_height > best_span_height {
+            best_span_height = span_height;
+            columns.clear();
+        }
+        if span_height == best_span_height {
+            columns.push((x, min_y, max_y));
+        }
+    }
+
+    band_rect_from_columns(&columns)
+}
+
+fn band_rect_from_rows(rows: &[(u32, u32, u32)]) -> Option<Rect> {
+    const MIN_SPLIT_RECT_THICKNESS: u32 = 8;
+
+    let (first_y, first_min_x, first_max_x) = *rows.first()?;
+    let mut previous_y = first_y;
+    for &(y, min_x, max_x) in rows.iter().skip(1) {
+        if y != previous_y + 1 || min_x != first_min_x || max_x != first_max_x {
+            return None;
+        }
+        previous_y = y;
+    }
+    let height = previous_y - first_y + 1;
+    let width = first_max_x - first_min_x + 1;
+    (width >= MIN_SPLIT_RECT_THICKNESS && height >= MIN_SPLIT_RECT_THICKNESS).then_some(Rect {
+        x: first_min_x,
+        y: first_y,
+        width,
+        height,
+    })
+}
+
+fn band_rect_from_columns(columns: &[(u32, u32, u32)]) -> Option<Rect> {
+    const MIN_SPLIT_RECT_THICKNESS: u32 = 8;
+
+    let (first_x, first_min_y, first_max_y) = *columns.first()?;
+    let mut previous_x = first_x;
+    for &(x, min_y, max_y) in columns.iter().skip(1) {
+        if x != previous_x + 1 || min_y != first_min_y || max_y != first_max_y {
+            return None;
+        }
+        previous_x = x;
+    }
+    let width = previous_x - first_x + 1;
+    let height = first_max_y - first_min_y + 1;
+    (width >= MIN_SPLIT_RECT_THICKNESS && height >= MIN_SPLIT_RECT_THICKNESS).then_some(Rect {
+        x: first_x,
+        y: first_min_y,
+        width,
+        height,
+    })
+}
+
+fn row_span(mask: &[u8], width: u32, height: u32, y: u32) -> Option<(u32, u32, u64)> {
+    debug_assert!(y < height);
+    let mut min_x = width;
+    let mut max_x = 0;
+    let mut visible = 0_u64;
+    for x in 0..width {
+        if is_on(mask, width, height, x, y) {
+            min_x = min_x.min(x);
+            max_x = max_x.max(x);
+            visible += 1;
+        }
+    }
+    (visible > 0).then_some((min_x, max_x, visible))
+}
+
+fn column_span(mask: &[u8], width: u32, height: u32, x: u32) -> Option<(u32, u32, u64)> {
+    debug_assert!(x < width);
+    let mut min_y = height;
+    let mut max_y = 0;
+    let mut visible = 0_u64;
+    for y in 0..height {
+        if is_on(mask, width, height, x, y) {
+            min_y = min_y.min(y);
+            max_y = max_y.max(y);
+            visible += 1;
+        }
+    }
+    (visible > 0).then_some((min_y, max_y, visible))
+}
+
+fn rect_union_mismatch_ratio(mask: &[u8], width: u32, height: u32, rects: &[Rect]) -> Option<f64> {
+    let mut union = 0_u64;
+    let mut mismatches = 0_u64;
+    for y in 0..height {
+        for x in 0..width {
+            let actual = is_on(mask, width, height, x, y);
+            let expected = rects.iter().any(|rect| rect_contains_pixel(*rect, x, y));
+            if actual || expected {
+                union += 1;
+            }
+            if actual != expected {
+                mismatches += 1;
+            }
+        }
+    }
+    (union > 0).then_some(mismatches as f64 / union as f64)
+}
+
+fn rect_contains_pixel(rect: Rect, x: u32, y: u32) -> bool {
+    x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height
+}
+
+fn rect_intersection_area(a: Rect, b: Rect) -> u64 {
+    let x0 = a.x.max(b.x);
+    let y0 = a.y.max(b.y);
+    let x1 = (a.x + a.width).min(b.x + b.width);
+    let y1 = (a.y + a.height).min(b.y + b.height);
+    if x1 <= x0 || y1 <= y0 {
+        0
+    } else {
+        u64::from(x1 - x0) * u64::from(y1 - y0)
+    }
 }
 
 fn rect_vectorization(
@@ -6182,6 +6416,20 @@ mod tests {
             vectorization.scene_graph.nodes[0].metadata["construction"],
             "visible_union_fallback"
         );
+        assert_eq!(
+            vectorization.scene_graph.metadata["same_color_verified_split_candidate_count"],
+            1
+        );
+        let candidates = vectorization.scene_graph.metadata["same_color_split_candidates"]
+            .as_array()
+            .unwrap();
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(
+            candidates[0]["candidate_kind"],
+            "same_color_two_rectangle_split"
+        );
+        assert_eq!(candidates[0]["status"], "verified_report_only");
+        assert_eq!(candidates[0]["rectangles"].as_array().unwrap().len(), 2);
     }
 
     #[test]
@@ -6216,6 +6464,10 @@ mod tests {
         assert_eq!(
             vectorization.scene_graph.nodes[0].metadata["construction"],
             "visible_union_fallback"
+        );
+        assert_eq!(
+            vectorization.scene_graph.metadata["same_color_verified_split_candidate_count"],
+            0
         );
     }
 
@@ -6255,6 +6507,43 @@ mod tests {
         assert_eq!(
             vectorization.scene_graph.nodes[0].metadata["construction"],
             "visible_union_fallback"
+        );
+        assert_eq!(
+            vectorization.scene_graph.metadata["same_color_verified_split_candidate_count"],
+            0
+        );
+    }
+
+    #[test]
+    fn same_color_three_rectangle_overlap_does_not_report_two_rect_candidate() {
+        let width = 96;
+        let height = 80;
+        let mut mask = vec![0; (width * height) as usize];
+        for y in 32..48 {
+            for x in 12..84 {
+                mask[(y * width + x) as usize] = 255;
+            }
+        }
+        for y in 16..64 {
+            for x in 24..36 {
+                mask[(y * width + x) as usize] = 255;
+            }
+            for x in 60..72 {
+                mask[(y * width + x) as usize] = 255;
+            }
+        }
+
+        let vectorization = same_color_overlap_ambiguity_fallback_from_mask(
+            &mask,
+            width,
+            height,
+            [9, 105, 218, 255],
+        )
+        .unwrap();
+
+        assert_eq!(
+            vectorization.scene_graph.metadata["same_color_verified_split_candidate_count"],
+            0
         );
     }
 
