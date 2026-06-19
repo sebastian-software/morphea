@@ -870,6 +870,10 @@ Current status update: Smoke `batch_report.json` artifacts now include
 This keeps CI/API consumers from having to infer which executable produced a
 stored report artifact.
 
+Current status update: The `fixtures check` drift report now uses the same
+top-level `engine_version` and CLI `producer` metadata as smoke batch reports,
+so all uploaded CI JSON artifacts identify the producing executable.
+
 ### Should the current CI path include clippy and generated fixtures?
 
 Yes. The GitHub Actions smoke workflow is now the authoritative cheap gate for

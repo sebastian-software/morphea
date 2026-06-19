@@ -28,7 +28,8 @@ use std::{
 
 const SMOKE_BATCH_REPORT_FILE: &str = "batch_report.json";
 const SMOKE_BATCH_REPORT_KIND: &str = "morphea_smoke_batch_report";
-const SMOKE_BATCH_REPORT_PRODUCER: &str = "morphea-cli";
+const FIXTURE_DRIFT_REPORT_KIND: &str = "morphea_fixture_drift_report";
+const CLI_REPORT_PRODUCER: &str = "morphea-cli";
 
 #[derive(Debug, Parser)]
 #[command(name = "morphea")]
@@ -588,19 +589,7 @@ fn check_fixtures(args: CheckFixturesArgs) -> anyhow::Result<()> {
             )
         })?;
     let passed = comparison.passed();
-    let report = serde_json::json!({
-        "schema_version": SCHEMA_VERSION,
-        "kind": "morphea_fixture_drift_report",
-        "command": "fixtures check",
-        "passed": passed,
-        "fixtures": &args.fixtures,
-        "generated_output": &args.generated_output,
-        "report": &args.report,
-        "fixture_count": generated_summary.fixture_count,
-        "missing_files": comparison.missing_files,
-        "unexpected_files": comparison.unexpected_files,
-        "mismatched_files": comparison.mismatched_files,
-    });
+    let report = fixture_drift_report(&args, generated_summary.fixture_count, &comparison);
 
     if let Some(parent) = args.report.parent() {
         fs::create_dir_all(parent)
@@ -615,6 +604,28 @@ fn check_fixtures(args: CheckFixturesArgs) -> anyhow::Result<()> {
     } else {
         anyhow::bail!("fixture drift detected; see {}", args.report.display())
     }
+}
+
+fn fixture_drift_report(
+    args: &CheckFixturesArgs,
+    fixture_count: usize,
+    comparison: &FixtureDirectoryComparison,
+) -> serde_json::Value {
+    serde_json::json!({
+        "schema_version": SCHEMA_VERSION,
+        "kind": FIXTURE_DRIFT_REPORT_KIND,
+        "command": "fixtures check",
+        "engine_version": env!("CARGO_PKG_VERSION"),
+        "producer": cli_report_producer(),
+        "passed": comparison.passed(),
+        "fixtures": &args.fixtures,
+        "generated_output": &args.generated_output,
+        "report": &args.report,
+        "fixture_count": fixture_count,
+        "missing_files": &comparison.missing_files,
+        "unexpected_files": &comparison.unexpected_files,
+        "mismatched_files": &comparison.mismatched_files,
+    })
 }
 
 struct FixtureDirectoryComparison {
@@ -815,7 +826,7 @@ fn eval_smoke(args: EvalSmokeArgs) -> anyhow::Result<()> {
         "kind": SMOKE_BATCH_REPORT_KIND,
         "command": "eval smoke",
         "engine_version": env!("CARGO_PKG_VERSION"),
-        "producer": smoke_batch_report_producer(),
+        "producer": cli_report_producer(),
         "passed": passed,
         "output": &args.output,
         "batch_report": &batch_report,
@@ -1045,7 +1056,7 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
         "kind": SMOKE_BATCH_REPORT_KIND,
         "command": "analyze smoke",
         "engine_version": env!("CARGO_PKG_VERSION"),
-        "producer": smoke_batch_report_producer(),
+        "producer": cli_report_producer(),
         "passed": passed,
         "output": &args.output,
         "batch_report": &batch_report,
@@ -1685,7 +1696,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         "kind": SMOKE_BATCH_REPORT_KIND,
         "command": "vectorize smoke",
         "engine_version": env!("CARGO_PKG_VERSION"),
-        "producer": smoke_batch_report_producer(),
+        "producer": cli_report_producer(),
         "passed": passed,
         "output": &args.output,
         "batch_report": &batch_report,
@@ -1734,9 +1745,9 @@ fn smoke_batch_report_path(output: &Path) -> PathBuf {
     output.join(SMOKE_BATCH_REPORT_FILE)
 }
 
-fn smoke_batch_report_producer() -> serde_json::Value {
+fn cli_report_producer() -> serde_json::Value {
     serde_json::json!({
-        "name": SMOKE_BATCH_REPORT_PRODUCER,
+        "name": CLI_REPORT_PRODUCER,
         "version": env!("CARGO_PKG_VERSION"),
     })
 }
@@ -4301,7 +4312,7 @@ mod tests {
         let summary = serde_json::json!({
             "schema_version": SCHEMA_VERSION,
             "kind": SMOKE_BATCH_REPORT_KIND,
-            "producer": smoke_batch_report_producer(),
+            "producer": cli_report_producer(),
             "passed": true,
         });
 
@@ -4311,9 +4322,35 @@ mod tests {
         let written: serde_json::Value =
             serde_json::from_slice(&fs::read(&report_path).unwrap()).unwrap();
         assert_eq!(written["kind"], SMOKE_BATCH_REPORT_KIND);
-        assert_eq!(written["producer"]["name"], SMOKE_BATCH_REPORT_PRODUCER);
+        assert_eq!(written["producer"]["name"], CLI_REPORT_PRODUCER);
         assert_eq!(written["producer"]["version"], env!("CARGO_PKG_VERSION"));
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn fixture_drift_report_includes_cli_report_metadata() {
+        let args = CheckFixturesArgs {
+            fixtures: PathBuf::from("fixtures/golden"),
+            generated_output: PathBuf::from("target/fixtures/check-generated"),
+            report: PathBuf::from("target/fixtures/check-report.json"),
+        };
+        let comparison = FixtureDirectoryComparison {
+            missing_files: vec!["missing/source.svg".to_owned()],
+            unexpected_files: vec![],
+            mismatched_files: vec![],
+        };
+
+        let report = fixture_drift_report(&args, 76, &comparison);
+
+        assert_eq!(report["schema_version"], SCHEMA_VERSION);
+        assert_eq!(report["kind"], FIXTURE_DRIFT_REPORT_KIND);
+        assert_eq!(report["command"], "fixtures check");
+        assert_eq!(report["engine_version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(report["producer"]["name"], CLI_REPORT_PRODUCER);
+        assert_eq!(report["producer"]["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(report["passed"], false);
+        assert_eq!(report["fixture_count"], 76);
+        assert_eq!(report["missing_files"][0], "missing/source.svg");
     }
 
     #[test]
