@@ -791,7 +791,7 @@ a:hover { text-decoration: underline; }
     );
     html.push_str("</section>\n");
     push_report_demo_family_chips(&mut html, demo_gallery_summary);
-    html.push_str("<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th>timing</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">families</th><th class=\"num\">failed cases</th><th class=\"num\">failed gates</th><th>compatibility</th><th>gate checks</th><th>artifacts</th></tr></thead>\n<tbody>\n");
+    html.push_str("<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th>timing</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">families</th><th class=\"num\">failed cases</th><th class=\"num\">failed gates</th><th>compatibility</th><th>construction</th><th>gate checks</th><th>artifacts</th></tr></thead>\n<tbody>\n");
 
     if let Some(phases) = report.get("phases").and_then(serde_json::Value::as_array) {
         for phase in phases {
@@ -828,6 +828,7 @@ a:hover { text-decoration: underline; }
                 summary.and_then(|value| value.get("failed_gate_count")),
             );
             push_report_compatibility_summary(&mut html, summary);
+            push_report_construction_summary(&mut html, summary);
             push_report_gate_summary(&mut html, summary);
             html.push_str("<td><div class=\"links\">");
             push_report_link(&mut html, output, phase.get("report"), "report");
@@ -1017,6 +1018,54 @@ fn push_report_compatibility_summary(html: &mut String, summary: Option<&serde_j
     html.push_str("</ul></details></td>");
 }
 
+fn push_report_construction_summary(html: &mut String, summary: Option<&serde_json::Value>) {
+    let Some(construction_summary) =
+        summary.and_then(|summary| summary.get("construction_summary"))
+    else {
+        html.push_str("<td>n/a</td>");
+        return;
+    };
+
+    let decision_count =
+        deterministic_report_display_value(construction_summary.get("decision_count"));
+    let rejected_alternative_count =
+        deterministic_report_display_value(construction_summary.get("rejected_alternative_count"));
+    html.push_str(&format!(
+        "<td><details><summary>{} decisions, {} rejected</summary>",
+        escape_html(&decision_count),
+        escape_html(&rejected_alternative_count)
+    ));
+
+    html.push_str("<ul class=\"detail-list\">");
+    push_report_named_counts(
+        html,
+        "selected",
+        construction_summary.get("selected_constructions"),
+    );
+    push_report_named_counts(
+        html,
+        "rejected",
+        construction_summary.get("rejected_alternatives"),
+    );
+    html.push_str("</ul></details></td>");
+}
+
+fn push_report_named_counts(html: &mut String, label: &str, records: Option<&serde_json::Value>) {
+    let Some(records) = records.and_then(serde_json::Value::as_array) else {
+        return;
+    };
+    for record in records {
+        let name = deterministic_report_display_value(record.get("name"));
+        let count = deterministic_report_display_value(record.get("count"));
+        html.push_str(&format!(
+            "<li>{}: {} ({})</li>",
+            escape_html(label),
+            escape_html(&name),
+            escape_html(&count)
+        ));
+    }
+}
+
 fn push_report_gate_summary(html: &mut String, summary: Option<&serde_json::Value>) {
     let Some(gate_summary) = summary.and_then(|summary| summary.get("gate_summary")) else {
         html.push_str("<td>n/a</td>");
@@ -1133,6 +1182,12 @@ fn deterministic_smoke_phase_summary(report: &serde_json::Value) -> serde_json::
         summary.insert(
             "compatibility_summary".to_owned(),
             compatibility_summary.clone(),
+        );
+    }
+    if let Some(construction_summary) = report.get("construction_summary") {
+        summary.insert(
+            "construction_summary".to_owned(),
+            construction_summary.clone(),
         );
     }
     if let Some(family_summary) = report
@@ -6168,6 +6223,18 @@ mod tests {
                     },
                 ],
             },
+            "construction_summary": {
+                "decision_count": 3,
+                "rejected_alternative_count": 2,
+                "selected_constructions": [
+                    {"name": "amodal_full_rectangle", "count": 2},
+                    {"name": "foreground_circle", "count": 1},
+                ],
+                "rejected_alternatives": [
+                    {"name": "compound_cutout_base_region", "count": 1},
+                    {"name": "visible_remainder", "count": 1},
+                ],
+            },
             "gate_summary": {
                 "failed_gate_count": 2,
                 "gate_count": 18,
@@ -6228,6 +6295,15 @@ mod tests {
         assert_eq!(
             summary["compatibility_summary"]["checks"][0]["name"],
             "svg_root"
+        );
+        assert_eq!(summary["construction_summary"]["decision_count"], 3);
+        assert_eq!(
+            summary["construction_summary"]["selected_constructions"][0]["name"],
+            "amodal_full_rectangle"
+        );
+        assert_eq!(
+            summary["construction_summary"]["rejected_alternatives"][0]["name"],
+            "compound_cutout_base_region"
         );
         assert_eq!(summary["failed_gate_count"], 2);
         assert_eq!(summary["gate_count"], 18);
@@ -6326,6 +6402,18 @@ mod tests {
                             {"name": "no_script", "passed_count": 217, "failed_count": 0, "issue_count": 0},
                         ],
                     },
+                    "construction_summary": {
+                        "decision_count": 168,
+                        "rejected_alternative_count": 82,
+                        "selected_constructions": [
+                            {"name": "amodal_full_rectangle", "count": 48},
+                            {"name": "foreground_circle", "count": 8},
+                        ],
+                        "rejected_alternatives": [
+                            {"name": "compound_cutout_base_region", "count": 12},
+                            {"name": "visible_remainder", "count": 2},
+                        ],
+                    },
                     "family_summary": [
                         {"family": "mark", "fixture_count": 32, "case_count": 64, "passed_count": 64, "failed_count": 0, "skipped_count": 0},
                         {"family": "stroke", "fixture_count": 24, "case_count": 48, "passed_count": 48, "failed_count": 0, "skipped_count": 0},
@@ -6410,6 +6498,14 @@ mod tests {
         assert_eq!(
             phases[4]["summary"]["compatibility_summary"]["checks"][0]["name"],
             "svg_root"
+        );
+        assert_eq!(
+            phases[4]["summary"]["construction_summary"]["decision_count"],
+            168
+        );
+        assert_eq!(
+            phases[4]["summary"]["construction_summary"]["selected_constructions"][0]["name"],
+            "amodal_full_rectangle"
         );
         assert_eq!(phases[4]["summary"]["family_summary"][0]["family"], "mark");
         assert_eq!(phases[4]["summary"]["failed_gate_count"], 0);
@@ -6556,6 +6652,18 @@ mod tests {
                                 },
                             ],
                         },
+                        "construction_summary": {
+                            "decision_count": 168,
+                            "rejected_alternative_count": 82,
+                            "selected_constructions": [
+                                {"name": "amodal_full_rectangle", "count": 48},
+                                {"name": "foreground_circle", "count": 8},
+                            ],
+                            "rejected_alternatives": [
+                                {"name": "compound_cutout_base_region", "count": 12},
+                                {"name": "visible_remainder", "count": 2},
+                            ],
+                        },
                         "gate_summary": {
                             "failed_gate_count": 0,
                             "gate_count": 2,
@@ -6603,6 +6711,10 @@ mod tests {
         assert!(html.contains("<summary>217 / 227 passed, 0 failed</summary>"));
         assert!(html.contains("<li>profile: editable_conservative</li>"));
         assert!(html.contains("<li>no_script: 217 passed, 0 failed, 0 issues</li>"));
+        assert!(html.contains("<th>construction</th>"));
+        assert!(html.contains("<summary>168 decisions, 82 rejected</summary>"));
+        assert!(html.contains("<li>selected: amodal_full_rectangle (48)</li>"));
+        assert!(html.contains("<li>rejected: compound_cutout_base_region (12)</li>"));
         assert!(html.contains("<summary>2 checks, 222 records, 1 failed</summary>"));
         assert!(html.contains(
             "<li class=\"gate-failed\">render_pixel_error: 111 cases, 110 passed, 1 failed, 0 skipped</li>"

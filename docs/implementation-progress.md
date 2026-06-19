@@ -1092,6 +1092,12 @@ Current status update: deterministic smoke phase summaries now also mirror
 shows the export profile, pass/fail/skip totals, and individual SVG
 compatibility check issue counts beside the compatibility sample link.
 
+Current status update: deterministic smoke phase summaries now also mirror
+`vectorize smoke` construction summaries, and the deterministic HTML report
+shows selected construction counts and rejected alternative counts per smoke
+phase. Reviewers can see construction-choice drift from the deterministic entry
+point without opening the nested batch report first.
+
 Current status update: Smoke `batch_report.json` artifacts now include
 `engine_version` plus a `producer` block naming the CLI producer and version.
 This keeps CI/API consumers from having to infer which executable produced a
