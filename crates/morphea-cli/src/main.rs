@@ -510,6 +510,9 @@ fn demo_html_stdout_summary(
             .unwrap_or(serde_json::Value::Null),
         "family_summary": compact_family_stdout_summary(report.get("family_summary")),
         "gate_summary": compact_gate_stdout_summary(report.get("gate_summary")),
+        "construction_summary": compact_construction_stdout_summary(
+            report.get("construction_summary")
+        ),
         "compatibility_sample_summary": compact_compatibility_sample_stdout_summary(
             report.get("compatibility_sample_summary")
         ),
@@ -539,6 +542,19 @@ fn compact_family_stdout_summary(summary: Option<&serde_json::Value>) -> serde_j
     serde_json::json!({
         "family_count": families.len(),
         "families": families,
+    })
+}
+
+fn compact_construction_stdout_summary(summary: Option<&serde_json::Value>) -> serde_json::Value {
+    let Some(summary) = summary else {
+        return serde_json::Value::Null;
+    };
+
+    serde_json::json!({
+        "decision_count": report_value(summary, "decision_count"),
+        "rejected_alternative_count": report_value(summary, "rejected_alternative_count"),
+        "selected_constructions": report_value(summary, "selected_constructions"),
+        "rejected_alternatives": report_value(summary, "rejected_alternatives"),
     })
 }
 
@@ -7561,6 +7577,18 @@ mod tests {
                     "skipped_count": 0,
                 },
             ],
+            "construction_summary": {
+                "decision_count": 3,
+                "rejected_alternative_count": 2,
+                "selected_constructions": [
+                    {"name": "amodal_full_rectangle", "count": 2},
+                    {"name": "foreground_circle", "count": 1},
+                ],
+                "rejected_alternatives": [
+                    {"name": "compound_cutout_base_region", "count": 1},
+                    {"name": "visible_remainder", "count": 1},
+                ],
+            },
             "gate_summary": {
                 "gate_count": 2,
                 "record_count": 454,
@@ -7667,6 +7695,15 @@ mod tests {
         assert_eq!(summary["gate_summary"]["record_count"], 454);
         assert_eq!(summary["gate_summary"]["failed_gate_count"], 0);
         assert_eq!(summary["gate_summary"]["checks"][0]["name"], "node_count");
+        assert_eq!(summary["construction_summary"]["decision_count"], 3);
+        assert_eq!(
+            summary["construction_summary"]["selected_constructions"][0]["name"],
+            "amodal_full_rectangle"
+        );
+        assert_eq!(
+            summary["construction_summary"]["rejected_alternatives"][0]["name"],
+            "compound_cutout_base_region"
+        );
         assert_eq!(
             summary["compatibility_sample_summary"]["path"],
             "target/demo/html/compatibility_sample.html"

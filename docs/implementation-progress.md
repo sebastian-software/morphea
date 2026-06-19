@@ -1050,6 +1050,12 @@ Current status update: `demo_summary.json` now also mirrors a compact
 `demo_gallery_summary.families` still describes only selected gallery samples,
 while `family_summary` describes the whole product-through smoke corpus.
 
+Current status update: `demo_summary.json` now also mirrors the compact
+`construction_summary` aggregate from the vectorize smoke batch, including total
+decision count, selected construction counts, and rejected-alternative counts.
+This keeps the product-through entry point useful for construction-choice drift
+without copying per-case reports.
+
 Current status update: the vectorize compatibility sample now links each
 embedded SVG to its paired `report.json`, so compatibility failures can be
 inspected from the HTML artifact without manually reconstructing the per-case
