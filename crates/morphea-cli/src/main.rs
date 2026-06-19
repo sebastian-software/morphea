@@ -1088,6 +1088,18 @@ fn push_report_reconstruction_summaries(html: &mut String, summary: Option<&serd
             "missed_case_count",
         ),
         (
+            "lettering",
+            "lettering_summary",
+            "recovered_case_count",
+            "missed_case_count",
+        ),
+        (
+            "stroke detail",
+            "stroke_detail_summary",
+            "recovered_case_count",
+            "missed_case_count",
+        ),
+        (
             "export equivalence",
             "export_equivalence_summary",
             "recovered_case_count",
@@ -1374,6 +1386,8 @@ fn deterministic_smoke_phase_summary(report: &serde_json::Value) -> serde_json::
     for key in [
         "amodal_summary",
         "layer_order_summary",
+        "lettering_summary",
+        "stroke_detail_summary",
         "same_color_ambiguity_summary",
         "export_equivalence_summary",
     ] {
@@ -6379,7 +6393,7 @@ mod tests {
 
     #[test]
     fn deterministic_smoke_phase_summary_copies_core_counts() {
-        let summary = deterministic_smoke_phase_summary(&serde_json::json!({
+        let mut report = serde_json::json!({
             "passed": true,
             "fixture_count": 111,
             "input_count": 227,
@@ -6532,7 +6546,29 @@ mod tests {
                     "skipped_count": 0,
                 },
             ],
-        }));
+        });
+        report["lettering_summary"] = serde_json::json!({
+            "case_count": 227,
+            "skipped_count": 10,
+            "expected_case_count": 3,
+            "recovered_case_count": 3,
+            "missed_case_count": 0,
+            "expected_group_count": 4,
+            "matched_group_count": 4,
+        });
+        report["stroke_detail_summary"] = serde_json::json!({
+            "case_count": 227,
+            "skipped_count": 10,
+            "expected_case_count": 24,
+            "recovered_case_count": 24,
+            "missed_case_count": 0,
+            "expected_detail_count": 24,
+            "matched_detail_count": 24,
+            "max_centerline_distance": 0.25,
+            "average_centerline_distance": 0.125,
+        });
+
+        let summary = deterministic_smoke_phase_summary(&report);
 
         assert_eq!(summary["passed"], true);
         assert_eq!(summary["fixture_count"], 111);
@@ -6564,6 +6600,8 @@ mod tests {
         );
         assert_eq!(summary["amodal_summary"]["expected_case_count"], 52);
         assert_eq!(summary["layer_order_summary"]["matched_layer_count"], 104);
+        assert_eq!(summary["lettering_summary"]["matched_group_count"], 4);
+        assert_eq!(summary["stroke_detail_summary"]["matched_detail_count"], 24);
         assert_eq!(
             summary["export_equivalence_summary"]["recovered_union_count"],
             8
@@ -6699,6 +6737,25 @@ mod tests {
                         "recovered_case_count": 52,
                         "missed_case_count": 0,
                     },
+                    "lettering_summary": {
+                        "case_count": 227,
+                        "skipped_count": 10,
+                        "expected_case_count": 3,
+                        "recovered_case_count": 3,
+                        "missed_case_count": 0,
+                        "expected_group_count": 4,
+                        "matched_group_count": 4,
+                    },
+                    "stroke_detail_summary": {
+                        "case_count": 227,
+                        "skipped_count": 10,
+                        "expected_case_count": 24,
+                        "recovered_case_count": 24,
+                        "missed_case_count": 0,
+                        "expected_detail_count": 24,
+                        "matched_detail_count": 24,
+                        "max_centerline_distance": 0.25,
+                    },
                     "export_equivalence_summary": {
                         "case_count": 227,
                         "skipped_count": 10,
@@ -6833,6 +6890,14 @@ mod tests {
         assert_eq!(
             phases[4]["summary"]["layer_order_summary"]["recovered_case_count"],
             52
+        );
+        assert_eq!(
+            phases[4]["summary"]["lettering_summary"]["matched_group_count"],
+            4
+        );
+        assert_eq!(
+            phases[4]["summary"]["stroke_detail_summary"]["matched_detail_count"],
+            24
         );
         assert_eq!(
             phases[4]["summary"]["export_equivalence_summary"]["recovered_case_count"],
@@ -6987,6 +7052,26 @@ mod tests {
                 "recovered_case_count": 52,
                 "missed_case_count": 0,
             },
+            "lettering_summary": {
+                "case_count": 227,
+                "skipped_count": 10,
+                "expected_case_count": 3,
+                "recovered_case_count": 3,
+                "missed_case_count": 0,
+                "expected_group_count": 4,
+                "matched_group_count": 4,
+            },
+            "stroke_detail_summary": {
+                "case_count": 227,
+                "skipped_count": 10,
+                "expected_case_count": 24,
+                "recovered_case_count": 24,
+                "missed_case_count": 0,
+                "expected_detail_count": 24,
+                "matched_detail_count": 24,
+                "max_centerline_distance": 0.25,
+                "average_centerline_distance": 0.125,
+            },
             "export_equivalence_summary": {
                 "case_count": 227,
                 "skipped_count": 10,
@@ -7115,9 +7200,11 @@ mod tests {
         assert!(html.contains("<li>selected: amodal_full_rectangle (48)</li>"));
         assert!(html.contains("<li>rejected: compound_cutout_base_region (12)</li>"));
         assert!(html.contains("<th>reconstruction</th>"));
-        assert!(html.contains("<summary>3 reconstruction summaries</summary>"));
+        assert!(html.contains("<summary>5 reconstruction summaries</summary>"));
         assert!(html.contains("<li>amodal: 52 / 52 cases, 0 missed</li>"));
         assert!(html.contains("<li>layer order: 52 / 52 cases, 0 missed</li>"));
+        assert!(html.contains("<li>lettering: 3 / 3 cases, 0 missed</li>"));
+        assert!(html.contains("<li>stroke detail: 24 / 24 cases, 0 missed</li>"));
         assert!(html.contains("<li>export equivalence: 8 / 8 cases, 0 missed</li>"));
         assert!(html.contains("<th>same color</th>"));
         assert!(html.contains("<summary>8 / 8 cases, 0 missed</summary>"));

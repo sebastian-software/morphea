@@ -1110,6 +1110,12 @@ shows expected/recovered ambiguity cases, matched split candidates, report-only
 export-policy cases, verified split candidates, and exported same-color split
 nodes beside the existing reconstruction and gate details.
 
+Current status update: deterministic smoke phase summaries now also mirror the
+`vectorize smoke` lettering and stroke-detail summaries. The deterministic HTML
+report includes their recovered-vs-expected case totals in the reconstruction
+section, so lettering-group and stroke-detail drift is visible from the linked
+product-through entry point.
+
 Current status update: Smoke `batch_report.json` artifacts now include
 `engine_version` plus a `producer` block naming the CLI producer and version.
 This keeps CI/API consumers from having to infer which executable produced a
