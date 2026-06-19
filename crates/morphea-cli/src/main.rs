@@ -805,10 +805,12 @@ fn eval_smoke(args: EvalSmokeArgs) -> anyhow::Result<()> {
         if !report.passed {
             failed.push(fixture_id.clone());
         }
-        gate_records.push(SmokeGateRecord::measured(
+        let case_gate_records = [SmokeGateRecord::measured(
             "evaluation_report",
             report.passed,
-        ));
+        )];
+        let failed_gates = failed_gate_names(&case_gate_records);
+        gate_records.extend(case_gate_records);
         timing_records.push(SmokeTimingRecord::measured(
             report.timing.elapsed_ms,
             Some(report.timing.render_calls),
@@ -824,6 +826,7 @@ fn eval_smoke(args: EvalSmokeArgs) -> anyhow::Result<()> {
             "family": family,
             "fixture": fixture.path,
             "report": report_path,
+            "failed_gates": failed_gates,
             "passed": report.passed,
         }));
     }
@@ -1010,21 +1013,25 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
             };
             let passed =
                 visible_iou_passed && palette_assignment_passed && material_deferred_passed;
-            gate_records.push(if is_material_fixture {
-                SmokeGateRecord::skipped("visible_iou")
-            } else {
-                SmokeGateRecord::measured("visible_iou", visible_iou_passed)
-            });
-            gate_records.push(if is_material_fixture {
-                SmokeGateRecord::skipped("palette_assignment")
-            } else {
-                SmokeGateRecord::measured("palette_assignment", palette_assignment_passed)
-            });
-            gate_records.push(if is_material_fixture {
-                SmokeGateRecord::measured("deferred_material", material_deferred_passed)
-            } else {
-                SmokeGateRecord::skipped("deferred_material")
-            });
+            let case_gate_records = [
+                if is_material_fixture {
+                    SmokeGateRecord::skipped("visible_iou")
+                } else {
+                    SmokeGateRecord::measured("visible_iou", visible_iou_passed)
+                },
+                if is_material_fixture {
+                    SmokeGateRecord::skipped("palette_assignment")
+                } else {
+                    SmokeGateRecord::measured("palette_assignment", palette_assignment_passed)
+                },
+                if is_material_fixture {
+                    SmokeGateRecord::measured("deferred_material", material_deferred_passed)
+                } else {
+                    SmokeGateRecord::skipped("deferred_material")
+                },
+            ];
+            let failed_gates = failed_gate_names(&case_gate_records);
+            gate_records.extend(case_gate_records);
             if !passed {
                 failed.push(format!("{}:{}", fixture.fixture_id, input.path));
             }
@@ -1053,6 +1060,7 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
                 "max_visible_iou": best_iou,
                 "min_visible_iou": min_visible_iou,
                 "visible_iou_passed": visible_iou_passed,
+                "failed_gates": failed_gates,
                 "passed": passed,
             }));
         }
@@ -1320,6 +1328,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                     "input": input.path,
                     "skipped": true,
                     "skip_reason": "deferred material fixture is analysis-gated until material export exists",
+                    "failed_gates": Vec::<&str>::new(),
                     "passed": true,
                 }));
             }
@@ -1520,7 +1529,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 export_equivalence_recovery >= min_export_equivalence_recovery;
             let same_color_ambiguity_recovery_passed =
                 same_color_ambiguity_recovery >= min_same_color_ambiguity_recovery;
-            gate_records.extend([
+            let case_gate_records = [
                 SmokeGateRecord::measured("render_pixel_error", pixel_error_passed),
                 SmokeGateRecord::measured("path_count", path_count_passed),
                 SmokeGateRecord::measured("node_count", node_count_passed),
@@ -1546,23 +1555,10 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 ),
                 SmokeGateRecord::measured("topology", topology_passed),
                 SmokeGateRecord::measured("compatibility", compatibility_passed),
-            ]);
-            let passed = pixel_error_passed
-                && path_count_passed
-                && node_count_passed
-                && primitive_recovery_passed
-                && group_recovery_passed
-                && lettering_group_recovery_passed
-                && instance_recovery_passed
-                && stroke_recovery_passed
-                && stroke_detail_recovery_passed
-                && cutout_recovery_passed
-                && amodal_recovery_passed
-                && layer_order_recovery_passed
-                && export_equivalence_recovery_passed
-                && same_color_ambiguity_recovery_passed
-                && topology_passed
-                && compatibility_passed;
+            ];
+            let failed_gates = failed_gate_names(&case_gate_records);
+            gate_records.extend(case_gate_records);
+            let passed = failed_gates.is_empty();
             if !passed {
                 failed.push(format!("{}:{}", fixture.fixture_id, input.path));
             }
@@ -1691,6 +1687,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 "node_count": result.node_count,
                 "max_node_count": fixture_max_node_count,
                 "node_count_passed": node_count_passed,
+                "failed_gates": failed_gates,
                 "passed": passed,
             }));
         }
@@ -1799,6 +1796,7 @@ const VECTORIZE_SMOKE_GATE_NAMES: &[&str] = &[
     "compatibility",
 ];
 
+#[derive(Clone, Copy)]
 struct SmokeGateRecord {
     name: &'static str,
     passed: bool,
@@ -1825,6 +1823,14 @@ impl SmokeGateRecord {
 
 fn push_skipped_gate_records(records: &mut Vec<SmokeGateRecord>, names: &[&'static str]) {
     records.extend(names.iter().map(|name| SmokeGateRecord::skipped(name)));
+}
+
+fn failed_gate_names(records: &[SmokeGateRecord]) -> Vec<&'static str> {
+    records
+        .iter()
+        .filter(|record| !record.skipped && !record.passed)
+        .map(|record| record.name)
+        .collect()
 }
 
 #[derive(Default)]
@@ -4648,6 +4654,18 @@ mod tests {
         assert_eq!(summary["checks"][0]["skipped_count"], 1);
         assert_eq!(summary["checks"][1]["name"], "topology");
         assert_eq!(summary["checks"][1]["failed_count"], 0);
+    }
+
+    #[test]
+    fn failed_gate_names_ignores_passed_and_skipped_gates() {
+        let failed = failed_gate_names(&[
+            SmokeGateRecord::measured("render_pixel_error", true),
+            SmokeGateRecord::measured("node_count", false),
+            SmokeGateRecord::skipped("compatibility"),
+            SmokeGateRecord::measured("topology", false),
+        ]);
+
+        assert_eq!(failed, vec!["node_count", "topology"]);
     }
 
     #[test]
