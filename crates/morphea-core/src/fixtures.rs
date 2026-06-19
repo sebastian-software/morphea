@@ -1206,7 +1206,7 @@ impl PrimitiveFixtureSpec {
 
     fn ground_truth(&self) -> GroundTruth {
         let metadata = if self.is_same_color_overlap_ambiguity() {
-            [
+            let mut metadata = [
                 (
                     "expected_same_color_ambiguity".to_owned(),
                     serde_json::json!(true),
@@ -1217,7 +1217,21 @@ impl PrimitiveFixtureSpec {
                 ),
             ]
             .into_iter()
-            .collect()
+            .collect::<Metadata>();
+            if let Some((candidate_kind, primitive_fit)) =
+                self.expected_same_color_split_candidate()
+            {
+                metadata.insert(
+                    "expected_same_color_split_candidate".to_owned(),
+                    serde_json::json!({
+                        "status": "verified_report_only",
+                        "candidate_kind": candidate_kind,
+                        "primitive_fit": primitive_fit,
+                        "export_policy": "visible_union_until_gated",
+                    }),
+                );
+            }
+            metadata
         } else if self.primitive_kind == "export_equivalent_abutting_rectangles" {
             [
                 (
@@ -2994,6 +3008,28 @@ impl PrimitiveFixtureSpec {
                 | "same_color_t_overlap_ambiguity"
                 | "same_color_ellipse_overlap_ambiguity"
         )
+    }
+
+    fn expected_same_color_split_candidate(&self) -> Option<(&'static str, &'static str)> {
+        match self.primitive_kind {
+            "same_color_overlap_ambiguity"
+            | "same_color_offset_overlap_ambiguity"
+            | "same_color_t_overlap_ambiguity" => Some((
+                "same_color_two_rectangle_split",
+                "two_axis_aligned_rectangles",
+            )),
+            "same_color_three_overlap_ambiguity" => Some((
+                "same_color_three_rectangle_split",
+                "three_axis_aligned_rectangles",
+            )),
+            "same_color_circle_overlap_ambiguity" => {
+                Some(("same_color_two_ellipse_split", "two_axis_aligned_circles"))
+            }
+            "same_color_ellipse_overlap_ambiguity" => {
+                Some(("same_color_two_ellipse_split", "two_axis_aligned_ellipses"))
+            }
+            _ => None,
+        }
     }
 
     fn multi_shape_kind(&self) -> &'static str {

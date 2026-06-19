@@ -44,6 +44,12 @@
   },
   "metadata": {
     "expected_ambiguity_strategy": "fallback_visible_union",
-    "expected_same_color_ambiguity": true
+    "expected_same_color_ambiguity": true,
+    "expected_same_color_split_candidate": {
+      "candidate_kind": "same_color_two_ellipse_split",
+      "export_policy": "visible_union_until_gated",
+      "primitive_fit": "two_axis_aligned_circles",
+      "status": "verified_report_only"
+    }
   }
 }
