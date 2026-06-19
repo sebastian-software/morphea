@@ -1033,6 +1033,16 @@ impl PrimitiveFixtureSpec {
                 ),
             ];
         }
+        if self.primitive_kind == "same_color_t_overlap_ambiguity" {
+            return vec![
+                self.mask_svg_for_body(
+                    r##"  <rect id="shape_000_visible" x="104" y="128" width="304" height="96" fill="#ffffff"/>"##,
+                ),
+                self.mask_svg_for_body(
+                    r##"  <rect id="shape_001_visible" x="208" y="128" width="96" height="256" fill="#ffffff"/>"##,
+                ),
+            ];
+        }
         if self.is_multi_shape() {
             self.svg_body
                 .lines()
@@ -2409,6 +2419,53 @@ impl PrimitiveFixtureSpec {
             ];
         }
 
+        if self.primitive_kind == "same_color_t_overlap_ambiguity" {
+            return vec![
+                ShapeTruth {
+                    shape_id: "shape_000".to_owned(),
+                    kind: "rectangle".to_owned(),
+                    expected_strategy: "ambiguous-same-color-overlap-source".to_owned(),
+                    params: [
+                        ("x".to_owned(), serde_json::json!(104.0)),
+                        ("y".to_owned(), serde_json::json!(128.0)),
+                        ("width".to_owned(), serde_json::json!(304.0)),
+                        ("height".to_owned(), serde_json::json!(96.0)),
+                        (
+                            "ambiguity_kind".to_owned(),
+                            serde_json::json!("same_color_overlap"),
+                        ),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#0969da".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_000.png".to_owned()),
+                    amodal_mask: None,
+                },
+                ShapeTruth {
+                    shape_id: "shape_001".to_owned(),
+                    kind: "rectangle".to_owned(),
+                    expected_strategy: "ambiguous-same-color-overlap-source".to_owned(),
+                    params: [
+                        ("x".to_owned(), serde_json::json!(208.0)),
+                        ("y".to_owned(), serde_json::json!(128.0)),
+                        ("width".to_owned(), serde_json::json!(96.0)),
+                        ("height".to_owned(), serde_json::json!(256.0)),
+                        (
+                            "ambiguity_kind".to_owned(),
+                            serde_json::json!("same_color_overlap"),
+                        ),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#0969da".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_001.png".to_owned()),
+                    amodal_mask: None,
+                },
+            ];
+        }
+
         if self.primitive_kind == "export_equivalent_abutting_rectangles" {
             return vec![ShapeTruth {
                 shape_id: "shape_000".to_owned(),
@@ -2824,6 +2881,7 @@ impl PrimitiveFixtureSpec {
                 | "same_color_offset_overlap_ambiguity"
                 | "same_color_three_overlap_ambiguity"
                 | "same_color_circle_overlap_ambiguity"
+                | "same_color_t_overlap_ambiguity"
         )
     }
 
@@ -3559,6 +3617,19 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             family: "mark",
             svg_body: r##"  <circle id="shape_000" cx="162" cy="256" r="96" fill="#0969da"/>
   <circle id="shape_001" cx="350" cy="256" r="96" fill="#0969da"/>"##,
+            palette: &["#0969da", "#0969da"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "mark-same-color-t-overlap-ambiguity",
+            title: "Same-Color T Overlap Ambiguity",
+            primitive_kind: "same_color_t_overlap_ambiguity",
+            family: "mark",
+            svg_body: r##"  <rect id="shape_000" x="104" y="128" width="304" height="96" fill="#0969da"/>
+  <rect id="shape_001" x="208" y="128" width="96" height="256" fill="#0969da"/>"##,
             palette: &["#0969da", "#0969da"],
             fill: None,
             stroke: None,
@@ -4524,7 +4595,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 92);
+        assert_eq!(summary.fixture_count, 93);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
