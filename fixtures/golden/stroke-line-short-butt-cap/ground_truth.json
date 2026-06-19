@@ -1,0 +1,42 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "stroke-line-short-butt-cap",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#8250df"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "centerline_stroke",
+      "expected_strategy": "primitive-centerline_stroke",
+      "params": {
+        "centerline_kind": "line",
+        "centerline_points": [
+          [
+            128.0,
+            224.0
+          ],
+          [
+            384.0,
+            224.0
+          ]
+        ],
+        "linecap": "butt",
+        "point_count": 2,
+        "stroke_width": 32.0
+      },
+      "stroke": "#8250df",
+      "visible_mask": "masks/visible_shape_000.png"
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 0
+  },
+  "metadata": {}
+}

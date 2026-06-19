@@ -1,0 +1,42 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "stroke-line-vertical-wide-round-cap",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#d1242f"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "centerline_stroke",
+      "expected_strategy": "primitive-centerline_stroke",
+      "params": {
+        "centerline_kind": "line",
+        "centerline_points": [
+          [
+            368.0,
+            104.0
+          ],
+          [
+            368.0,
+            408.0
+          ]
+        ],
+        "linecap": "round",
+        "point_count": 2,
+        "stroke_width": 48.0
+      },
+      "stroke": "#d1242f",
+      "visible_mask": "masks/visible_shape_000.png"
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 0
+  },
+  "metadata": {}
+}

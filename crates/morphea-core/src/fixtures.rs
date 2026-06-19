@@ -738,6 +738,33 @@ struct FixtureRasterInput {
     degradation: Option<RasterDegradation>,
 }
 
+fn parse_path_points(data: &str) -> Option<Vec<[f64; 2]>> {
+    let normalized = data
+        .chars()
+        .map(|ch| {
+            if matches!(ch, 'M' | 'm' | 'L' | 'l' | ',') {
+                ' '
+            } else {
+                ch
+            }
+        })
+        .collect::<String>();
+    let values = normalized
+        .split_whitespace()
+        .map(str::parse::<f64>)
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    if values.len() < 4 || values.len() % 2 != 0 {
+        return None;
+    }
+    Some(
+        values
+            .chunks_exact(2)
+            .map(|chunk| [chunk[0], chunk[1]])
+            .collect(),
+    )
+}
+
 impl PrimitiveFixtureSpec {
     fn source_svg(&self) -> String {
         let body = self.source_body();
@@ -2566,29 +2593,23 @@ impl PrimitiveFixtureSpec {
     }
 
     fn stroke_truth_params(&self) -> Metadata {
-        let linecap = if self.fixture_id.contains("butt-cap") {
-            "butt"
+        let centerline_points = self.stroke_centerline_points();
+        let centerline_kind = if centerline_points.len() > 2 {
+            "polyline"
         } else {
-            "round"
+            "line"
         };
-        let (centerline_kind, point_count, stroke_width, linejoin) =
-            if self.fixture_id == "stroke-polyline-round-join" {
-                ("polyline", 3_u32, 36.0, Some("round"))
-            } else {
-                ("line", 2_u32, 40.0, None)
-            };
-        let centerline_points = match self.fixture_id {
-            "stroke-line-vertical-butt-cap" | "stroke-line-vertical-round-cap" => {
-                vec![[256.0, 112.0], [256.0, 400.0]]
-            }
-            "stroke-line-diagonal-butt-cap" | "stroke-line-diagonal-round-cap" => {
-                vec![[144.0, 368.0], [368.0, 144.0]]
-            }
-            "stroke-polyline-round-join" => {
-                vec![[128.0, 352.0], [256.0, 128.0], [384.0, 352.0]]
-            }
-            _ => vec![[112.0, 256.0], [400.0, 256.0]],
-        };
+        let point_count = centerline_points.len() as u32;
+        let linecap = self.svg_attribute("stroke-linecap").unwrap_or("butt");
+        let stroke_width = self
+            .svg_attribute("stroke-width")
+            .and_then(|value| value.parse::<f64>().ok())
+            .unwrap_or_else(|| {
+                panic!(
+                    "stroke fixture {} must declare stroke-width",
+                    self.fixture_id
+                )
+            });
 
         let mut params = [
             (
@@ -2605,10 +2626,23 @@ impl PrimitiveFixtureSpec {
         ]
         .into_iter()
         .collect::<Metadata>();
-        if let Some(linejoin) = linejoin {
+        if let Some(linejoin) = self.svg_attribute("stroke-linejoin") {
             params.insert("linejoin".to_owned(), serde_json::json!(linejoin));
         }
         params
+    }
+
+    fn stroke_centerline_points(&self) -> Vec<[f64; 2]> {
+        self.svg_attribute("d")
+            .and_then(parse_path_points)
+            .unwrap_or_else(|| panic!("stroke fixture {} must use an M/L path", self.fixture_id))
+    }
+
+    fn svg_attribute(&self, name: &str) -> Option<&str> {
+        let needle = format!(r#" {name}=""#);
+        let start = self.svg_body.find(&needle)? + needle.len();
+        let end = self.svg_body[start..].find('"')? + start;
+        Some(&self.svg_body[start..end])
     }
 
     fn expected_primitives(&self) -> Vec<String> {
@@ -4003,6 +4037,162 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "stroke-line-short-butt-cap",
+            title: "Short Butt-Capped Stroke Line",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M128 224 L384 224" fill="none" stroke="#8250df" stroke-width="32" stroke-linecap="butt"/>"##,
+            palette: &["#8250df"],
+            fill: None,
+            stroke: Some("#8250df"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-line-short-round-cap",
+            title: "Short Round-Capped Stroke Line",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M144 192 L368 192" fill="none" stroke="#8250df" stroke-width="32" stroke-linecap="round"/>"##,
+            palette: &["#8250df"],
+            fill: None,
+            stroke: Some("#8250df"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-line-wide-butt-cap",
+            title: "Wide Butt-Capped Stroke Line",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M96 304 L416 304" fill="none" stroke="#bf3989" stroke-width="48" stroke-linecap="butt"/>"##,
+            palette: &["#bf3989"],
+            fill: None,
+            stroke: Some("#bf3989"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-line-wide-round-cap",
+            title: "Wide Round-Capped Stroke Line",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M104 336 L408 336" fill="none" stroke="#bf3989" stroke-width="48" stroke-linecap="round"/>"##,
+            palette: &["#bf3989"],
+            fill: None,
+            stroke: Some("#bf3989"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-line-vertical-short-butt-cap",
+            title: "Short Vertical Butt-Capped Stroke Line",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M184 144 L184 368" fill="none" stroke="#1f883d" stroke-width="32" stroke-linecap="butt"/>"##,
+            palette: &["#1f883d"],
+            fill: None,
+            stroke: Some("#1f883d"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-line-vertical-short-round-cap",
+            title: "Short Vertical Round-Capped Stroke Line",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M216 144 L216 368" fill="none" stroke="#1f883d" stroke-width="32" stroke-linecap="round"/>"##,
+            palette: &["#1f883d"],
+            fill: None,
+            stroke: Some("#1f883d"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-line-vertical-wide-butt-cap",
+            title: "Wide Vertical Butt-Capped Stroke Line",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M328 96 L328 416" fill="none" stroke="#d1242f" stroke-width="48" stroke-linecap="butt"/>"##,
+            palette: &["#d1242f"],
+            fill: None,
+            stroke: Some("#d1242f"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-line-vertical-wide-round-cap",
+            title: "Wide Vertical Round-Capped Stroke Line",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M368 104 L368 408" fill="none" stroke="#d1242f" stroke-width="48" stroke-linecap="round"/>"##,
+            palette: &["#d1242f"],
+            fill: None,
+            stroke: Some("#d1242f"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-line-diagonal-up-round-cap",
+            title: "Upward Diagonal Round-Capped Stroke Line",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M144 144 L368 368" fill="none" stroke="#0969da" stroke-width="40" stroke-linecap="round"/>"##,
+            palette: &["#0969da"],
+            fill: None,
+            stroke: Some("#0969da"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-line-diagonal-up-butt-cap",
+            title: "Upward Diagonal Butt-Capped Stroke Line",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M144 144 L368 368" fill="none" stroke="#0969da" stroke-width="40" stroke-linecap="butt"/>"##,
+            palette: &["#0969da"],
+            fill: None,
+            stroke: Some("#0969da"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-line-diagonal-offset-round-cap",
+            title: "Offset Diagonal Round-Capped Stroke Line",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M96 368 L320 144" fill="none" stroke="#0969da" stroke-width="40" stroke-linecap="round"/>"##,
+            palette: &["#0969da"],
+            fill: None,
+            stroke: Some("#0969da"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-line-diagonal-offset-butt-cap",
+            title: "Offset Diagonal Butt-Capped Stroke Line",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M96 368 L320 144" fill="none" stroke="#0969da" stroke-width="40" stroke-linecap="butt"/>"##,
+            palette: &["#0969da"],
+            fill: None,
+            stroke: Some("#0969da"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-line-diagonal-wide-round-cap",
+            title: "Wide Diagonal Round-Capped Stroke Line",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M128 384 L384 128" fill="none" stroke="#bf3989" stroke-width="48" stroke-linecap="round"/>"##,
+            palette: &["#bf3989"],
+            fill: None,
+            stroke: Some("#bf3989"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "stroke-polyline-round-join",
             title: "Round-Join Stroke Polyline",
             primitive_kind: "centerline_stroke",
@@ -4291,7 +4481,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 76);
+        assert_eq!(summary.fixture_count, 89);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
