@@ -1056,6 +1056,12 @@ decision count, selected construction counts, and rejected-alternative counts.
 This keeps the product-through entry point useful for construction-choice drift
 without copying per-case reports.
 
+Current status update: `demo_summary.json` now also mirrors the compact
+batch-level `compatibility_summary`, including profile, pass/fail/skip totals,
+and per-check issue aggregates. This separates whole-batch SVG export
+compatibility health from the smaller manual `compatibility_sample_summary`
+slice.
+
 Current status update: the vectorize compatibility sample now links each
 embedded SVG to its paired `report.json`, so compatibility failures can be
 inspected from the HTML artifact without manually reconstructing the per-case

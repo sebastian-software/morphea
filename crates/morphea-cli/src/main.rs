@@ -513,6 +513,9 @@ fn demo_html_stdout_summary(
         "construction_summary": compact_construction_stdout_summary(
             report.get("construction_summary")
         ),
+        "compatibility_summary": compact_compatibility_stdout_summary(
+            report.get("compatibility_summary")
+        ),
         "compatibility_sample_summary": compact_compatibility_sample_stdout_summary(
             report.get("compatibility_sample_summary")
         ),
@@ -568,6 +571,21 @@ fn compact_gate_stdout_summary(summary: Option<&serde_json::Value>) -> serde_jso
         "record_count": report_value(summary, "record_count"),
         "failed_gate_count": report_value(summary, "failed_gate_count"),
         "failed_gates": report_value(summary, "failed_gates"),
+        "checks": report_value(summary, "checks"),
+    })
+}
+
+fn compact_compatibility_stdout_summary(summary: Option<&serde_json::Value>) -> serde_json::Value {
+    let Some(summary) = summary else {
+        return serde_json::Value::Null;
+    };
+
+    serde_json::json!({
+        "profile": report_value(summary, "profile"),
+        "case_count": report_value(summary, "case_count"),
+        "passed_count": report_value(summary, "passed_count"),
+        "failed_count": report_value(summary, "failed_count"),
+        "skipped_count": report_value(summary, "skipped_count"),
         "checks": report_value(summary, "checks"),
     })
 }
@@ -7611,6 +7629,27 @@ mod tests {
                     },
                 ],
             },
+            "compatibility_summary": {
+                "profile": "editable_conservative",
+                "case_count": 227,
+                "passed_count": 217,
+                "failed_count": 0,
+                "skipped_count": 10,
+                "checks": [
+                    {
+                        "name": "svg_root",
+                        "passed_count": 217,
+                        "failed_count": 0,
+                        "issue_count": 0,
+                    },
+                    {
+                        "name": "no_script",
+                        "passed_count": 217,
+                        "failed_count": 0,
+                        "issue_count": 0,
+                    },
+                ],
+            },
             "compatibility_sample_summary": {
                 "path": "target/demo/html/compatibility_sample.html",
                 "profile": "editable_conservative",
@@ -7703,6 +7742,17 @@ mod tests {
         assert_eq!(
             summary["construction_summary"]["rejected_alternatives"][0]["name"],
             "compound_cutout_base_region"
+        );
+        assert_eq!(
+            summary["compatibility_summary"]["profile"],
+            "editable_conservative"
+        );
+        assert_eq!(summary["compatibility_summary"]["case_count"], 227);
+        assert_eq!(summary["compatibility_summary"]["passed_count"], 217);
+        assert_eq!(summary["compatibility_summary"]["skipped_count"], 10);
+        assert_eq!(
+            summary["compatibility_summary"]["checks"][0]["name"],
+            "svg_root"
         );
         assert_eq!(
             summary["compatibility_sample_summary"]["path"],
