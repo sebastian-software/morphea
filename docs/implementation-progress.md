@@ -930,6 +930,11 @@ prioritizes same-color repetition coverage across horizontal and vertical block,
 dot, ellipse, and triangle variants, keeping the current M5 instance-recovery
 surface visible in the product-through HTML artifact.
 
+Current status update: the vectorize compatibility sample and demo gallery now
+show the same engine/producer provenance as their paired smoke batch report, so
+saved HTML review artifacts remain attributable without opening
+`batch_report.json`.
+
 ### Should vectorize reports summarize construction choices now?
 
 Yes. M4b needs reports that explain why a construction won, not only whether the

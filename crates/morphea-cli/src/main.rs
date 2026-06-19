@@ -3142,6 +3142,15 @@ fn cli_report_producer() -> serde_json::Value {
     })
 }
 
+fn cli_report_provenance_label() -> String {
+    format!(
+        "engine: {}, producer: {} {}",
+        env!("CARGO_PKG_VERSION"),
+        CLI_REPORT_PRODUCER,
+        env!("CARGO_PKG_VERSION")
+    )
+}
+
 fn write_smoke_batch_report(path: &Path, summary: &serde_json::Value) -> anyhow::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
@@ -4475,7 +4484,8 @@ fn write_vectorize_compatibility_sample(
 <title>Morphea Vectorize Compatibility Sample</title>
 <style>
 body { font-family: system-ui, sans-serif; margin: 24px; color: #1f2937; background: #f8fafc; }
-h1 { font-size: 20px; margin: 0 0 16px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+.provenance { margin: 0 0 16px; color: #64748b; font-size: 12px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
 .sample { border: 1px solid #cbd5e1; background: #fff; padding: 10px; border-radius: 6px; }
 .sample object { width: 100%; aspect-ratio: 1; border: 1px solid #e2e8f0; background: #fff; }
@@ -4488,6 +4498,10 @@ h1 { font-size: 20px; margin: 0 0 16px; }
     html.push_str(&format!(
         "<h1>Morphea {} Vectorize Compatibility Sample</h1>\n",
         escape_html(vectorize_profile_name(profile))
+    ));
+    html.push_str(&format!(
+        "<p class=\"provenance\">{}</p>\n",
+        escape_html(&cli_report_provenance_label())
     ));
     html.push_str("<div class=\"grid\">\n");
     for sample in samples.iter().take(24) {
@@ -4568,6 +4582,7 @@ body { font-family: system-ui, sans-serif; margin: 24px; color: #172033; backgro
 header { max-width: 1120px; margin: 0 auto 20px; }
 h1 { font-size: 24px; margin: 0 0 6px; }
 .subhead { margin: 0; color: #526070; font-size: 14px; }
+.provenance { margin: 5px 0 0; color: #667386; font-size: 12px; }
 .overview { max-width: 1120px; margin: -6px auto 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .stat { border: 1px solid #d8e1ec; background: #fff; border-radius: 6px; padding: 9px 10px; }
 .stat dt { margin: 0 0 3px; color: #667386; font-size: 11px; text-transform: uppercase; letter-spacing: 0; }
@@ -4597,8 +4612,9 @@ a:hover { text-decoration: underline; }
 "#,
     );
     html.push_str(&format!(
-        "<header><h1>Morphea {} Vectorize Demo Gallery</h1><p class=\"subhead\">Input raster, generated SVG, and core smoke metrics for a curated slice of the Golden corpus.</p></header>\n",
-        escape_html(vectorize_profile_name(profile))
+        "<header><h1>Morphea {} Vectorize Demo Gallery</h1><p class=\"subhead\">Input raster, generated SVG, and core smoke metrics for a curated slice of the Golden corpus.</p><p class=\"provenance\">{}</p></header>\n",
+        escape_html(vectorize_profile_name(profile)),
+        escape_html(&cli_report_provenance_label())
     ));
     html.push_str("<section class=\"overview\" aria-label=\"Gallery summary\">\n");
     push_demo_stat(
@@ -7813,6 +7829,12 @@ mod tests {
         let html = fs::read_to_string(&path).unwrap();
         assert!(html.contains("fixture/input-512/output.svg"));
         assert!(html.contains("fixture&lt;&amp;&gt;"));
+        assert!(html.contains(&format!("engine: {}", env!("CARGO_PKG_VERSION"))));
+        assert!(html.contains(&format!(
+            "producer: {} {}",
+            CLI_REPORT_PRODUCER,
+            env!("CARGO_PKG_VERSION")
+        )));
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -7845,6 +7867,12 @@ mod tests {
         assert!(html.contains("primitive-circle-solid/input-512/input.png"));
         assert!(html.contains("primitive-circle-solid/input-512/output.svg"));
         assert!(html.contains("primitive recovery"));
+        assert!(html.contains(&format!("engine: {}", env!("CARGO_PKG_VERSION"))));
+        assert!(html.contains(&format!(
+            "producer: {} {}",
+            CLI_REPORT_PRODUCER,
+            env!("CARGO_PKG_VERSION")
+        )));
         fs::remove_dir_all(&dir).unwrap();
     }
 
