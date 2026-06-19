@@ -431,13 +431,20 @@ AI is useful only if it improves measured output or reduces manual correction. T
 
 ## CI Strategy
 
-GitHub Actions is the current CI host. The active `Smoke` workflow runs:
+GitHub Actions is the current CI host. The active docs and smoke workflows run:
 
+- `python3 scripts/check_docs_consistency.py`
 - `cargo fmt --check`
-- `cargo test`
+- `cargo clippy --workspace --all-targets --all-features`
+- `cargo test --workspace`
+- `cargo run -- fixtures check --generated-output target/fixtures/check-generated --report target/fixtures/check-report.json`
 - `cargo run -- eval smoke --baseline-vectorize`
 - `cargo run -- analyze smoke`
 - `cargo run -- vectorize smoke --profile editable`
+
+The smoke job uploads the fixture drift report, smoke `batch_report.json`
+artifacts, the vectorize compatibility sample, and vectorize per-case
+SceneGraph/RegionGraph reports for debugging failed CI runs.
 
 Use tiers:
 
