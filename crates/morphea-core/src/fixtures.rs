@@ -910,6 +910,16 @@ impl PrimitiveFixtureSpec {
                 ),
             ];
         }
+        if self.primitive_kind == "foreground_diamond_on_rectangle" {
+            return vec![
+                self.mask_svg_for_body(
+                    r##"  <path id="shape_000_visible" fill="#ffffff" fill-rule="evenodd" d="M96 144 H416 V368 H96 Z M256 168 L344 256 L256 344 L168 256 Z"/>"##,
+                ),
+                self.mask_svg_for_body(
+                    r##"  <polygon id="shape_001_visible" points="256,168 344,256 256,344 168,256" fill="#ffffff"/>"##,
+                ),
+            ];
+        }
         if self.primitive_kind == "foreground_offset_triangle_on_rectangle" {
             return vec![
                 self.mask_svg_for_body(
@@ -1138,6 +1148,7 @@ impl PrimitiveFixtureSpec {
                 ),
             )]
         } else if self.primitive_kind == "foreground_triangle_on_rectangle"
+            || self.primitive_kind == "foreground_diamond_on_rectangle"
             || self.primitive_kind == "foreground_pentagon_on_rectangle"
             || self.primitive_kind == "foreground_hexagon_on_rectangle"
             || self.primitive_kind == "foreground_star_on_rectangle"
@@ -1881,6 +1892,47 @@ impl PrimitiveFixtureSpec {
                     expected_strategy: "foreground-polygon-layer".to_owned(),
                     params: [
                         ("point_count".to_owned(), serde_json::json!(3)),
+                        ("layer_index".to_owned(), serde_json::json!(1)),
+                        ("z_order".to_owned(), serde_json::json!(1)),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#f97316".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_001.png".to_owned()),
+                    amodal_mask: None,
+                },
+            ];
+        }
+
+        if self.primitive_kind == "foreground_diamond_on_rectangle" {
+            return vec![
+                ShapeTruth {
+                    shape_id: "shape_000".to_owned(),
+                    kind: "rectangle".to_owned(),
+                    expected_strategy: "amodal-rectangle-under-polygon".to_owned(),
+                    params: [
+                        ("x".to_owned(), serde_json::json!(96.0)),
+                        ("y".to_owned(), serde_json::json!(144.0)),
+                        ("width".to_owned(), serde_json::json!(320.0)),
+                        ("height".to_owned(), serde_json::json!(224.0)),
+                        ("layer_index".to_owned(), serde_json::json!(0)),
+                        ("z_order".to_owned(), serde_json::json!(0)),
+                        ("occluded_by".to_owned(), serde_json::json!(["shape_001"])),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#1d4ed8".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_000.png".to_owned()),
+                    amodal_mask: Some("masks/amodal_shape_000.png".to_owned()),
+                },
+                ShapeTruth {
+                    shape_id: "shape_001".to_owned(),
+                    kind: "polygon".to_owned(),
+                    expected_strategy: "foreground-polygon-layer".to_owned(),
+                    params: [
+                        ("point_count".to_owned(), serde_json::json!(4)),
                         ("layer_index".to_owned(), serde_json::json!(1)),
                         ("z_order".to_owned(), serde_json::json!(1)),
                     ]
@@ -2779,6 +2831,7 @@ impl PrimitiveFixtureSpec {
         {
             vec!["rectangle".to_owned(), "ellipse".to_owned()]
         } else if self.primitive_kind == "foreground_triangle_on_rectangle"
+            || self.primitive_kind == "foreground_diamond_on_rectangle"
             || self.primitive_kind == "foreground_offset_triangle_on_rectangle"
             || self.primitive_kind == "foreground_offset_pentagon_on_rectangle"
             || self.primitive_kind == "foreground_offset_hexagon_on_rectangle"
@@ -3119,6 +3172,7 @@ impl PrimitiveFixtureSpec {
             || self.primitive_kind == "foreground_offset_circle_on_rectangle"
             || self.primitive_kind == "foreground_small_circle_on_rectangle"
             || self.primitive_kind == "foreground_triangle_on_rectangle"
+            || self.primitive_kind == "foreground_diamond_on_rectangle"
             || self.primitive_kind == "foreground_offset_triangle_on_rectangle"
             || self.primitive_kind == "foreground_offset_pentagon_on_rectangle"
             || self.primitive_kind == "foreground_offset_hexagon_on_rectangle"
@@ -3146,6 +3200,7 @@ impl PrimitiveFixtureSpec {
             || self.primitive_kind == "foreground_offset_circle_on_rectangle"
             || self.primitive_kind == "foreground_small_circle_on_rectangle"
             || self.primitive_kind == "foreground_triangle_on_rectangle"
+            || self.primitive_kind == "foreground_diamond_on_rectangle"
             || self.primitive_kind == "foreground_offset_triangle_on_rectangle"
             || self.primitive_kind == "foreground_offset_pentagon_on_rectangle"
             || self.primitive_kind == "foreground_offset_hexagon_on_rectangle"
@@ -3259,6 +3314,19 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             family: "layer_foreground",
             svg_body: r##"  <rect id="shape_000" x="96" y="144" width="320" height="224" fill="#1d4ed8"/>
   <polygon id="shape_001" points="256,176 324,216 324,296 256,336 188,296 188,216" fill="#f97316"/>"##,
+            palette: &["#1d4ed8", "#f97316"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-foreground-diamond-on-rectangle",
+            title: "Foreground Diamond on Rectangle Layer",
+            primitive_kind: "foreground_diamond_on_rectangle",
+            family: "layer_foreground",
+            svg_body: r##"  <rect id="shape_000" x="96" y="144" width="320" height="224" fill="#1d4ed8"/>
+  <polygon id="shape_001" points="256,168 344,256 256,344 168,256" fill="#f97316"/>"##,
             palette: &["#1d4ed8", "#f97316"],
             fill: None,
             stroke: None,
@@ -4666,7 +4734,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 94);
+        assert_eq!(summary.fixture_count, 95);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
