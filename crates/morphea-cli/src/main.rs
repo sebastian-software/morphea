@@ -81,6 +81,9 @@ struct DeterministicTestArgs {
     /// Root directory containing Golden fixture directories.
     #[arg(long, default_value = "fixtures/golden")]
     fixtures: PathBuf,
+    /// Qualitative review manifest to validate as part of the deterministic gate.
+    #[arg(long, default_value = "fixtures/qualitative/manifest.json")]
+    qualitative_manifest: PathBuf,
     /// Output directory for deterministic test reports and phase artifacts.
     #[arg(long, default_value = "target/test/deterministic")]
     output: PathBuf,
@@ -434,6 +437,10 @@ fn deterministic_test(args: DeterministicTestArgs) -> anyhow::Result<()> {
     let mut phase_timings = DeterministicTestPhaseTimings::default();
     let fixtures_report = args.output.join("fixtures").join("check-report.json");
     let fixtures_generated_output = args.output.join("fixtures").join("check-generated");
+    let qualitative_report = args
+        .output
+        .join("fixtures")
+        .join("qualitative-check-report.json");
     let eval_output = args.output.join("eval-baseline-smoke");
     let analyze_output = args.output.join("analyze-smoke");
     let vectorize_output = args.output.join("vectorize-editable-smoke");
@@ -446,6 +453,14 @@ fn deterministic_test(args: DeterministicTestArgs) -> anyhow::Result<()> {
     })
     .with_context(|| "deterministic fixture drift check failed")?;
     phase_timings.fixtures_check = fixtures_started.elapsed().as_millis();
+
+    let qualitative_started = Instant::now();
+    qualitative_check(QualitativeCheckArgs {
+        manifest: args.qualitative_manifest.clone(),
+        report: qualitative_report.clone(),
+    })
+    .with_context(|| "deterministic qualitative review manifest check failed")?;
+    phase_timings.qualitative_review_manifest = qualitative_started.elapsed().as_millis();
 
     let eval_started = Instant::now();
     eval_smoke(EvalSmokeArgs {
@@ -494,6 +509,7 @@ fn deterministic_test(args: DeterministicTestArgs) -> anyhow::Result<()> {
     let report_path = args.output.join("deterministic_test_report.json");
     let report_paths = DeterministicTestReportPaths {
         fixtures_report: &fixtures_report,
+        qualitative_report: &qualitative_report,
         eval_output: &eval_output,
         analyze_output: &analyze_output,
         vectorize_output: &vectorize_output,
@@ -513,6 +529,7 @@ fn deterministic_test(args: DeterministicTestArgs) -> anyhow::Result<()> {
 #[derive(Debug, Clone, Copy, Default)]
 struct DeterministicTestPhaseTimings {
     fixtures_check: u128,
+    qualitative_review_manifest: u128,
     eval_baseline_smoke: u128,
     analyze_smoke: u128,
     vectorize_editable_smoke: u128,
@@ -521,6 +538,7 @@ struct DeterministicTestPhaseTimings {
 #[derive(Debug, Clone, Copy)]
 struct DeterministicTestReportPaths<'a> {
     fixtures_report: &'a Path,
+    qualitative_report: &'a Path,
     eval_output: &'a Path,
     analyze_output: &'a Path,
     vectorize_output: &'a Path,
@@ -553,6 +571,12 @@ fn deterministic_test_report(
                 "passed": true,
                 "elapsed_ms": phase_timings.fixtures_check,
                 "report": paths.fixtures_report,
+            },
+            {
+                "name": "qualitative_review_manifest",
+                "passed": true,
+                "elapsed_ms": phase_timings.qualitative_review_manifest,
+                "report": paths.qualitative_report,
             },
             {
                 "name": "eval_baseline_smoke",
@@ -4754,16 +4778,19 @@ mod tests {
     fn deterministic_test_report_lists_authoritative_phases() {
         let args = DeterministicTestArgs {
             fixtures: PathBuf::from("fixtures/golden"),
+            qualitative_manifest: PathBuf::from("fixtures/qualitative/manifest.json"),
             output: PathBuf::from("target/test/deterministic"),
             artifacts: false,
         };
         let report_path = args.output.join("deterministic_test_report.json");
         let fixtures_report = args.output.join("fixtures/check-report.json");
+        let qualitative_report = args.output.join("fixtures/qualitative-check-report.json");
         let eval_output = args.output.join("eval-baseline-smoke");
         let analyze_output = args.output.join("analyze-smoke");
         let vectorize_output = args.output.join("vectorize-editable-smoke");
         let report_paths = DeterministicTestReportPaths {
             fixtures_report: &fixtures_report,
+            qualitative_report: &qualitative_report,
             eval_output: &eval_output,
             analyze_output: &analyze_output,
             vectorize_output: &vectorize_output,
@@ -4775,9 +4802,10 @@ mod tests {
             42,
             DeterministicTestPhaseTimings {
                 fixtures_check: 1,
-                eval_baseline_smoke: 2,
-                analyze_smoke: 3,
-                vectorize_editable_smoke: 4,
+                qualitative_review_manifest: 2,
+                eval_baseline_smoke: 3,
+                analyze_smoke: 4,
+                vectorize_editable_smoke: 5,
             },
         );
 
@@ -4786,19 +4814,25 @@ mod tests {
         assert_eq!(report["passed"].as_bool(), Some(true));
         assert_eq!(report["elapsed_ms"].as_u64(), Some(42));
         let phases = report["phases"].as_array().unwrap();
-        assert_eq!(phases.len(), 4);
+        assert_eq!(phases.len(), 5);
         assert_eq!(phases[0]["name"], "fixtures_check");
         assert_eq!(phases[0]["elapsed_ms"], 1);
+        assert_eq!(phases[1]["name"], "qualitative_review_manifest");
         assert_eq!(
-            phases[1]["batch_report"],
+            phases[1]["report"],
+            "target/test/deterministic/fixtures/qualitative-check-report.json"
+        );
+        assert_eq!(phases[1]["elapsed_ms"], 2);
+        assert_eq!(
+            phases[2]["batch_report"],
             "target/test/deterministic/eval-baseline-smoke/batch_report.json"
         );
-        assert_eq!(phases[2]["elapsed_ms"], 3);
+        assert_eq!(phases[3]["elapsed_ms"], 4);
         assert_eq!(
-            phases[3]["compatibility_sample"],
+            phases[4]["compatibility_sample"],
             "target/test/deterministic/vectorize-editable-smoke/compatibility_sample.html"
         );
-        assert_eq!(phases[3]["elapsed_ms"], 4);
+        assert_eq!(phases[4]["elapsed_ms"], 5);
     }
 
     #[test]

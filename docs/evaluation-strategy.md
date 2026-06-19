@@ -455,8 +455,8 @@ and vectorize per-case SceneGraph/RegionGraph reports for debugging failed CI
 runs.
 
 For local or product-facing deterministic verification, `morphea test
-deterministic` runs the same canonical fixture drift, baseline eval, analyze,
-and editable vectorize gates and writes a single
+deterministic` runs the same canonical fixture drift, qualitative manifest,
+baseline eval, analyze, and editable vectorize gates and writes a single
 `deterministic_test_report.json` that records phase timings and links to the
 phase reports.
 
