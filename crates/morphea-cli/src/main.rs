@@ -654,6 +654,7 @@ fn deterministic_test_report(
                 "elapsed_ms": phase_timings.vectorize_editable_smoke,
                 "batch_report": vectorize_report,
                 "summary": phase_summaries.vectorize,
+                "review_index": paths.vectorize_output.join("index.html"),
                 "compatibility_sample": paths.vectorize_output.join("compatibility_sample.html"),
                 "demo_gallery": paths.vectorize_output.join("demo_gallery.html"),
                 "demo_gallery_summary": vectorize_demo_gallery_summary,
@@ -865,6 +866,7 @@ a:hover { text-decoration: underline; }
             html.push_str("<td><div class=\"links\">");
             push_report_link(&mut html, output, phase.get("report"), "report");
             push_report_link(&mut html, output, phase.get("batch_report"), "batch report");
+            push_report_link(&mut html, output, phase.get("review_index"), "review index");
             push_report_link(
                 &mut html,
                 output,
@@ -3122,6 +3124,15 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let demo_gallery = write_vectorize_demo_gallery(&args.output, args.profile, &demo_samples)?;
     let demo_gallery_summary =
         vectorize_demo_gallery_summary(&demo_gallery, args.profile, &demo_samples);
+    let review_index = write_vectorize_smoke_index(
+        &args.output,
+        args.profile,
+        &batch_report,
+        &compatibility_sample,
+        &compatibility_sample_summary,
+        &demo_gallery,
+        &demo_gallery_summary,
+    )?;
     let primitive_summary =
         smoke_recovery_metric_summary(&results, "primitive_recovery", min_primitive_recovery);
     let group_summary =
@@ -3175,6 +3186,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         "failed": failed,
         "fixtures": results,
     });
+    summary["review_index"] = serde_json::json!(&review_index);
     summary["compatibility_sample_summary"] = compatibility_sample_summary;
     summary["primitive_summary"] = primitive_summary;
     summary["group_summary"] = group_summary;
@@ -4648,6 +4660,118 @@ fn vectorize_compatibility_sample_summary(
         "failed_count": failed_count,
         "samples": shown_samples,
     })
+}
+
+fn write_vectorize_smoke_index(
+    output: &Path,
+    profile: VectorizeProfile,
+    batch_report: &Path,
+    compatibility_sample: &Path,
+    compatibility_sample_summary: &serde_json::Value,
+    demo_gallery: &Path,
+    demo_gallery_summary: &serde_json::Value,
+) -> anyhow::Result<PathBuf> {
+    let path = output.join("index.html");
+    let batch_report_href = vectorize_output_relative_link(output, batch_report);
+    let compatibility_sample_href = vectorize_output_relative_link(output, compatibility_sample);
+    let demo_gallery_href = vectorize_output_relative_link(output, demo_gallery);
+    let compatibility_sample_count = summary_fraction(
+        compatibility_sample_summary,
+        "shown_sample_count",
+        "available_sample_count",
+    );
+    let demo_sample_count = summary_fraction(
+        demo_gallery_summary,
+        "selected_sample_count",
+        "available_sample_count",
+    );
+    let mut html = String::from(
+        r#"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Morphea Vectorize Smoke Review</title>
+<style>
+body { font-family: system-ui, sans-serif; margin: 24px; color: #172033; background: #f7f9fc; }
+header, main { max-width: 920px; margin: 0 auto; }
+header { margin-bottom: 18px; }
+h1 { font-size: 24px; margin: 0 0 6px; }
+.subhead { margin: 0; color: #526070; font-size: 14px; }
+.provenance { margin: 5px 0 0; color: #667386; font-size: 12px; }
+.overview { margin: 0 0 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.stat { border: 1px solid #d8e1ec; background: #fff; border-radius: 6px; padding: 9px 10px; }
+.stat dt { margin: 0 0 3px; color: #667386; font-size: 11px; text-transform: uppercase; letter-spacing: 0; }
+.stat dd { margin: 0; font-size: 15px; font-variant-numeric: tabular-nums; }
+.links { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.link-card { display: block; border: 1px solid #cfd8e3; background: #fff; border-radius: 6px; padding: 12px; color: #172033; text-decoration: none; }
+.link-card:hover { border-color: #0b63ce; }
+.link-card strong { display: block; margin-bottom: 4px; }
+.link-card span { color: #526070; font-size: 13px; }
+</style>
+</head>
+<body>
+"#,
+    );
+    html.push_str(&format!(
+        "<header><h1>Morphea {} Vectorize Smoke Review</h1><p class=\"subhead\">Review entry point for the editable smoke batch artifacts.</p><p class=\"provenance\">{}</p></header>\n",
+        escape_html(vectorize_profile_name(profile)),
+        escape_html(&cli_report_provenance_label())
+    ));
+    html.push_str("<main>\n<section class=\"overview\" aria-label=\"Smoke review summary\">\n");
+    push_demo_stat(&mut html, "compat shown", compatibility_sample_count);
+    push_demo_stat(
+        &mut html,
+        "compat passed",
+        deterministic_report_display_value(compatibility_sample_summary.get("passed_count")),
+    );
+    push_demo_stat(&mut html, "demo selected", demo_sample_count);
+    push_demo_stat(
+        &mut html,
+        "demo passed",
+        deterministic_report_display_value(demo_gallery_summary.get("passed_count")),
+    );
+    html.push_str("</section>\n<section class=\"links\" aria-label=\"Smoke artifacts\">\n");
+    html.push_str(&format!(
+        "<a class=\"link-card\" href=\"{}\"><strong>Batch report</strong><span>Machine-readable smoke summary and per-fixture results.</span></a>\n",
+        escape_html(&batch_report_href)
+    ));
+    html.push_str(&format!(
+        "<a class=\"link-card\" href=\"{}\"><strong>Compatibility sample</strong><span>Manual SVG compatibility early-warning sample.</span></a>\n",
+        escape_html(&compatibility_sample_href)
+    ));
+    html.push_str(&format!(
+        "<a class=\"link-card\" href=\"{}\"><strong>Demo gallery</strong><span>Curated input-raster versus generated-SVG product-through gallery.</span></a>\n",
+        escape_html(&demo_gallery_href)
+    ));
+    html.push_str("</section>\n</main>\n</body>\n</html>\n");
+
+    fs::write(&path, html).with_context(|| format!("failed to write {}", path.display()))?;
+    Ok(path)
+}
+
+fn vectorize_output_relative_link(output: &Path, target: &Path) -> String {
+    target
+        .strip_prefix(output)
+        .unwrap_or(target)
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn summary_fraction(
+    summary: &serde_json::Value,
+    numerator_key: &str,
+    denominator_key: &str,
+) -> String {
+    let numerator = summary.get(numerator_key);
+    let denominator = summary.get(denominator_key);
+    match (
+        numerator.and_then(serde_json::Value::as_u64),
+        denominator.and_then(serde_json::Value::as_u64),
+    ) {
+        (Some(numerator), Some(denominator)) => format!("{numerator} / {denominator}"),
+        _ => deterministic_report_display_value(numerator),
+    }
 }
 
 const DEMO_GALLERY_FIXTURE_PRIORITY: &[&str] = &[
@@ -7388,6 +7512,10 @@ mod tests {
             "render_pixel_error"
         );
         assert_eq!(
+            phases[4]["review_index"],
+            "target/test/deterministic/vectorize-editable-smoke/index.html"
+        );
+        assert_eq!(
             phases[4]["compatibility_sample"],
             "target/test/deterministic/vectorize-editable-smoke/compatibility_sample.html"
         );
@@ -7665,6 +7793,7 @@ mod tests {
                     "passed": true,
                     "elapsed_ms": 5,
                     "batch_report": "target/test/deterministic/vectorize-editable-smoke/batch_report.json",
+                    "review_index": "target/test/deterministic/vectorize-editable-smoke/index.html",
                     "compatibility_sample": "target/test/deterministic/vectorize-editable-smoke/compatibility_sample.html",
                     "demo_gallery": "target/test/deterministic/vectorize-editable-smoke/demo_gallery.html",
                     "demo_gallery_summary": vectorize_demo_gallery_summary,
@@ -7745,6 +7874,7 @@ mod tests {
         assert!(html.contains("mark: 12"));
         assert!(html.contains("href=\"fixtures/check-report.json\""));
         assert!(html.contains("href=\"eval-baseline-smoke/batch_report.json\""));
+        assert!(html.contains("href=\"vectorize-editable-smoke/index.html\""));
         assert!(html.contains("href=\"vectorize-editable-smoke/compatibility_sample.html\""));
         assert!(html.contains("href=\"vectorize-editable-smoke/demo_gallery.html\""));
         fs::remove_dir_all(&dir).unwrap();
@@ -8138,6 +8268,57 @@ mod tests {
             "primitive-circle-solid/input-512/report.json"
         );
         assert_eq!(summary["samples"][1]["passed"], false);
+    }
+
+    #[test]
+    fn writes_vectorize_smoke_index_html() {
+        let dir = std::env::temp_dir().join(format!(
+            "morphea-vectorize-index-test-{}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            fs::remove_dir_all(&dir).unwrap();
+        }
+        fs::create_dir_all(&dir).unwrap();
+        let batch_report = dir.join("batch_report.json");
+        let compatibility_sample = dir.join("compatibility_sample.html");
+        let demo_gallery = dir.join("demo_gallery.html");
+        let compatibility_sample_summary = serde_json::json!({
+            "available_sample_count": 217,
+            "shown_sample_count": 24,
+            "passed_count": 24,
+            "failed_count": 0,
+        });
+        let demo_gallery_summary = serde_json::json!({
+            "available_sample_count": 217,
+            "selected_sample_count": 30,
+            "passed_count": 30,
+            "failed_count": 0,
+        });
+
+        let path = write_vectorize_smoke_index(
+            &dir,
+            VectorizeProfile::Editable,
+            &batch_report,
+            &compatibility_sample,
+            &compatibility_sample_summary,
+            &demo_gallery,
+            &demo_gallery_summary,
+        )
+        .unwrap();
+
+        assert_eq!(path, dir.join("index.html"));
+        let html = fs::read_to_string(&path).unwrap();
+        assert!(html.contains("Morphea editable_conservative Vectorize Smoke Review"));
+        assert!(html.contains("<dt>compat shown</dt><dd>24 / 217</dd>"));
+        assert!(html.contains("<dt>compat passed</dt><dd>24</dd>"));
+        assert!(html.contains("<dt>demo selected</dt><dd>30 / 217</dd>"));
+        assert!(html.contains("<dt>demo passed</dt><dd>30</dd>"));
+        assert!(html.contains("href=\"batch_report.json\""));
+        assert!(html.contains("href=\"compatibility_sample.html\""));
+        assert!(html.contains("href=\"demo_gallery.html\""));
+        assert!(html.contains(&format!("engine: {}", env!("CARGO_PKG_VERSION"))));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
