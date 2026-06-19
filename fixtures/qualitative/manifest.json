@@ -1,0 +1,10 @@
+{
+  "schema_version": "1.0.0",
+  "set_id": "real-world-qualitative-review",
+  "description": "Curated real-world qualitative review samples for release confidence. Add samples only after source and license or internal permission notes are clear.",
+  "samples": [],
+  "metadata": {
+    "release_gate": "blocking once approved samples are curated",
+    "curation_boundary": "do not commit competitor outputs, scraped media, or unreviewed third-party assets"
+  }
+}

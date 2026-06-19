@@ -264,6 +264,7 @@ Goal: make the engine usable as a product.
 Primary CLI commands:
 
 - `morphea fixtures generate`
+- `morphea fixtures qualitative-check`
 - `morphea eval`
 - `morphea analyze`
 - `morphea vectorize`

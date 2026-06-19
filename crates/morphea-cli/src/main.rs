@@ -12,7 +12,10 @@ use morphea_core::{
         attach_visible_iou_from_ground_truth, write_layer_mask_bundle,
     },
     region_graph::{RegionGraphOptions, build_region_graph_from_image},
-    schema::{AiProposalBundle, ArtifactKind, ArtifactRef, Metadata, SceneGroup, SceneNode},
+    schema::{
+        AiProposalBundle, ArtifactKind, ArtifactRef, Metadata, QualitativeReviewSet,
+        QualitativeReviewStatus, SceneGroup, SceneNode,
+    },
     vectorize::{
         VectorizeOptions, vectorize_visible_alpha_baseline_with_options,
         vectorize_visible_alpha_editable_with_options,
@@ -29,6 +32,7 @@ use std::{
 const SMOKE_BATCH_REPORT_FILE: &str = "batch_report.json";
 const SMOKE_BATCH_REPORT_KIND: &str = "morphea_smoke_batch_report";
 const FIXTURE_DRIFT_REPORT_KIND: &str = "morphea_fixture_drift_report";
+const QUALITATIVE_REVIEW_REPORT_KIND: &str = "morphea_qualitative_review_report";
 const AI_PROPOSAL_VALIDATION_REPORT_KIND: &str = "morphea_ai_proposal_validation_report";
 const AI_PROVIDER_RUN_REPORT_KIND: &str = "morphea_ai_provider_run_report";
 const DETERMINISTIC_TEST_REPORT_KIND: &str = "morphea_deterministic_test_report";
@@ -97,6 +101,8 @@ enum FixturesSubcommand {
     Generate(GenerateFixturesArgs),
     /// Verify committed fixtures match deterministic generator output.
     Check(CheckFixturesArgs),
+    /// Validate the curated real-world qualitative review manifest.
+    QualitativeCheck(QualitativeCheckArgs),
 }
 
 #[derive(Debug, Args)]
@@ -119,6 +125,16 @@ struct CheckFixturesArgs {
     generated_output: PathBuf,
     /// JSON report path for fixture drift results.
     #[arg(long, default_value = "target/fixtures/check-report.json")]
+    report: PathBuf,
+}
+
+#[derive(Debug, Args)]
+struct QualitativeCheckArgs {
+    /// Qualitative review manifest to validate.
+    #[arg(long, default_value = "fixtures/qualitative/manifest.json")]
+    manifest: PathBuf,
+    /// JSON report path for qualitative review readiness.
+    #[arg(long, default_value = "target/fixtures/qualitative-check-report.json")]
     report: PathBuf,
 }
 
@@ -386,6 +402,7 @@ fn main() -> anyhow::Result<()> {
         Command::Fixtures(command) => match command.command {
             FixturesSubcommand::Generate(args) => generate_fixtures(args),
             FixturesSubcommand::Check(args) => check_fixtures(args),
+            FixturesSubcommand::QualitativeCheck(args) => qualitative_check(args),
         },
         Command::Eval(command) => eval_command(command),
         Command::Analyze(command) => analyze_command(command),
@@ -792,6 +809,102 @@ fn check_fixtures(args: CheckFixturesArgs) -> anyhow::Result<()> {
     } else {
         anyhow::bail!("fixture drift detected; see {}", args.report.display())
     }
+}
+
+fn qualitative_check(args: QualitativeCheckArgs) -> anyhow::Result<()> {
+    let started = Instant::now();
+    let set: QualitativeReviewSet = read_json(&args.manifest)
+        .with_context(|| format!("failed to read {}", args.manifest.display()))?;
+    set.validate().with_context(|| {
+        format!(
+            "invalid qualitative review manifest {}",
+            args.manifest.display()
+        )
+    })?;
+    let manifest_dir = args.manifest.parent().unwrap_or_else(|| Path::new("."));
+    let missing_artifacts = qualitative_missing_artifacts(&set, manifest_dir);
+    let approved_sample_count = set
+        .samples
+        .iter()
+        .filter(|sample| sample.status == QualitativeReviewStatus::Approved)
+        .count();
+    let report = qualitative_review_report(
+        &args,
+        &set,
+        approved_sample_count,
+        missing_artifacts,
+        started.elapsed().as_millis(),
+    );
+    let passed = report["passed"].as_bool().unwrap_or(false);
+
+    if let Some(parent) = args.report.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("failed to create {}", parent.display()))?;
+    }
+    fs::write(&args.report, serde_json::to_string_pretty(&report)?)
+        .with_context(|| format!("failed to write {}", args.report.display()))?;
+    println!("{}", serde_json::to_string_pretty(&report)?);
+
+    if passed {
+        Ok(())
+    } else {
+        anyhow::bail!(
+            "qualitative review manifest references missing artifacts; see {}",
+            args.report.display()
+        )
+    }
+}
+
+fn qualitative_review_report(
+    args: &QualitativeCheckArgs,
+    set: &QualitativeReviewSet,
+    approved_sample_count: usize,
+    missing_artifacts: Vec<serde_json::Value>,
+    elapsed_ms: u128,
+) -> serde_json::Value {
+    let ready_for_release_gate = approved_sample_count > 0 && missing_artifacts.is_empty();
+    let passed = missing_artifacts.is_empty();
+    serde_json::json!({
+        "schema_version": SCHEMA_VERSION,
+        "kind": QUALITATIVE_REVIEW_REPORT_KIND,
+        "command": "fixtures qualitative-check",
+        "engine_version": env!("CARGO_PKG_VERSION"),
+        "producer": cli_report_producer(),
+        "passed": passed,
+        "manifest": &args.manifest,
+        "report": &args.report,
+        "set_id": &set.set_id,
+        "sample_count": set.samples.len(),
+        "approved_sample_count": approved_sample_count,
+        "ready_for_release_gate": ready_for_release_gate,
+        "missing_artifacts": missing_artifacts,
+        "elapsed_ms": elapsed_ms,
+    })
+}
+
+fn qualitative_missing_artifacts(
+    set: &QualitativeReviewSet,
+    manifest_dir: &Path,
+) -> Vec<serde_json::Value> {
+    let mut missing = Vec::new();
+    for sample in &set.samples {
+        for artifact in &sample.artifacts {
+            let artifact_path = Path::new(&artifact.path);
+            let resolved = if artifact_path.is_absolute() {
+                artifact_path.to_path_buf()
+            } else {
+                manifest_dir.join(artifact_path)
+            };
+            if !resolved.exists() {
+                missing.push(serde_json::json!({
+                    "sample_id": sample.sample_id.as_str(),
+                    "kind": &artifact.kind,
+                    "path": artifact.path.as_str(),
+                }));
+            }
+        }
+    }
+    missing
 }
 
 fn fixture_drift_report(
@@ -4598,7 +4711,7 @@ mod tests {
     use super::*;
     use morphea_core::schema::{
         AiProposal, AiProposalProvider, AiProposalSource, AiProposalType, CorrectionTarget,
-        CorrectionTargetKind,
+        CorrectionTargetKind, QualitativeReviewSample,
     };
 
     #[test]
@@ -4697,6 +4810,54 @@ mod tests {
         assert_eq!(report["passed"], false);
         assert_eq!(report["fixture_count"], 76);
         assert_eq!(report["missing_files"][0], "missing/source.svg");
+    }
+
+    #[test]
+    fn qualitative_review_report_distinguishes_valid_manifest_from_release_ready_set() {
+        let args = QualitativeCheckArgs {
+            manifest: PathBuf::from("fixtures/qualitative/manifest.json"),
+            report: PathBuf::from("target/fixtures/qualitative-check-report.json"),
+        };
+        let empty_set = QualitativeReviewSet {
+            schema_version: SCHEMA_VERSION.to_owned(),
+            set_id: "real-world-qualitative-review".to_owned(),
+            description: None,
+            samples: vec![],
+            metadata: Metadata::new(),
+        };
+
+        let empty_report = qualitative_review_report(&args, &empty_set, 0, vec![], 7);
+
+        assert_eq!(empty_report["kind"], QUALITATIVE_REVIEW_REPORT_KIND);
+        assert_eq!(empty_report["passed"], true);
+        assert_eq!(empty_report["sample_count"], 0);
+        assert_eq!(empty_report["ready_for_release_gate"], false);
+
+        let approved_set = QualitativeReviewSet {
+            samples: vec![QualitativeReviewSample {
+                sample_id: "sample_000".to_owned(),
+                title: None,
+                status: QualitativeReviewStatus::Approved,
+                source_uri: Some("internal://sample_000".to_owned()),
+                license_label: Some("internal permission".to_owned()),
+                permission_note: Some("Approved for qualitative review".to_owned()),
+                artifacts: vec![ArtifactRef {
+                    kind: ArtifactKind::InputRaster,
+                    path: "sample_000/input.png".to_owned(),
+                    width: None,
+                    height: None,
+                    sha256: None,
+                }],
+                metadata: Metadata::new(),
+            }],
+            ..empty_set
+        };
+
+        let ready_report = qualitative_review_report(&args, &approved_set, 1, vec![], 8);
+
+        assert_eq!(ready_report["sample_count"], 1);
+        assert_eq!(ready_report["approved_sample_count"], 1);
+        assert_eq!(ready_report["ready_for_release_gate"], true);
     }
 
     #[test]

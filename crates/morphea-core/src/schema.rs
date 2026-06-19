@@ -35,6 +35,15 @@ pub enum SchemaError {
     InvalidAiProposalConfidence { proposal_id: String },
     #[error("duplicate AI proposal id `{proposal_id}`")]
     DuplicateAiProposalId { proposal_id: String },
+    #[error("duplicate qualitative review sample id `{sample_id}`")]
+    DuplicateQualitativeReviewSampleId { sample_id: String },
+    #[error(
+        "qualitative review sample `{sample_id}` field `{field}` is required for approved samples"
+    )]
+    InvalidQualitativeReviewSampleField {
+        sample_id: String,
+        field: &'static str,
+    },
     #[error("expected metric gate `{metric}` value must be finite and non-negative")]
     InvalidExpectedMetricGateValue { metric: String },
     #[error("duplicate ground truth shape id `{shape_id}`")]
@@ -180,6 +189,104 @@ impl ProducerInfo {
 pub struct Warning {
     pub code: String,
     pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QualitativeReviewSet {
+    #[serde(default = "default_schema_version")]
+    pub schema_version: String,
+    pub set_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub samples: Vec<QualitativeReviewSample>,
+    #[serde(default)]
+    pub metadata: Metadata,
+}
+
+impl QualitativeReviewSet {
+    pub fn validate(&self) -> Result<(), SchemaError> {
+        validate_schema_version(&self.schema_version)?;
+        let mut sample_ids = BTreeSet::new();
+        for sample in &self.samples {
+            if !sample_ids.insert(sample.sample_id.clone()) {
+                return Err(SchemaError::DuplicateQualitativeReviewSampleId {
+                    sample_id: sample.sample_id.clone(),
+                });
+            }
+            sample.validate()?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QualitativeReviewSample {
+    pub sample_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default = "default_qualitative_review_status")]
+    pub status: QualitativeReviewStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_uri: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_note: Option<String>,
+    #[serde(default)]
+    pub artifacts: Vec<ArtifactRef>,
+    #[serde(default)]
+    pub metadata: Metadata,
+}
+
+impl QualitativeReviewSample {
+    pub fn validate(&self) -> Result<(), SchemaError> {
+        for artifact in &self.artifacts {
+            validate_artifact_ref_extension(artifact)?;
+        }
+        if self.status == QualitativeReviewStatus::Approved {
+            require_qualitative_sample_text(self, &self.source_uri, "source_uri")?;
+            require_qualitative_sample_text(self, &self.license_label, "license_label")?;
+            require_qualitative_sample_text(self, &self.permission_note, "permission_note")?;
+            if self.artifacts.is_empty() {
+                return Err(SchemaError::InvalidQualitativeReviewSampleField {
+                    sample_id: self.sample_id.clone(),
+                    field: "artifacts",
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
+fn require_qualitative_sample_text(
+    sample: &QualitativeReviewSample,
+    value: &Option<String>,
+    field: &'static str,
+) -> Result<(), SchemaError> {
+    if value
+        .as_deref()
+        .is_some_and(|value| !value.trim().is_empty())
+    {
+        Ok(())
+    } else {
+        Err(SchemaError::InvalidQualitativeReviewSampleField {
+            sample_id: sample.sample_id.clone(),
+            field,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QualitativeReviewStatus {
+    NeedsReview,
+    Approved,
+    Rejected,
+}
+
+fn default_qualitative_review_status() -> QualitativeReviewStatus {
+    QualitativeReviewStatus::NeedsReview
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1109,6 +1216,100 @@ mod tests {
             err,
             SchemaError::DuplicateAiProposalId { proposal_id }
                 if proposal_id == "proposal_000"
+        ));
+    }
+
+    #[test]
+    fn qualitative_review_set_accepts_approved_sample_with_license_metadata() {
+        let set = QualitativeReviewSet {
+            schema_version: default_schema_version(),
+            set_id: "real-world-qualitative-review".to_owned(),
+            description: None,
+            samples: vec![QualitativeReviewSample {
+                sample_id: "sample_000".to_owned(),
+                title: Some("Approved logo sample".to_owned()),
+                status: QualitativeReviewStatus::Approved,
+                source_uri: Some("internal://brand-assets/sample_000".to_owned()),
+                license_label: Some("internal permission".to_owned()),
+                permission_note: Some("Approved for qualitative regression use".to_owned()),
+                artifacts: vec![ArtifactRef {
+                    kind: ArtifactKind::InputRaster,
+                    path: "sample_000/input.png".to_owned(),
+                    width: Some(512),
+                    height: Some(512),
+                    sha256: None,
+                }],
+                metadata: Metadata::new(),
+            }],
+            metadata: Metadata::new(),
+        };
+
+        set.validate().unwrap();
+        let value = serde_json::to_value(set).unwrap();
+        assert_eq!(value["samples"][0]["status"], "approved");
+        assert_eq!(value["samples"][0]["artifacts"][0]["kind"], "input_raster");
+    }
+
+    #[test]
+    fn qualitative_review_set_requires_license_metadata_for_approved_samples() {
+        let set = QualitativeReviewSet {
+            schema_version: default_schema_version(),
+            set_id: "real-world-qualitative-review".to_owned(),
+            description: None,
+            samples: vec![QualitativeReviewSample {
+                sample_id: "sample_000".to_owned(),
+                title: None,
+                status: QualitativeReviewStatus::Approved,
+                source_uri: Some("internal://brand-assets/sample_000".to_owned()),
+                license_label: None,
+                permission_note: Some("Approved for qualitative regression use".to_owned()),
+                artifacts: vec![ArtifactRef {
+                    kind: ArtifactKind::InputRaster,
+                    path: "sample_000/input.png".to_owned(),
+                    width: None,
+                    height: None,
+                    sha256: None,
+                }],
+                metadata: Metadata::new(),
+            }],
+            metadata: Metadata::new(),
+        };
+
+        let err = set.validate().unwrap_err();
+        assert!(matches!(
+            err,
+            SchemaError::InvalidQualitativeReviewSampleField {
+                sample_id,
+                field: "license_label",
+            } if sample_id == "sample_000"
+        ));
+    }
+
+    #[test]
+    fn qualitative_review_set_rejects_duplicate_sample_ids() {
+        let sample = QualitativeReviewSample {
+            sample_id: "sample_000".to_owned(),
+            title: None,
+            status: QualitativeReviewStatus::NeedsReview,
+            source_uri: None,
+            license_label: None,
+            permission_note: None,
+            artifacts: vec![],
+            metadata: Metadata::new(),
+        };
+        let set = QualitativeReviewSet {
+            schema_version: default_schema_version(),
+            set_id: "real-world-qualitative-review".to_owned(),
+            description: None,
+            samples: vec![sample.clone(), sample],
+            metadata: Metadata::new(),
+        };
+
+        let err = set.validate().unwrap_err();
+        assert!(matches!(
+            err,
+            SchemaError::DuplicateQualitativeReviewSampleId { sample_id }
+                if sample_id == "sample_000"
         ));
     }
 

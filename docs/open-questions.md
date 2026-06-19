@@ -7,7 +7,7 @@ This file is the central tracker for open planning questions. Source documents m
 
 | ID | Question | Status | Resolution / Next Step |
 | --- | --- | --- | --- |
-| OQ-001 | Which sources are the gold-standard test set? | Partially answered | Synthetic Golden fixtures first; real-world qualitative gate still needs curation. See `docs/rfc-synthetic-fixture-corpus.md` and `docs/product-scope.md`. |
+| OQ-001 | Which sources are the gold-standard test set? | Partially answered | Synthetic Golden fixtures first; `fixtures/qualitative/manifest.json` plus `morphea fixtures qualitative-check` now define the real-world qualitative gate contract, but approved real-world samples still need source/license curation. See `docs/rfc-synthetic-fixture-corpus.md` and `docs/product-scope.md`. |
 | OQ-002 | Should raster fallback be allowed? | Answered | Yes, via explicit profiles and deferred-material/raster-unsuitable labels. See ADR 0009 and ADR 0022. |
 | OQ-003 | How strict should max node/path counts be? | Partially answered | Editable smoke now defaults to `max_path_count = 16` and `max_node_count = 64`; baseline-vectorize gates also carry per-fixture thresholds. Broader product thresholds still need calibration as real and degraded fixtures arrive. |
 | OQ-004 | Should primitives remain semantic or be normalized to paths? | Answered | Internal scene reconstruction preserves semantics; export profiles decide serialization. See ADR 0022. |

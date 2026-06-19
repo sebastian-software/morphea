@@ -31,6 +31,7 @@ This document records implementation progress against [Implementation Milestones
 - CLI commands:
   - `morphea fixtures generate`
   - `morphea fixtures check`
+  - `morphea fixtures qualitative-check`
   - `morphea eval`
   - `morphea eval smoke`
   - `morphea analyze`
@@ -67,6 +68,13 @@ For this first pass, Rust is used. The reason is practical: `resvg` is already p
 ### Should Golden PNGs be committed now?
 
 Yes. The committed fixtures are small and directly support regression testing. The current Golden set contains eleven primitive fixtures, seven centerline-stroke fixtures, one two-color mark fixture, eleven same-color repetition fixtures, four same-color overlap ambiguity fixtures, five abutting export-equivalence fixtures, three lettering/grouping fixtures, two configured-background ignore fixtures, one real-white-shape background fixture, five material fixtures, three region-graph cutout fixtures, sixteen foreground-over-rectangle layer fixtures, five degradation fixtures, and two occlusion fixtures. Larger generated matrices should remain reproducible but uncommitted until promoted to Golden fixtures.
+
+Current status update: `fixtures/qualitative/manifest.json` now defines the
+real-world qualitative review set contract, and `morphea fixtures
+qualitative-check` validates source/license/permission metadata for approved
+samples while reporting `ready_for_release_gate = false` until at least one
+approved sample with existing artifacts is curated. This prepares the blocking
+real-world qualitative gate without committing unreviewed third-party media.
 
 ### Should background-ignore be promoted now?
 

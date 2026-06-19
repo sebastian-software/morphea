@@ -4,6 +4,7 @@ Date: 2026-06-19
 Status: Active
 
 Fixture bundles live under `fixtures/golden/<fixture_id>/`.
+The real-world qualitative review manifest lives under `fixtures/qualitative/`.
 
 The current committed Golden seed contains 76 fixtures. It includes primitives,
 strokes, same-color repetition and ambiguity, export-equivalence cases,
@@ -33,3 +34,10 @@ regression gates. Non-promoted generated masks and overlays should remain under
 
 Raw media salvaged from the old workspace lives under `fixtures/raw/old-morphea/`
 and is reference material only until converted into current Golden metadata.
+
+Real-world qualitative samples require source and license or permission notes
+before promotion. Validate that manifest with:
+
+```text
+cargo run -- fixtures qualitative-check
+```

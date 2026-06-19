@@ -72,6 +72,12 @@ These samples usually lack construction ground truth, so they should not be the 
 
 Use them as release gates for obvious visual failures, unacceptable path explosion, editor-cleanup burden, confidence/report quality, and synthetic-vs-real metric drift.
 
+The real-world qualitative gate contract lives in
+`fixtures/qualitative/manifest.json` and is validated with `morphea fixtures
+qualitative-check`. Approved samples must carry source, license, permission, and
+artifact metadata; the check remains not release-ready until curated approved
+samples exist.
+
 ### 4. Competitor Comparison Set
 
 Optional legal-reviewed set for comparing outputs from VTracer, Potrace, Inkscape, Illustrator, Vector Magic, PowerTRACE, Vectorizer.AI, Recraft, Kittl, VectorEZ, and similar tools.

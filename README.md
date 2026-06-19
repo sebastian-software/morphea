@@ -159,6 +159,7 @@ cargo test --workspace
 cargo run -- version
 cargo run -- fixtures generate --force
 cargo run -- fixtures check --report target/fixtures/check-report.json
+cargo run -- fixtures qualitative-check --report target/fixtures/qualitative-check-report.json
 cargo run -- eval fixtures/golden/primitive-circle-solid
 cargo run -- eval fixtures/golden/primitive-circle-solid --artifacts target/eval/primitive-circle-solid --output target/eval/primitive-circle-solid/report.json
 cargo run -- eval smoke --artifacts --output target/eval/smoke
@@ -183,7 +184,7 @@ cargo run -- eval fixtures/golden/mark-same-color-repeat-blocks --ai-proposals t
 
 Current `eval` validates fixture metadata, renders `source.svg` with `resvg`, compares it against the first fixture raster, records render and topology metrics, evaluates available metric gates, attaches deterministic RegionGraph summary metadata, and emits a schema-valid `EvaluationReport`. With `--artifacts`, it writes rendered-source, heatmap, edge-diff, and `region_graph.json` artifacts. With `--baseline-vectorize`, it evaluates the current faithful contour baseline and enforces baseline-specific render/editability/topology gates from `expected_metrics.json`.
 
-`fixtures check` regenerates the deterministic Golden corpus into `target/fixtures/check-generated`, compares it byte-for-byte against `fixtures/golden`, writes a machine-readable drift report, and is the CI gate for committed fixture determinism.
+`fixtures check` regenerates the deterministic Golden corpus into `target/fixtures/check-generated`, compares it byte-for-byte against `fixtures/golden`, writes a machine-readable drift report, and is the CI gate for committed fixture determinism. `fixtures qualitative-check` validates the real-world qualitative review manifest and reports whether approved, licensed samples are present for a release gate.
 
 Smoke commands write one machine-readable `batch_report.json` in their output directory in addition to per-fixture reports/artifacts, so CI and API-style consumers can read the whole batch result from a stable path. Each smoke summary includes per-family pass/fail/skip counts. `vectorize smoke` also records batch-level SVG compatibility and construction-decision summaries and writes `compatibility_sample.html`, a small SVG gallery for manual browser/editor compatibility inspection. `test deterministic` bundles fixture drift checking, baseline eval smoke, analyze smoke, and editable vectorize smoke behind one deterministic local/product verification command and writes `deterministic_test_report.json` with phase timings and phase report paths.
 
