@@ -4475,6 +4475,14 @@ fn write_vectorize_compatibility_sample(
     samples: &[VectorizeCompatibilitySample],
 ) -> anyhow::Result<PathBuf> {
     let path = output.join("compatibility_sample.html");
+    let sample_limit = 24;
+    let displayed_sample_count = samples.len().min(sample_limit);
+    let displayed_passed_count = samples
+        .iter()
+        .take(sample_limit)
+        .filter(|sample| sample.passed)
+        .count();
+    let displayed_failed_count = displayed_sample_count.saturating_sub(displayed_passed_count);
     let mut html = String::from(
         r#"<!doctype html>
 <html lang="en">
@@ -4486,10 +4494,16 @@ fn write_vectorize_compatibility_sample(
 body { font-family: system-ui, sans-serif; margin: 24px; color: #1f2937; background: #f8fafc; }
 h1 { font-size: 20px; margin: 0 0 4px; }
 .provenance { margin: 0 0 16px; color: #64748b; font-size: 12px; }
+.overview { margin: 0 0 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.stat { border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; padding: 8px 10px; }
+.stat dt { margin: 0 0 3px; color: #64748b; font-size: 11px; text-transform: uppercase; letter-spacing: 0; }
+.stat dd { margin: 0; font-size: 15px; font-variant-numeric: tabular-nums; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
 .sample { border: 1px solid #cbd5e1; background: #fff; padding: 10px; border-radius: 6px; }
 .sample object { width: 100%; aspect-ratio: 1; border: 1px solid #e2e8f0; background: #fff; }
 .meta { font-size: 12px; line-height: 1.35; margin-top: 8px; overflow-wrap: anywhere; }
+a { color: #0b63ce; text-decoration: none; }
+a:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
@@ -4503,18 +4517,28 @@ h1 { font-size: 20px; margin: 0 0 4px; }
         "<p class=\"provenance\">{}</p>\n",
         escape_html(&cli_report_provenance_label())
     ));
+    html.push_str("<section class=\"overview\" aria-label=\"Compatibility sample summary\">\n");
+    push_demo_stat(
+        &mut html,
+        "shown",
+        format!("{displayed_sample_count} of {}", samples.len()),
+    );
+    push_demo_stat(&mut html, "passed", displayed_passed_count.to_string());
+    push_demo_stat(&mut html, "failed", displayed_failed_count.to_string());
+    html.push_str("</section>\n");
     html.push_str("<div class=\"grid\">\n");
-    for sample in samples.iter().take(24) {
+    for sample in samples.iter().take(sample_limit) {
         html.push_str("<section class=\"sample\">\n");
         html.push_str(&format!(
             "<object data=\"{}\" type=\"image/svg+xml\"></object>\n",
             escape_html(&sample.svg_path)
         ));
         html.push_str(&format!(
-            "<div class=\"meta\"><strong>{}</strong><br>{}<br>passed: {}</div>\n",
+            "<div class=\"meta\"><strong>{}</strong><br>{}<br>passed: {}<br><a href=\"{}\">output.svg</a></div>\n",
             escape_html(&sample.fixture_id),
             escape_html(&sample.input),
-            sample.passed
+            sample.passed,
+            escape_html(&sample.svg_path)
         ));
         html.push_str("</section>\n");
     }
@@ -7835,19 +7859,31 @@ mod tests {
             fs::remove_dir_all(&dir).unwrap();
         }
         fs::create_dir_all(&dir).unwrap();
-        let samples = vec![VectorizeCompatibilitySample {
-            fixture_id: "fixture<&>".to_owned(),
-            input: "input-512.png".to_owned(),
-            svg_path: "fixture/input-512/output.svg".to_owned(),
-            passed: true,
-        }];
+        let samples = vec![
+            VectorizeCompatibilitySample {
+                fixture_id: "fixture<&>".to_owned(),
+                input: "input-512.png".to_owned(),
+                svg_path: "fixture/input-512/output.svg".to_owned(),
+                passed: true,
+            },
+            VectorizeCompatibilitySample {
+                fixture_id: "fixture-failed".to_owned(),
+                input: "input-512.png".to_owned(),
+                svg_path: "fixture-failed/input-512/output.svg".to_owned(),
+                passed: false,
+            },
+        ];
 
         let path = write_vectorize_compatibility_sample(&dir, VectorizeProfile::Editable, &samples)
             .unwrap();
 
         assert_eq!(path, dir.join("compatibility_sample.html"));
         let html = fs::read_to_string(&path).unwrap();
+        assert!(html.contains("<dt>shown</dt><dd>2 of 2</dd>"));
+        assert!(html.contains("<dt>passed</dt><dd>1</dd>"));
+        assert!(html.contains("<dt>failed</dt><dd>1</dd>"));
         assert!(html.contains("fixture/input-512/output.svg"));
+        assert!(html.contains("<a href=\"fixture/input-512/output.svg\">output.svg</a>"));
         assert!(html.contains("fixture&lt;&amp;&gt;"));
         assert!(html.contains(&format!("engine: {}", env!("CARGO_PKG_VERSION"))));
         assert!(html.contains(&format!(
