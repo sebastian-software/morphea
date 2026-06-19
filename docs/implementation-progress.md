@@ -1051,6 +1051,11 @@ Current status update: deterministic smoke phase summaries now mirror each
 smoke batch `family_summary` plus a `family_count`, so bundled report consumers
 can inspect family coverage without opening the nested batch reports.
 
+Current status update: deterministic smoke phase summaries now also mirror each
+smoke batch `gate_summary` object, including per-gate pass/fail/skip checks, so
+bundled report consumers can inspect gate-family failures without opening the
+nested batch reports.
+
 Current status update: `deterministic_test_report.json` now mirrors a
 top-level `qualitative_release_gate` summary from `fixtures qualitative-check`,
 including the qualitative set id, sample counts, missing artifact count, and

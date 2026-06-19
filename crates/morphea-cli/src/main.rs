@@ -987,6 +987,7 @@ fn deterministic_smoke_phase_summary(report: &serde_json::Value) -> serde_json::
         serde_json::json!(failed_case_count),
     );
     if let Some(gate_summary) = report.get("gate_summary") {
+        summary.insert("gate_summary".to_owned(), gate_summary.clone());
         for key in ["failed_gate_count", "gate_count", "record_count"] {
             if let Some(value) = gate_summary.get(key) {
                 summary.insert(key.to_owned(), value.clone());
@@ -5971,6 +5972,23 @@ mod tests {
                 "failed_gate_count": 2,
                 "gate_count": 18,
                 "record_count": 3870,
+                "failed_gates": ["node_count", "topology"],
+                "checks": [
+                    {
+                        "name": "node_count",
+                        "case_count": 227,
+                        "passed_count": 216,
+                        "failed_count": 1,
+                        "skipped_count": 10,
+                    },
+                    {
+                        "name": "topology",
+                        "case_count": 227,
+                        "passed_count": 216,
+                        "failed_count": 1,
+                        "skipped_count": 10,
+                    },
+                ],
             },
             "family_summary": [
                 {
@@ -6002,6 +6020,9 @@ mod tests {
         assert_eq!(summary["failed_gate_count"], 2);
         assert_eq!(summary["gate_count"], 18);
         assert_eq!(summary["record_count"], 3870);
+        assert_eq!(summary["gate_summary"]["failed_gate_count"], 2);
+        assert_eq!(summary["gate_summary"]["failed_gates"][0], "node_count");
+        assert_eq!(summary["gate_summary"]["checks"][0]["name"], "node_count");
     }
 
     #[test]
@@ -6079,6 +6100,15 @@ mod tests {
                     ],
                     "failed_case_count": 0,
                     "failed_gate_count": 0,
+                    "gate_summary": {
+                        "failed_gate_count": 0,
+                        "gate_count": 18,
+                        "record_count": 4086,
+                        "failed_gates": [],
+                        "checks": [
+                            {"name": "render_pixel_error", "case_count": 227, "passed_count": 217, "failed_count": 0, "skipped_count": 10},
+                        ],
+                    },
                 }),
             },
             vectorize_demo_gallery_summary,
@@ -6138,6 +6168,10 @@ mod tests {
         assert_eq!(phases[4]["summary"]["family_count"], 2);
         assert_eq!(phases[4]["summary"]["family_summary"][0]["family"], "mark");
         assert_eq!(phases[4]["summary"]["failed_gate_count"], 0);
+        assert_eq!(
+            phases[4]["summary"]["gate_summary"]["checks"][0]["name"],
+            "render_pixel_error"
+        );
         assert_eq!(
             phases[4]["compatibility_sample"],
             "target/test/deterministic/vectorize-editable-smoke/compatibility_sample.html"
