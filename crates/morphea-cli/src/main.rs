@@ -414,19 +414,23 @@ fn deterministic_test(args: DeterministicTestArgs) -> anyhow::Result<()> {
     fs::create_dir_all(&args.output)
         .with_context(|| format!("failed to create {}", args.output.display()))?;
     let started = Instant::now();
+    let mut phase_timings = DeterministicTestPhaseTimings::default();
     let fixtures_report = args.output.join("fixtures").join("check-report.json");
     let fixtures_generated_output = args.output.join("fixtures").join("check-generated");
     let eval_output = args.output.join("eval-baseline-smoke");
     let analyze_output = args.output.join("analyze-smoke");
     let vectorize_output = args.output.join("vectorize-editable-smoke");
 
+    let fixtures_started = Instant::now();
     check_fixtures(CheckFixturesArgs {
         fixtures: args.fixtures.clone(),
         generated_output: fixtures_generated_output.clone(),
         report: fixtures_report.clone(),
     })
     .with_context(|| "deterministic fixture drift check failed")?;
+    phase_timings.fixtures_check = fixtures_started.elapsed().as_millis();
 
+    let eval_started = Instant::now();
     eval_smoke(EvalSmokeArgs {
         fixtures: args.fixtures.clone(),
         output: eval_output.clone(),
@@ -434,7 +438,9 @@ fn deterministic_test(args: DeterministicTestArgs) -> anyhow::Result<()> {
         baseline_vectorize: true,
     })
     .with_context(|| "deterministic baseline evaluation smoke failed")?;
+    phase_timings.eval_baseline_smoke = eval_started.elapsed().as_millis();
 
+    let analyze_started = Instant::now();
     analyze_smoke(AnalyzeSmokeArgs {
         fixtures: args.fixtures.clone(),
         output: analyze_output.clone(),
@@ -443,7 +449,9 @@ fn deterministic_test(args: DeterministicTestArgs) -> anyhow::Result<()> {
         max_palette_entries: 16,
     })
     .with_context(|| "deterministic raster analysis smoke failed")?;
+    phase_timings.analyze_smoke = analyze_started.elapsed().as_millis();
 
+    let vectorize_started = Instant::now();
     vectorize_smoke(VectorizeSmokeArgs {
         fixtures: args.fixtures.clone(),
         output: vectorize_output.clone(),
@@ -464,6 +472,7 @@ fn deterministic_test(args: DeterministicTestArgs) -> anyhow::Result<()> {
         min_export_equivalence_recovery: None,
     })
     .with_context(|| "deterministic editable vectorization smoke failed")?;
+    phase_timings.vectorize_editable_smoke = vectorize_started.elapsed().as_millis();
 
     let report_path = args.output.join("deterministic_test_report.json");
     let report = deterministic_test_report(
@@ -474,10 +483,19 @@ fn deterministic_test(args: DeterministicTestArgs) -> anyhow::Result<()> {
         &vectorize_output,
         &report_path,
         started.elapsed().as_millis(),
+        phase_timings,
     );
     write_smoke_batch_report(&report_path, &report)?;
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(())
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct DeterministicTestPhaseTimings {
+    fixtures_check: u128,
+    eval_baseline_smoke: u128,
+    analyze_smoke: u128,
+    vectorize_editable_smoke: u128,
 }
 
 fn deterministic_test_report(
@@ -488,6 +506,7 @@ fn deterministic_test_report(
     vectorize_output: &Path,
     report_path: &Path,
     elapsed_ms: u128,
+    phase_timings: DeterministicTestPhaseTimings,
 ) -> serde_json::Value {
     let eval_report = smoke_batch_report_path(eval_output);
     let analyze_report = smoke_batch_report_path(analyze_output);
@@ -507,21 +526,25 @@ fn deterministic_test_report(
             {
                 "name": "fixtures_check",
                 "passed": true,
+                "elapsed_ms": phase_timings.fixtures_check,
                 "report": fixtures_report,
             },
             {
                 "name": "eval_baseline_smoke",
                 "passed": true,
+                "elapsed_ms": phase_timings.eval_baseline_smoke,
                 "batch_report": eval_report,
             },
             {
                 "name": "analyze_smoke",
                 "passed": true,
+                "elapsed_ms": phase_timings.analyze_smoke,
                 "batch_report": analyze_report,
             },
             {
                 "name": "vectorize_editable_smoke",
                 "passed": true,
+                "elapsed_ms": phase_timings.vectorize_editable_smoke,
                 "batch_report": vectorize_report,
                 "compatibility_sample": vectorize_output.join("compatibility_sample.html"),
             },
@@ -4622,6 +4645,12 @@ mod tests {
             &args.output.join("vectorize-editable-smoke"),
             &report_path,
             42,
+            DeterministicTestPhaseTimings {
+                fixtures_check: 1,
+                eval_baseline_smoke: 2,
+                analyze_smoke: 3,
+                vectorize_editable_smoke: 4,
+            },
         );
 
         assert_eq!(report["kind"], DETERMINISTIC_TEST_REPORT_KIND);
@@ -4631,14 +4660,17 @@ mod tests {
         let phases = report["phases"].as_array().unwrap();
         assert_eq!(phases.len(), 4);
         assert_eq!(phases[0]["name"], "fixtures_check");
+        assert_eq!(phases[0]["elapsed_ms"], 1);
         assert_eq!(
             phases[1]["batch_report"],
             "target/test/deterministic/eval-baseline-smoke/batch_report.json"
         );
+        assert_eq!(phases[2]["elapsed_ms"], 3);
         assert_eq!(
             phases[3]["compatibility_sample"],
             "target/test/deterministic/vectorize-editable-smoke/compatibility_sample.html"
         );
+        assert_eq!(phases[3]["elapsed_ms"], 4);
     }
 
     #[test]

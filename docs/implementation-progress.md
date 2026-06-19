@@ -903,9 +903,10 @@ and future explicit skips do not look like regressions in CI output.
 Current status update: `morphea test deterministic` now runs the canonical
 deterministic gate bundle in one product-facing command: fixture drift checking,
 baseline `eval smoke`, `analyze smoke`, and editable `vectorize smoke`. It writes
-`deterministic_test_report.json` with the phase report paths and compatibility
-sample path, giving API/CI consumers a single deterministic test-mode entrypoint
-without replacing the lower-level smoke commands.
+`deterministic_test_report.json` with phase `elapsed_ms` timings, phase report
+paths, and the compatibility sample path, giving API/CI consumers a single
+deterministic test-mode entrypoint without replacing the lower-level smoke
+commands.
 
 Current status update: Smoke `batch_report.json` artifacts now include
 `engine_version` plus a `producer` block naming the CLI producer and version.
