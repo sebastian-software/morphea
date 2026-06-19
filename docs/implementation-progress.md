@@ -521,6 +521,11 @@ in their machine-readable summaries. Provider smokes can see proposal artifact
 kinds such as `mask_raster` without mistaking the bundle-level artifact count
 for total evidence crossing the Python/Rust boundary.
 
+Current status update: AI CLI summaries now include stable report headers:
+`schema_version`, `kind`, `command`, `engine_version`, and CLI `producer`.
+This makes `ai validate-proposals` and `ai run-provider` outputs consistent
+with the other API-ready CI artifacts.
+
 Current status update: `morphea ai run-provider` can also forward an optional
 `--input <path>` argument to provider scripts. The example Python providers
 accept it and reflect the path in bundle metadata, giving future providers a

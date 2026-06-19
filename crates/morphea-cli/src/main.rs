@@ -29,6 +29,8 @@ use std::{
 const SMOKE_BATCH_REPORT_FILE: &str = "batch_report.json";
 const SMOKE_BATCH_REPORT_KIND: &str = "morphea_smoke_batch_report";
 const FIXTURE_DRIFT_REPORT_KIND: &str = "morphea_fixture_drift_report";
+const AI_PROPOSAL_VALIDATION_REPORT_KIND: &str = "morphea_ai_proposal_validation_report";
+const AI_PROVIDER_RUN_REPORT_KIND: &str = "morphea_ai_provider_run_report";
 const CLI_REPORT_PRODUCER: &str = "morphea-cli";
 
 #[derive(Debug, Parser)]
@@ -386,6 +388,11 @@ fn validate_ai_proposals(args: ValidateAiProposalsArgs) -> anyhow::Result<()> {
     println!(
         "{}",
         serde_json::to_string_pretty(&serde_json::json!({
+            "schema_version": SCHEMA_VERSION,
+            "kind": AI_PROPOSAL_VALIDATION_REPORT_KIND,
+            "command": "ai validate-proposals",
+            "engine_version": env!("CARGO_PKG_VERSION"),
+            "producer": cli_report_producer(),
             "passed": true,
             "bundle": args.bundle,
             "input_id": bundle.input_id,
@@ -446,8 +453,12 @@ fn run_ai_provider(args: RunAiProviderArgs) -> anyhow::Result<()> {
     println!(
         "{}",
         serde_json::to_string_pretty(&serde_json::json!({
+            "schema_version": SCHEMA_VERSION,
+            "kind": AI_PROVIDER_RUN_REPORT_KIND,
             "passed": true,
             "command": "ai run-provider",
+            "engine_version": env!("CARGO_PKG_VERSION"),
+            "producer": cli_report_producer(),
             "provider_script": args.provider,
             "python": args.python,
             "bundle": args.output,
