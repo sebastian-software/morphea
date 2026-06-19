@@ -1,0 +1,38 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "mark-abutting-tiled-rectangles-export-equivalence",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#0969da"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "rectangle",
+      "expected_strategy": "visible-union-export-equivalent",
+      "params": {
+        "export_equivalence_kind": "abutting_same_color_union",
+        "height": 128.0,
+        "rejected_alternative": "source_rect_split_without_visible_boundary",
+        "source_shape_count": 3,
+        "width": 256.0,
+        "x": 128.0,
+        "y": 192.0
+      },
+      "fill": "#0969da",
+      "visible_mask": "masks/visible_shape_000.png"
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 0
+  },
+  "metadata": {
+    "expected_export_equivalence": true,
+    "expected_export_equivalence_kind": "abutting_same_color_union"
+  }
+}

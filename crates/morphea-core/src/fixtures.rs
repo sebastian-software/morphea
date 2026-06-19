@@ -3470,6 +3470,49 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "mark-abutting-four-rectangles-export-equivalence",
+            title: "Four Abutting Rectangles Export Equivalence",
+            primitive_kind: "export_equivalent_abutting_rectangles",
+            family: "mark",
+            svg_body: r##"  <rect id="source_shape_000" x="128" y="192" width="64" height="128" fill="#0969da"/>
+  <rect id="source_shape_001" x="192" y="192" width="64" height="128" fill="#0969da"/>
+  <rect id="source_shape_002" x="256" y="192" width="64" height="128" fill="#0969da"/>
+  <rect id="source_shape_003" x="320" y="192" width="64" height="128" fill="#0969da"/>"##,
+            palette: &["#0969da"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "mark-abutting-vertical-three-rectangles-export-equivalence",
+            title: "Vertical Three Abutting Rectangles Export Equivalence",
+            primitive_kind: "export_equivalent_abutting_rectangles",
+            family: "mark",
+            svg_body: r##"  <rect id="source_shape_000" x="128" y="192" width="256" height="40" fill="#0969da"/>
+  <rect id="source_shape_001" x="128" y="232" width="256" height="48" fill="#0969da"/>
+  <rect id="source_shape_002" x="128" y="280" width="256" height="40" fill="#0969da"/>"##,
+            palette: &["#0969da"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "mark-abutting-tiled-rectangles-export-equivalence",
+            title: "Tiled Abutting Rectangles Export Equivalence",
+            primitive_kind: "export_equivalent_abutting_rectangles",
+            family: "mark",
+            svg_body: r##"  <rect id="source_shape_000" x="128" y="192" width="96" height="128" fill="#0969da"/>
+  <rect id="source_shape_001" x="224" y="192" width="160" height="64" fill="#0969da"/>
+  <rect id="source_shape_002" x="224" y="256" width="160" height="64" fill="#0969da"/>"##,
+            palette: &["#0969da"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "mark-same-color-overlap-ambiguity",
             title: "Same-Color Overlap Ambiguity",
             primitive_kind: "same_color_overlap_ambiguity",
@@ -4481,7 +4524,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 89);
+        assert_eq!(summary.fixture_count, 92);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
