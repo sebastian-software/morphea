@@ -1074,6 +1074,13 @@ ambiguity/export-policy summaries. The product-through JSON entry point now
 surfaces the reconstruction and policy health needed for API consumers while
 keeping detailed per-case evidence in `batch_report.json`.
 
+Current status update: the vectorize smoke `index.html` review entry point now
+also shows a compact reconstruction and policy-health table for primitive,
+group, instance, stroke, cutout, amodal, layer-order, lettering, stroke-detail,
+export-equivalence, same-color export-policy, and same-color split-candidate
+recovery. Reviewers can see the same top-level health that drives
+`demo_summary.json` without opening the machine-readable report first.
+
 Current status update: the vectorize compatibility sample now links each
 embedded SVG to its paired `report.json`, so compatibility failures can be
 inspected from the HTML artifact without manually reconstructing the per-case

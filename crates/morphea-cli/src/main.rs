@@ -3629,6 +3629,23 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
     let family_summary = smoke_family_summary(&family_records);
     let gate_summary = smoke_gate_summary(&gate_records);
     let timing_summary = smoke_timing_summary(&timing_records);
+    let primitive_summary =
+        smoke_recovery_metric_summary(&results, "primitive_recovery", min_primitive_recovery);
+    let group_summary =
+        smoke_recovery_metric_summary(&results, "group_recovery", min_group_recovery);
+    let instance_summary =
+        smoke_recovery_metric_summary(&results, "instance_recovery", min_instance_recovery);
+    let stroke_summary =
+        smoke_recovery_metric_summary(&results, "stroke_recovery", min_stroke_recovery);
+    let cutout_summary =
+        smoke_recovery_metric_summary(&results, "cutout_recovery", min_cutout_recovery);
+    let amodal_summary = smoke_amodal_summary(&amodal_records);
+    let layer_order_summary = smoke_layer_order_summary(&layer_order_records);
+    let lettering_summary = smoke_lettering_summary(&lettering_records);
+    let stroke_detail_summary = smoke_stroke_detail_summary(&stroke_detail_records);
+    let same_color_ambiguity_summary =
+        smoke_same_color_ambiguity_summary(&same_color_ambiguity_records);
+    let export_equivalence_summary = smoke_export_equivalence_summary(&export_equivalence_records);
     let review_index = write_vectorize_smoke_index(
         &args.output,
         args.profile,
@@ -3641,20 +3658,21 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
             demo_gallery_summary: &demo_gallery_summary,
             family_summary: &family_summary,
             gate_summary: &gate_summary,
+            primitive_summary: &primitive_summary,
+            group_summary: &group_summary,
+            instance_summary: &instance_summary,
+            stroke_summary: &stroke_summary,
+            cutout_summary: &cutout_summary,
+            amodal_summary: &amodal_summary,
+            layer_order_summary: &layer_order_summary,
+            lettering_summary: &lettering_summary,
+            stroke_detail_summary: &stroke_detail_summary,
+            export_equivalence_summary: &export_equivalence_summary,
+            same_color_ambiguity_summary: &same_color_ambiguity_summary,
             timing_summary: &timing_summary,
             failed_cases: &failed_index_cases,
         },
     )?;
-    let primitive_summary =
-        smoke_recovery_metric_summary(&results, "primitive_recovery", min_primitive_recovery);
-    let group_summary =
-        smoke_recovery_metric_summary(&results, "group_recovery", min_group_recovery);
-    let instance_summary =
-        smoke_recovery_metric_summary(&results, "instance_recovery", min_instance_recovery);
-    let stroke_summary =
-        smoke_recovery_metric_summary(&results, "stroke_recovery", min_stroke_recovery);
-    let cutout_summary =
-        smoke_recovery_metric_summary(&results, "cutout_recovery", min_cutout_recovery);
     let mut summary = serde_json::json!({
         "schema_version": SCHEMA_VERSION,
         "kind": SMOKE_BATCH_REPORT_KIND,
@@ -3688,12 +3706,12 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
         "gate_summary": gate_summary,
         "compatibility_summary": smoke_compatibility_summary(args.profile, &compatibility_records),
         "construction_summary": smoke_construction_summary(&batch_construction_decisions),
-        "amodal_summary": smoke_amodal_summary(&amodal_records),
-        "layer_order_summary": smoke_layer_order_summary(&layer_order_records),
-        "lettering_summary": smoke_lettering_summary(&lettering_records),
-        "stroke_detail_summary": smoke_stroke_detail_summary(&stroke_detail_records),
-        "same_color_ambiguity_summary": smoke_same_color_ambiguity_summary(&same_color_ambiguity_records),
-        "export_equivalence_summary": smoke_export_equivalence_summary(&export_equivalence_records),
+        "amodal_summary": amodal_summary,
+        "layer_order_summary": layer_order_summary,
+        "lettering_summary": lettering_summary,
+        "stroke_detail_summary": stroke_detail_summary,
+        "same_color_ambiguity_summary": same_color_ambiguity_summary,
+        "export_equivalence_summary": export_equivalence_summary,
         "timing_summary": timing_summary,
         "failed": failed,
         "fixtures": results,
@@ -5182,6 +5200,17 @@ struct VectorizeSmokeIndexArtifacts<'a> {
     demo_gallery_summary: &'a serde_json::Value,
     family_summary: &'a [serde_json::Value],
     gate_summary: &'a serde_json::Value,
+    primitive_summary: &'a serde_json::Value,
+    group_summary: &'a serde_json::Value,
+    instance_summary: &'a serde_json::Value,
+    stroke_summary: &'a serde_json::Value,
+    cutout_summary: &'a serde_json::Value,
+    amodal_summary: &'a serde_json::Value,
+    layer_order_summary: &'a serde_json::Value,
+    lettering_summary: &'a serde_json::Value,
+    stroke_detail_summary: &'a serde_json::Value,
+    export_equivalence_summary: &'a serde_json::Value,
+    same_color_ambiguity_summary: &'a serde_json::Value,
     timing_summary: &'a serde_json::Value,
     failed_cases: &'a [VectorizeSmokeFailedCase],
 }
@@ -5250,6 +5279,13 @@ h1 { font-size: 24px; margin: 0 0 6px; }
 .gate-summary th, .gate-summary td { border-top: 1px solid #edf1f5; padding: 5px 6px; }
 .gate-summary td { font-variant-numeric: tabular-nums; }
 .gate-summary tr.failed td:first-child { color: #991b1b; font-weight: 650; }
+.reconstruction-summary { margin: 0 0 14px; border: 1px solid #d8e1ec; background: #fff; border-radius: 6px; padding: 10px 12px; }
+.reconstruction-summary summary { cursor: pointer; font-size: 13px; font-weight: 650; }
+.reconstruction-summary table { width: 100%; margin-top: 9px; border-collapse: collapse; font-size: 12px; }
+.reconstruction-summary th { text-align: left; color: #667386; font-weight: 650; }
+.reconstruction-summary th, .reconstruction-summary td { border-top: 1px solid #edf1f5; padding: 5px 6px; }
+.reconstruction-summary td { font-variant-numeric: tabular-nums; }
+.reconstruction-summary tr.failed td:first-child { color: #991b1b; font-weight: 650; }
 .timing-summary { margin: 0 0 14px; border: 1px solid #d8e1ec; background: #fff; border-radius: 6px; padding: 10px 12px; }
 .timing-summary summary { cursor: pointer; font-size: 13px; font-weight: 650; }
 .timing-summary table { width: 100%; margin-top: 9px; border-collapse: collapse; font-size: 12px; }
@@ -5372,6 +5408,7 @@ h1 { font-size: 24px; margin: 0 0 6px; }
     }
     push_vectorize_family_summary(&mut html, artifacts.family_summary);
     push_vectorize_gate_summary(&mut html, artifacts.gate_summary);
+    push_vectorize_reconstruction_summary(&mut html, &artifacts);
     push_vectorize_timing_summary(&mut html, artifacts.timing_summary);
     html.push_str("<section class=\"links\" aria-label=\"Smoke artifacts\">\n");
     html.push_str(&format!(
@@ -5505,6 +5542,146 @@ fn push_vectorize_gate_summary(html: &mut String, gate_summary: &serde_json::Val
         ));
     }
     html.push_str("</tbody></table>\n</details>\n");
+}
+
+fn push_vectorize_reconstruction_summary(
+    html: &mut String,
+    artifacts: &VectorizeSmokeIndexArtifacts<'_>,
+) {
+    html.push_str(
+        "<details class=\"reconstruction-summary\" open><summary>Reconstruction and policy health</summary>\n",
+    );
+    html.push_str(
+        "<table><thead><tr><th>summary</th><th>recovered</th><th>expected</th><th>missed</th></tr></thead><tbody>\n",
+    );
+    push_vectorize_reconstruction_row(
+        html,
+        "primitive recovery",
+        artifacts.primitive_summary,
+        "passed_count",
+        "measured_count",
+        "failed_count",
+    );
+    push_vectorize_reconstruction_row(
+        html,
+        "group recovery",
+        artifacts.group_summary,
+        "passed_count",
+        "measured_count",
+        "failed_count",
+    );
+    push_vectorize_reconstruction_row(
+        html,
+        "instance recovery",
+        artifacts.instance_summary,
+        "passed_count",
+        "measured_count",
+        "failed_count",
+    );
+    push_vectorize_reconstruction_row(
+        html,
+        "stroke recovery",
+        artifacts.stroke_summary,
+        "passed_count",
+        "measured_count",
+        "failed_count",
+    );
+    push_vectorize_reconstruction_row(
+        html,
+        "cutout recovery",
+        artifacts.cutout_summary,
+        "passed_count",
+        "measured_count",
+        "failed_count",
+    );
+    push_vectorize_reconstruction_row(
+        html,
+        "amodal recovery",
+        artifacts.amodal_summary,
+        "passed_case_count",
+        "expected_case_count",
+        "failed_case_count",
+    );
+    push_vectorize_reconstruction_row(
+        html,
+        "layer order",
+        artifacts.layer_order_summary,
+        "recovered_case_count",
+        "expected_case_count",
+        "missed_case_count",
+    );
+    push_vectorize_reconstruction_row(
+        html,
+        "lettering groups",
+        artifacts.lettering_summary,
+        "recovered_case_count",
+        "expected_case_count",
+        "missed_case_count",
+    );
+    push_vectorize_reconstruction_row(
+        html,
+        "stroke detail",
+        artifacts.stroke_detail_summary,
+        "recovered_case_count",
+        "expected_case_count",
+        "missed_case_count",
+    );
+    push_vectorize_reconstruction_row(
+        html,
+        "export equivalence",
+        artifacts.export_equivalence_summary,
+        "recovered_union_count",
+        "expected_union_count",
+        "missed_case_count",
+    );
+    push_vectorize_reconstruction_row(
+        html,
+        "same-color policy",
+        artifacts.same_color_ambiguity_summary,
+        "passed_report_only_export_policy_case_count",
+        "expected_report_only_export_policy_case_count",
+        "failed_report_only_export_policy_case_count",
+    );
+    push_vectorize_reconstruction_row(
+        html,
+        "same-color split candidates",
+        artifacts.same_color_ambiguity_summary,
+        "matched_split_candidate_count",
+        "expected_split_candidate_count",
+        "missed_split_candidate_count",
+    );
+    html.push_str("</tbody></table>\n</details>\n");
+}
+
+fn push_vectorize_reconstruction_row(
+    html: &mut String,
+    label: &str,
+    summary: &serde_json::Value,
+    recovered_key: &str,
+    expected_key: &str,
+    missed_key: &str,
+) {
+    let missed_count = summary
+        .get(missed_key)
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(0);
+    let row_class = if missed_count > 0 {
+        " class=\"failed\""
+    } else {
+        ""
+    };
+    html.push_str(&format!(
+        "<tr{}><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>\n",
+        row_class,
+        escape_html(label),
+        escape_html(&deterministic_report_display_value(
+            summary.get(recovered_key)
+        )),
+        escape_html(&deterministic_report_display_value(
+            summary.get(expected_key)
+        )),
+        escape_html(&deterministic_report_display_value(summary.get(missed_key)))
+    ));
 }
 
 fn push_vectorize_timing_summary(html: &mut String, timing_summary: &serde_json::Value) {
@@ -9662,6 +9839,44 @@ mod tests {
             "max_elapsed_ms": 44,
             "render_calls_total": 6,
         });
+        let primitive_summary = recovery_summary_fixture("primitive_recovery", 6, 6, 1.0);
+        let group_summary = recovery_summary_fixture("group_recovery", 6, 6, 1.0);
+        let instance_summary = recovery_summary_fixture("instance_recovery", 6, 6, 1.0);
+        let stroke_summary = recovery_summary_fixture("stroke_recovery", 6, 6, 1.0);
+        let cutout_summary = recovery_summary_fixture("cutout_recovery", 6, 6, 1.0);
+        let amodal_summary = serde_json::json!({
+            "expected_case_count": 2,
+            "passed_case_count": 2,
+            "failed_case_count": 0,
+        });
+        let layer_order_summary = serde_json::json!({
+            "expected_case_count": 2,
+            "recovered_case_count": 2,
+            "missed_case_count": 0,
+        });
+        let lettering_summary = serde_json::json!({
+            "expected_case_count": 1,
+            "recovered_case_count": 1,
+            "missed_case_count": 0,
+        });
+        let stroke_detail_summary = serde_json::json!({
+            "expected_case_count": 2,
+            "recovered_case_count": 2,
+            "missed_case_count": 0,
+        });
+        let export_equivalence_summary = serde_json::json!({
+            "expected_union_count": 1,
+            "recovered_union_count": 1,
+            "missed_case_count": 0,
+        });
+        let same_color_ambiguity_summary = serde_json::json!({
+            "expected_report_only_export_policy_case_count": 1,
+            "passed_report_only_export_policy_case_count": 1,
+            "failed_report_only_export_policy_case_count": 0,
+            "expected_split_candidate_count": 1,
+            "matched_split_candidate_count": 1,
+            "missed_split_candidate_count": 0,
+        });
 
         let path = write_vectorize_smoke_index(
             &dir,
@@ -9675,6 +9890,17 @@ mod tests {
                 demo_gallery_summary: &demo_gallery_summary,
                 family_summary: &family_summary,
                 gate_summary: &gate_summary,
+                primitive_summary: &primitive_summary,
+                group_summary: &group_summary,
+                instance_summary: &instance_summary,
+                stroke_summary: &stroke_summary,
+                cutout_summary: &cutout_summary,
+                amodal_summary: &amodal_summary,
+                layer_order_summary: &layer_order_summary,
+                lettering_summary: &lettering_summary,
+                stroke_detail_summary: &stroke_detail_summary,
+                export_equivalence_summary: &export_equivalence_summary,
+                same_color_ambiguity_summary: &same_color_ambiguity_summary,
                 timing_summary: &timing_summary,
                 failed_cases: &[],
             },
@@ -9710,6 +9936,18 @@ mod tests {
         assert!(html.contains("Gate checks: 2 total, 0 failed"));
         assert!(html.contains(
             "<tr><td>render_pixel_error</td><td>217</td><td>217</td><td>0</td><td>10</td></tr>"
+        ));
+        assert!(html.contains("Reconstruction and policy health"));
+        assert!(
+            html.contains("<tr><td>primitive recovery</td><td>6</td><td>6</td><td>0</td></tr>")
+        );
+        assert!(html.contains("<tr><td>amodal recovery</td><td>2</td><td>2</td><td>0</td></tr>"));
+        assert!(
+            html.contains("<tr><td>export equivalence</td><td>1</td><td>1</td><td>0</td></tr>")
+        );
+        assert!(html.contains("<tr><td>same-color policy</td><td>1</td><td>1</td><td>0</td></tr>"));
+        assert!(html.contains(
+            "<tr><td>same-color split candidates</td><td>1</td><td>1</td><td>0</td></tr>"
         ));
         assert!(html.contains("href=\"batch_report.json\""));
         assert!(html.contains("href=\"compatibility_sample.html\""));
@@ -9774,6 +10012,44 @@ mod tests {
             "max_elapsed_ms": 50,
             "render_calls_total": 2,
         });
+        let primitive_summary = recovery_summary_fixture("primitive_recovery", 2, 1, 1.0);
+        let group_summary = recovery_summary_fixture("group_recovery", 2, 2, 1.0);
+        let instance_summary = recovery_summary_fixture("instance_recovery", 2, 2, 1.0);
+        let stroke_summary = recovery_summary_fixture("stroke_recovery", 2, 2, 1.0);
+        let cutout_summary = recovery_summary_fixture("cutout_recovery", 2, 2, 1.0);
+        let amodal_summary = serde_json::json!({
+            "expected_case_count": 1,
+            "passed_case_count": 0,
+            "failed_case_count": 1,
+        });
+        let layer_order_summary = serde_json::json!({
+            "expected_case_count": 1,
+            "recovered_case_count": 1,
+            "missed_case_count": 0,
+        });
+        let lettering_summary = serde_json::json!({
+            "expected_case_count": 0,
+            "recovered_case_count": 0,
+            "missed_case_count": 0,
+        });
+        let stroke_detail_summary = serde_json::json!({
+            "expected_case_count": 0,
+            "recovered_case_count": 0,
+            "missed_case_count": 0,
+        });
+        let export_equivalence_summary = serde_json::json!({
+            "expected_union_count": 0,
+            "recovered_union_count": 0,
+            "missed_case_count": 0,
+        });
+        let same_color_ambiguity_summary = serde_json::json!({
+            "expected_report_only_export_policy_case_count": 1,
+            "passed_report_only_export_policy_case_count": 0,
+            "failed_report_only_export_policy_case_count": 1,
+            "expected_split_candidate_count": 1,
+            "matched_split_candidate_count": 0,
+            "missed_split_candidate_count": 1,
+        });
         let failed_cases = vec![
             VectorizeSmokeFailedCase {
                 label: "primitive-circle-solid:input-512.png".to_owned(),
@@ -9797,6 +10073,17 @@ mod tests {
                 demo_gallery_summary: &demo_gallery_summary,
                 family_summary: &family_summary,
                 gate_summary: &gate_summary,
+                primitive_summary: &primitive_summary,
+                group_summary: &group_summary,
+                instance_summary: &instance_summary,
+                stroke_summary: &stroke_summary,
+                cutout_summary: &cutout_summary,
+                amodal_summary: &amodal_summary,
+                layer_order_summary: &layer_order_summary,
+                lettering_summary: &lettering_summary,
+                stroke_detail_summary: &stroke_detail_summary,
+                export_equivalence_summary: &export_equivalence_summary,
+                same_color_ambiguity_summary: &same_color_ambiguity_summary,
                 timing_summary: &timing_summary,
                 failed_cases: &failed_cases,
             },
@@ -9814,6 +10101,12 @@ mod tests {
         assert!(html.contains("<dt>gate failed</dt><dd>1</dd>"));
         assert!(html.contains(
             "<tr class=\"failed\"><td>compatibility</td><td>2</td><td>1</td><td>1</td><td>0</td></tr>"
+        ));
+        assert!(html.contains(
+            "<tr class=\"failed\"><td>primitive recovery</td><td>1</td><td>2</td><td>1</td></tr>"
+        ));
+        assert!(html.contains(
+            "<tr class=\"failed\"><td>same-color policy</td><td>0</td><td>1</td><td>1</td></tr>"
         ));
         assert!(html.contains(
             "<li><a href=\"primitive-circle-solid/input-512/report.json\">primitive-circle-solid:input-512.png</a></li>"
