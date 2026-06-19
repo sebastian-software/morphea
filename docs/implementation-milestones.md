@@ -267,6 +267,7 @@ Primary CLI commands:
 - `morphea eval`
 - `morphea analyze`
 - `morphea vectorize`
+- `morphea test deterministic`
 
 Primary committed fixture layout:
 

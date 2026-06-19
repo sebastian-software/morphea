@@ -446,6 +446,11 @@ The smoke job uploads the fixture drift report, smoke `batch_report.json`
 artifacts, the vectorize compatibility sample, and vectorize per-case
 SceneGraph/RegionGraph reports for debugging failed CI runs.
 
+For local or product-facing deterministic verification, `morphea test
+deterministic` runs the same canonical fixture drift, baseline eval, analyze,
+and editable vectorize gates and writes a single
+`deterministic_test_report.json` that links to the phase reports.
+
 Use tiers:
 
 - `smoke`: the current Golden gates above, runs on every change.

@@ -31,6 +31,7 @@ const SMOKE_BATCH_REPORT_KIND: &str = "morphea_smoke_batch_report";
 const FIXTURE_DRIFT_REPORT_KIND: &str = "morphea_fixture_drift_report";
 const AI_PROPOSAL_VALIDATION_REPORT_KIND: &str = "morphea_ai_proposal_validation_report";
 const AI_PROVIDER_RUN_REPORT_KIND: &str = "morphea_ai_provider_run_report";
+const DETERMINISTIC_TEST_REPORT_KIND: &str = "morphea_deterministic_test_report";
 const CLI_REPORT_PRODUCER: &str = "morphea-cli";
 
 #[derive(Debug, Parser)]
@@ -53,8 +54,35 @@ enum Command {
     Vectorize(VectorizeCommand),
     /// Work with optional AI proposal artifacts.
     Ai(AiCommand),
+    /// Run bundled deterministic verification suites.
+    Test(TestCommand),
     /// Print machine-readable version information.
     Version,
+}
+
+#[derive(Debug, Args)]
+struct TestCommand {
+    #[command(subcommand)]
+    command: TestSubcommand,
+}
+
+#[derive(Debug, Subcommand)]
+enum TestSubcommand {
+    /// Run the deterministic fixture, evaluation, analysis, and editable vectorization gates.
+    Deterministic(DeterministicTestArgs),
+}
+
+#[derive(Debug, Args)]
+struct DeterministicTestArgs {
+    /// Root directory containing Golden fixture directories.
+    #[arg(long, default_value = "fixtures/golden")]
+    fixtures: PathBuf,
+    /// Output directory for deterministic test reports and phase artifacts.
+    #[arg(long, default_value = "target/test/deterministic")]
+    output: PathBuf,
+    /// Also emit per-phase visual debug artifacts where supported.
+    #[arg(long)]
+    artifacts: bool,
 }
 
 #[derive(Debug, Args)]
@@ -363,6 +391,7 @@ fn main() -> anyhow::Result<()> {
         Command::Analyze(command) => analyze_command(command),
         Command::Vectorize(command) => vectorize_command(command),
         Command::Ai(command) => ai_command(command),
+        Command::Test(command) => test_command(command),
         Command::Version => {
             let version = serde_json::json!({
                 "name": "morphea",
@@ -373,6 +402,131 @@ fn main() -> anyhow::Result<()> {
             Ok(())
         }
     }
+}
+
+fn test_command(command: TestCommand) -> anyhow::Result<()> {
+    match command.command {
+        TestSubcommand::Deterministic(args) => deterministic_test(args),
+    }
+}
+
+fn deterministic_test(args: DeterministicTestArgs) -> anyhow::Result<()> {
+    fs::create_dir_all(&args.output)
+        .with_context(|| format!("failed to create {}", args.output.display()))?;
+    let started = Instant::now();
+    let fixtures_report = args.output.join("fixtures").join("check-report.json");
+    let fixtures_generated_output = args.output.join("fixtures").join("check-generated");
+    let eval_output = args.output.join("eval-baseline-smoke");
+    let analyze_output = args.output.join("analyze-smoke");
+    let vectorize_output = args.output.join("vectorize-editable-smoke");
+
+    check_fixtures(CheckFixturesArgs {
+        fixtures: args.fixtures.clone(),
+        generated_output: fixtures_generated_output.clone(),
+        report: fixtures_report.clone(),
+    })
+    .with_context(|| "deterministic fixture drift check failed")?;
+
+    eval_smoke(EvalSmokeArgs {
+        fixtures: args.fixtures.clone(),
+        output: eval_output.clone(),
+        artifacts: args.artifacts,
+        baseline_vectorize: true,
+    })
+    .with_context(|| "deterministic baseline evaluation smoke failed")?;
+
+    analyze_smoke(AnalyzeSmokeArgs {
+        fixtures: args.fixtures.clone(),
+        output: analyze_output.clone(),
+        min_visible_iou: 0.99,
+        min_palette_assigned_ratio: default_min_palette_assigned_ratio(),
+        max_palette_entries: 16,
+    })
+    .with_context(|| "deterministic raster analysis smoke failed")?;
+
+    vectorize_smoke(VectorizeSmokeArgs {
+        fixtures: args.fixtures.clone(),
+        output: vectorize_output.clone(),
+        profile: VectorizeProfile::Editable,
+        artifacts: args.artifacts,
+        max_pixel_error: 0.001,
+        max_path_count: None,
+        max_node_count: None,
+        min_primitive_recovery: None,
+        min_group_recovery: None,
+        min_lettering_group_recovery: None,
+        min_instance_recovery: None,
+        min_stroke_recovery: None,
+        min_stroke_detail_recovery: None,
+        min_cutout_recovery: None,
+        min_amodal_recovery: None,
+        min_layer_order_recovery: None,
+        min_export_equivalence_recovery: None,
+    })
+    .with_context(|| "deterministic editable vectorization smoke failed")?;
+
+    let report_path = args.output.join("deterministic_test_report.json");
+    let report = deterministic_test_report(
+        &args,
+        &fixtures_report,
+        &eval_output,
+        &analyze_output,
+        &vectorize_output,
+        &report_path,
+        started.elapsed().as_millis(),
+    );
+    write_smoke_batch_report(&report_path, &report)?;
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(())
+}
+
+fn deterministic_test_report(
+    args: &DeterministicTestArgs,
+    fixtures_report: &Path,
+    eval_output: &Path,
+    analyze_output: &Path,
+    vectorize_output: &Path,
+    report_path: &Path,
+    elapsed_ms: u128,
+) -> serde_json::Value {
+    let eval_report = smoke_batch_report_path(eval_output);
+    let analyze_report = smoke_batch_report_path(analyze_output);
+    let vectorize_report = smoke_batch_report_path(vectorize_output);
+    serde_json::json!({
+        "schema_version": SCHEMA_VERSION,
+        "kind": DETERMINISTIC_TEST_REPORT_KIND,
+        "command": "test deterministic",
+        "engine_version": env!("CARGO_PKG_VERSION"),
+        "producer": cli_report_producer(),
+        "passed": true,
+        "fixtures": &args.fixtures,
+        "output": &args.output,
+        "report": report_path,
+        "elapsed_ms": elapsed_ms,
+        "phases": [
+            {
+                "name": "fixtures_check",
+                "passed": true,
+                "report": fixtures_report,
+            },
+            {
+                "name": "eval_baseline_smoke",
+                "passed": true,
+                "batch_report": eval_report,
+            },
+            {
+                "name": "analyze_smoke",
+                "passed": true,
+                "batch_report": analyze_report,
+            },
+            {
+                "name": "vectorize_editable_smoke",
+                "passed": true,
+                "batch_report": vectorize_report,
+                "compatibility_sample": vectorize_output.join("compatibility_sample.html"),
+            },
+        ],
+    })
 }
 
 fn ai_command(command: AiCommand) -> anyhow::Result<()> {
@@ -4450,6 +4604,41 @@ mod tests {
         assert_eq!(written["producer"]["name"], CLI_REPORT_PRODUCER);
         assert_eq!(written["producer"]["version"], env!("CARGO_PKG_VERSION"));
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn deterministic_test_report_lists_authoritative_phases() {
+        let args = DeterministicTestArgs {
+            fixtures: PathBuf::from("fixtures/golden"),
+            output: PathBuf::from("target/test/deterministic"),
+            artifacts: false,
+        };
+        let report_path = args.output.join("deterministic_test_report.json");
+        let report = deterministic_test_report(
+            &args,
+            &args.output.join("fixtures/check-report.json"),
+            &args.output.join("eval-baseline-smoke"),
+            &args.output.join("analyze-smoke"),
+            &args.output.join("vectorize-editable-smoke"),
+            &report_path,
+            42,
+        );
+
+        assert_eq!(report["kind"], DETERMINISTIC_TEST_REPORT_KIND);
+        assert_eq!(report["command"], "test deterministic");
+        assert_eq!(report["passed"].as_bool(), Some(true));
+        assert_eq!(report["elapsed_ms"].as_u64(), Some(42));
+        let phases = report["phases"].as_array().unwrap();
+        assert_eq!(phases.len(), 4);
+        assert_eq!(phases[0]["name"], "fixtures_check");
+        assert_eq!(
+            phases[1]["batch_report"],
+            "target/test/deterministic/eval-baseline-smoke/batch_report.json"
+        );
+        assert_eq!(
+            phases[3]["compatibility_sample"],
+            "target/test/deterministic/vectorize-editable-smoke/compatibility_sample.html"
+        );
     }
 
     #[test]
