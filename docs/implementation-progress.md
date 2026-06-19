@@ -995,7 +995,7 @@ tiers remain deferred until the current Golden gates stay cheap and stable.
 
 ## Next Implementation Steps
 
-1. Continue expanding the Golden corpus beyond the 36-fixture RFC target with safe fully-green promotions, especially non-centered layer cases and future export-equivalence families beyond the current abutting-rectangle splits when they do not require new heuristics.
-2. Broaden M4b topology/layer reasoning beyond the current deterministic foreground and occlusion slices: stronger same-color ambiguity handling beyond the current rectangle/circle seeds, rejected alternatives in more construction families, and additional non-axis/symmetric foreground cases only once they stay fully green.
-3. Keep M7c reports API-ready as the corpus grows: amodal, layer-order, same-color ambiguity, export-equivalence, compatibility, construction, timing, and family summaries should remain stable batch artifacts before adding generated/perf tiers.
+1. Continue expanding the Golden corpus beyond the 36-fixture RFC target only through safe fully-green promotions. The current abutting-rectangle export-equivalence family is covered broadly; future export-equivalence families should wait until their policy is explicit rather than inferred from source SVG structure.
+2. Broaden M4b topology/layer reasoning beyond the current deterministic foreground and occlusion slices: stronger same-color ambiguity beyond the current rectangle/circle seeds, additional non-axis/symmetric foreground cases, and material-aware layer choices only once they stay fully green without weakening editability gates.
+3. Keep M7c reports API-ready as the corpus grows: amodal, layer-order, same-color ambiguity, export-equivalence, compatibility, construction, timing, fixture/input count, and family summaries should remain stable batch artifacts before adding generated/perf tiers.
 4. Keep real model runtime integration out of the core until candidate-SVG proposal ablations show measurable improvement over the deterministic baseline on promoted fixtures.
