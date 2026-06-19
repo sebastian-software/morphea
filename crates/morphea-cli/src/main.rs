@@ -516,6 +516,11 @@ fn demo_html_stdout_summary(
         "compatibility_summary": compact_compatibility_stdout_summary(
             report.get("compatibility_summary")
         ),
+        "primitive_summary": compact_recovery_stdout_summary(report.get("primitive_summary")),
+        "group_summary": compact_recovery_stdout_summary(report.get("group_summary")),
+        "instance_summary": compact_recovery_stdout_summary(report.get("instance_summary")),
+        "stroke_summary": compact_recovery_stdout_summary(report.get("stroke_summary")),
+        "cutout_summary": compact_recovery_stdout_summary(report.get("cutout_summary")),
         "compatibility_sample_summary": compact_compatibility_sample_stdout_summary(
             report.get("compatibility_sample_summary")
         ),
@@ -587,6 +592,26 @@ fn compact_compatibility_stdout_summary(summary: Option<&serde_json::Value>) -> 
         "failed_count": report_value(summary, "failed_count"),
         "skipped_count": report_value(summary, "skipped_count"),
         "checks": report_value(summary, "checks"),
+    })
+}
+
+fn compact_recovery_stdout_summary(summary: Option<&serde_json::Value>) -> serde_json::Value {
+    let Some(summary) = summary else {
+        return serde_json::Value::Null;
+    };
+
+    serde_json::json!({
+        "metric": report_value(summary, "metric"),
+        "case_count": report_value(summary, "case_count"),
+        "measured_count": report_value(summary, "measured_count"),
+        "skipped_count": report_value(summary, "skipped_count"),
+        "missing_count": report_value(summary, "missing_count"),
+        "passed_count": report_value(summary, "passed_count"),
+        "failed_count": report_value(summary, "failed_count"),
+        "min_required": report_value(summary, "min_required"),
+        "min_recovery": report_value(summary, "min_recovery"),
+        "max_recovery": report_value(summary, "max_recovery"),
+        "average_recovery": report_value(summary, "average_recovery"),
     })
 }
 
@@ -7650,6 +7675,28 @@ mod tests {
                     },
                 ],
             },
+            "primitive_summary": {
+                "metric": "primitive_recovery",
+                "case_count": 227,
+                "measured_count": 217,
+                "skipped_count": 10,
+                "missing_count": 0,
+                "passed_count": 217,
+                "failed_count": 0,
+                "min_required": 1.0,
+                "min_recovery": 1.0,
+                "max_recovery": 1.0,
+                "average_recovery": 1.0,
+                "cases": [
+                    {
+                        "fixture_id": "primitive-circle-solid",
+                    },
+                ],
+            },
+            "group_summary": recovery_summary_fixture("group_recovery", 217, 217, 1.0),
+            "instance_summary": recovery_summary_fixture("instance_recovery", 217, 217, 1.0),
+            "stroke_summary": recovery_summary_fixture("stroke_recovery", 217, 217, 1.0),
+            "cutout_summary": recovery_summary_fixture("cutout_recovery", 217, 217, 1.0),
             "compatibility_sample_summary": {
                 "path": "target/demo/html/compatibility_sample.html",
                 "profile": "editable_conservative",
@@ -7754,6 +7801,14 @@ mod tests {
             summary["compatibility_summary"]["checks"][0]["name"],
             "svg_root"
         );
+        assert_eq!(summary["primitive_summary"]["metric"], "primitive_recovery");
+        assert_eq!(summary["primitive_summary"]["case_count"], 227);
+        assert_eq!(summary["primitive_summary"]["passed_count"], 217);
+        assert!(summary["primitive_summary"].get("cases").is_none());
+        assert_eq!(summary["group_summary"]["metric"], "group_recovery");
+        assert_eq!(summary["instance_summary"]["metric"], "instance_recovery");
+        assert_eq!(summary["stroke_summary"]["metric"], "stroke_recovery");
+        assert_eq!(summary["cutout_summary"]["metric"], "cutout_recovery");
         assert_eq!(
             summary["compatibility_sample_summary"]["path"],
             "target/demo/html/compatibility_sample.html"
