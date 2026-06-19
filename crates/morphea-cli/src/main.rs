@@ -541,6 +541,7 @@ fn deterministic_test(args: DeterministicTestArgs) -> anyhow::Result<()> {
     phase_timings.vectorize_editable_smoke = vectorize_started.elapsed().as_millis();
 
     let report_path = args.output.join("deterministic_test_report.json");
+    let html_report_path = args.output.join("deterministic_test_report.html");
     let report_paths = DeterministicTestReportPaths {
         fixtures_report: &fixtures_report,
         qualitative_report: &qualitative_report,
@@ -548,6 +549,7 @@ fn deterministic_test(args: DeterministicTestArgs) -> anyhow::Result<()> {
         analyze_output: &analyze_output,
         vectorize_output: &vectorize_output,
         report_path: &report_path,
+        html_report_path: &html_report_path,
     };
     let report = deterministic_test_report(
         &args,
@@ -563,6 +565,7 @@ fn deterministic_test(args: DeterministicTestArgs) -> anyhow::Result<()> {
         phase_timings,
     );
     write_smoke_batch_report(&report_path, &report)?;
+    write_deterministic_test_html_report(&html_report_path, &report)?;
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(())
 }
@@ -584,6 +587,7 @@ struct DeterministicTestReportPaths<'a> {
     analyze_output: &'a Path,
     vectorize_output: &'a Path,
     report_path: &'a Path,
+    html_report_path: &'a Path,
 }
 
 struct DeterministicSmokePhaseSummaries {
@@ -614,6 +618,7 @@ fn deterministic_test_report(
         "fixtures": &args.fixtures,
         "output": &args.output,
         "report": paths.report_path,
+        "html_report": paths.html_report_path,
         "qualitative_release_gate": qualitative_release_gate,
         "elapsed_ms": elapsed_ms,
         "phases": [
@@ -655,6 +660,205 @@ fn deterministic_test_report(
             },
         ],
     })
+}
+
+fn write_deterministic_test_html_report(
+    path: &Path,
+    report: &serde_json::Value,
+) -> anyhow::Result<PathBuf> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).with_context(|| {
+            format!(
+                "failed to create deterministic HTML report directory {}",
+                parent.display()
+            )
+        })?;
+    }
+    fs::write(path, deterministic_test_html_report(report))
+        .with_context(|| format!("failed to write {}", path.display()))?;
+    Ok(path.to_path_buf())
+}
+
+fn deterministic_test_html_report(report: &serde_json::Value) -> String {
+    let output = report
+        .get("output")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    let status = if report
+        .get("passed")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
+    {
+        "passed"
+    } else {
+        "failed"
+    };
+    let elapsed_ms = deterministic_report_display_value(report.get("elapsed_ms"));
+    let fixtures = deterministic_report_display_value(report.get("fixtures"));
+    let qualitative_release_gate = report.get("qualitative_release_gate");
+    let ready_for_release =
+        qualitative_release_gate.and_then(|gate| gate.get("ready_for_release_gate"));
+    let approved_samples =
+        qualitative_release_gate.and_then(|gate| gate.get("approved_sample_count"));
+    let sample_count = qualitative_release_gate.and_then(|gate| gate.get("sample_count"));
+
+    let mut html = String::from(
+        r#"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Morphea Deterministic Test Report</title>
+<style>
+body { font-family: system-ui, sans-serif; margin: 24px; color: #172033; background: #f7f9fc; }
+header, main { max-width: 1120px; margin: 0 auto; }
+header { margin-bottom: 20px; }
+h1 { font-size: 24px; margin: 0 0 10px; }
+.meta { display: flex; gap: 10px; flex-wrap: wrap; font-size: 13px; color: #526070; }
+.pill { border: 1px solid #cfd8e3; background: #fff; border-radius: 6px; padding: 6px 8px; }
+.pill.passed { border-color: #15803d; color: #166534; }
+.pill.failed { border-color: #dc2626; color: #991b1b; }
+.summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.metric { border: 1px solid #d8e1ec; background: #fff; border-radius: 6px; padding: 10px; }
+.metric dt { color: #667386; font-size: 12px; margin-bottom: 4px; }
+.metric dd { margin: 0; font-size: 16px; font-variant-numeric: tabular-nums; }
+table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #d8e1ec; border-radius: 6px; overflow: hidden; }
+th, td { border-bottom: 1px solid #e5ebf2; padding: 9px 10px; text-align: left; font-size: 13px; vertical-align: top; }
+th { color: #526070; font-weight: 600; background: #eef3f8; }
+tr:last-child td { border-bottom: 0; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.links { display: flex; gap: 8px; flex-wrap: wrap; }
+a { color: #0b63ce; text-decoration: none; }
+a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+"#,
+    );
+    html.push_str(&format!(
+        "<header><h1>Morphea Deterministic Test Report</h1><div class=\"meta\"><span class=\"pill {status}\">{status}</span><span class=\"pill\">elapsed: {}</span><span class=\"pill\">fixtures: {}</span></div></header>\n",
+        escape_html(&elapsed_ms),
+        escape_html(&fixtures),
+        status = escape_html(status)
+    ));
+    html.push_str("<main>\n<section class=\"summary\">\n");
+    push_report_metric(
+        &mut html,
+        "ready for release",
+        deterministic_report_display_value(ready_for_release),
+    );
+    push_report_metric(
+        &mut html,
+        "approved samples",
+        deterministic_report_display_value(approved_samples),
+    );
+    push_report_metric(
+        &mut html,
+        "sample count",
+        deterministic_report_display_value(sample_count),
+    );
+    html.push_str("</section>\n<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">failed cases</th><th class=\"num\">failed gates</th><th>artifacts</th></tr></thead>\n<tbody>\n");
+
+    if let Some(phases) = report.get("phases").and_then(serde_json::Value::as_array) {
+        for phase in phases {
+            let summary = phase.get("summary");
+            html.push_str("<tr>");
+            html.push_str(&format!(
+                "<td>{}</td>",
+                escape_html(&deterministic_report_display_value(phase.get("name")))
+            ));
+            html.push_str(&format!(
+                "<td>{}</td>",
+                escape_html(&deterministic_report_display_value(phase.get("passed")))
+            ));
+            push_report_table_number(&mut html, phase.get("elapsed_ms"));
+            push_report_table_number(
+                &mut html,
+                summary.and_then(|value| value.get("fixture_count")),
+            );
+            push_report_table_number(
+                &mut html,
+                summary.and_then(|value| value.get("input_count")),
+            );
+            push_report_table_number(
+                &mut html,
+                summary.and_then(|value| value.get("failed_case_count")),
+            );
+            push_report_table_number(
+                &mut html,
+                summary.and_then(|value| value.get("failed_gate_count")),
+            );
+            html.push_str("<td><div class=\"links\">");
+            push_report_link(&mut html, output, phase.get("report"), "report");
+            push_report_link(&mut html, output, phase.get("batch_report"), "batch report");
+            push_report_link(
+                &mut html,
+                output,
+                phase.get("compatibility_sample"),
+                "compatibility sample",
+            );
+            push_report_link(&mut html, output, phase.get("demo_gallery"), "demo gallery");
+            html.push_str("</div></td></tr>\n");
+        }
+    }
+
+    html.push_str("</tbody>\n</table>\n</main>\n</body>\n</html>\n");
+    html
+}
+
+fn push_report_metric(html: &mut String, label: &str, value: String) {
+    html.push_str(&format!(
+        "<dl class=\"metric\"><dt>{}</dt><dd>{}</dd></dl>\n",
+        escape_html(label),
+        escape_html(&value)
+    ));
+}
+
+fn push_report_table_number(html: &mut String, value: Option<&serde_json::Value>) {
+    html.push_str(&format!(
+        "<td class=\"num\">{}</td>",
+        escape_html(&deterministic_report_display_value(value))
+    ));
+}
+
+fn push_report_link(
+    html: &mut String,
+    output: &str,
+    target: Option<&serde_json::Value>,
+    label: &str,
+) {
+    let Some(target) = target.and_then(serde_json::Value::as_str) else {
+        return;
+    };
+    let href = deterministic_report_relative_link(output, target);
+    html.push_str(&format!(
+        "<a href=\"{}\">{}</a>",
+        escape_html(&href),
+        escape_html(label)
+    ));
+}
+
+fn deterministic_report_display_value(value: Option<&serde_json::Value>) -> String {
+    match value {
+        Some(serde_json::Value::String(value)) => value.clone(),
+        Some(serde_json::Value::Bool(value)) => value.to_string(),
+        Some(serde_json::Value::Number(value)) => value.to_string(),
+        _ => "n/a".to_owned(),
+    }
+}
+
+fn deterministic_report_relative_link(output: &str, target: &str) -> String {
+    if output.is_empty() {
+        return target.to_owned();
+    }
+    if target == output {
+        return ".".to_owned();
+    }
+    let output_prefix = format!("{output}/");
+    if let Some(relative) = target.strip_prefix(&output_prefix) {
+        return relative.to_owned();
+    }
+    target.to_owned()
 }
 
 fn deterministic_smoke_phase_summary(report: &serde_json::Value) -> serde_json::Value {
@@ -5637,6 +5841,7 @@ mod tests {
             artifacts: false,
         };
         let report_path = args.output.join("deterministic_test_report.json");
+        let html_report_path = args.output.join("deterministic_test_report.html");
         let fixtures_report = args.output.join("fixtures/check-report.json");
         let qualitative_report = args.output.join("fixtures/qualitative-check-report.json");
         let eval_output = args.output.join("eval-baseline-smoke");
@@ -5649,6 +5854,7 @@ mod tests {
             analyze_output: &analyze_output,
             vectorize_output: &vectorize_output,
             report_path: &report_path,
+            html_report_path: &html_report_path,
         };
         let qualitative_release_gate = qualitative_release_gate_summary(&serde_json::json!({
             "set_id": "real-world-qualitative-review",
@@ -5709,6 +5915,10 @@ mod tests {
         assert_eq!(report["passed"].as_bool(), Some(true));
         assert_eq!(report["elapsed_ms"].as_u64(), Some(42));
         assert_eq!(
+            report["html_report"],
+            "target/test/deterministic/deterministic_test_report.html"
+        );
+        assert_eq!(
             report["qualitative_release_gate"]["set_id"],
             "real-world-qualitative-review"
         );
@@ -5758,6 +5968,77 @@ mod tests {
         );
         assert_eq!(phases[4]["demo_gallery_summary"]["failed_count"], 0);
         assert_eq!(phases[4]["elapsed_ms"], 5);
+    }
+
+    #[test]
+    fn writes_deterministic_test_html_report_with_relative_links() {
+        let dir = std::env::temp_dir().join(format!(
+            "morphea-deterministic-html-report-test-{}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            fs::remove_dir_all(&dir).unwrap();
+        }
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("deterministic_test_report.html");
+        let report = serde_json::json!({
+            "passed": true,
+            "fixtures": "fixtures/golden",
+            "output": "target/test/deterministic",
+            "elapsed_ms": 42,
+            "qualitative_release_gate": {
+                "ready_for_release_gate": false,
+                "approved_sample_count": 0,
+                "sample_count": 1,
+            },
+            "phases": [
+                {
+                    "name": "fixtures_check",
+                    "passed": true,
+                    "elapsed_ms": 1,
+                    "report": "target/test/deterministic/fixtures/check-report.json",
+                },
+                {
+                    "name": "eval_baseline_smoke",
+                    "passed": true,
+                    "elapsed_ms": 3,
+                    "batch_report": "target/test/deterministic/eval-baseline-smoke/batch_report.json",
+                    "summary": {
+                        "fixture_count": 105,
+                        "failed_case_count": 0,
+                        "failed_gate_count": 0,
+                    },
+                },
+                {
+                    "name": "vectorize_editable_smoke",
+                    "passed": true,
+                    "elapsed_ms": 5,
+                    "batch_report": "target/test/deterministic/vectorize-editable-smoke/batch_report.json",
+                    "compatibility_sample": "target/test/deterministic/vectorize-editable-smoke/compatibility_sample.html",
+                    "demo_gallery": "target/test/deterministic/vectorize-editable-smoke/demo_gallery.html",
+                    "summary": {
+                        "fixture_count": 105,
+                        "input_count": 215,
+                        "failed_case_count": 0,
+                        "failed_gate_count": 0,
+                    },
+                },
+            ],
+        });
+
+        let written = write_deterministic_test_html_report(&path, &report).unwrap();
+
+        assert_eq!(written, path);
+        let html = fs::read_to_string(&path).unwrap();
+        assert!(html.contains("Morphea Deterministic Test Report"));
+        assert!(html.contains("eval_baseline_smoke"));
+        assert!(html.contains("<td class=\"num\">105</td>"));
+        assert!(html.contains("<td class=\"num\">215</td>"));
+        assert!(html.contains("href=\"fixtures/check-report.json\""));
+        assert!(html.contains("href=\"eval-baseline-smoke/batch_report.json\""));
+        assert!(html.contains("href=\"vectorize-editable-smoke/compatibility_sample.html\""));
+        assert!(html.contains("href=\"vectorize-editable-smoke/demo_gallery.html\""));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
