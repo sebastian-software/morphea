@@ -192,11 +192,17 @@ fn annotate_scene_graph_layer_order(scene_graph: &mut SceneGraph) {
 const BACKGROUND_OVERLAY_CUTOUT_ALTERNATIVE: &str = "background_overlay_cutout";
 
 fn annotate_scene_graph_construction_decisions(scene_graph: &mut SceneGraph) {
-    let decisions = scene_graph
+    let mut decisions = scene_graph
         .nodes
         .iter()
         .filter_map(construction_decision_for_node)
         .collect::<Vec<_>>();
+    decisions.extend(
+        scene_graph
+            .groups
+            .iter()
+            .filter_map(construction_decision_for_group),
+    );
     if !decisions.is_empty() {
         scene_graph.metadata.insert(
             "construction_decisions".to_owned(),
@@ -244,6 +250,69 @@ fn construction_decision_for_node(node: &SceneNode) -> Option<serde_json::Value>
         .metadata
         .get("amodal_confidence")
         .or_else(|| node.metadata.get("candidate_confidence"))
+        .and_then(|value| value.as_f64())
+    {
+        decision.insert("confidence".to_owned(), serde_json::json!(confidence));
+    }
+
+    Some(serde_json::Value::Object(decision))
+}
+
+fn construction_decision_for_group(group: &SceneGroup) -> Option<serde_json::Value> {
+    let relationship = group
+        .metadata
+        .get("relationship")
+        .and_then(|value| value.as_str())?;
+
+    let (selected, rejected) = match relationship {
+        "same_color_repetition" => {
+            let selected = if group
+                .metadata
+                .get("export_strategy")
+                .and_then(|value| value.as_str())
+                == Some("svg_symbol_use_instances")
+            {
+                "svg_symbol_use_instances"
+            } else {
+                "same_color_repetition_group"
+            };
+            let rejected = if group
+                .metadata
+                .get("instance_candidate")
+                .and_then(|value| value.as_bool())
+                == Some(false)
+            {
+                Some("svg_symbol_use_instances")
+            } else {
+                None
+            };
+            (selected, rejected)
+        }
+        "lettering_like_group" => ("lettering_like_group", None),
+        "icon_group" => ("icon_group", None),
+        _ => return None,
+    };
+
+    let mut decision = serde_json::Map::new();
+    decision.insert(
+        "group_id".to_owned(),
+        serde_json::json!(group.group_id.as_str()),
+    );
+    decision.insert("group_kind".to_owned(), serde_json::json!(relationship));
+    decision.insert("decision".to_owned(), serde_json::json!("selected"));
+    decision.insert(
+        "selected_construction".to_owned(),
+        serde_json::json!(selected),
+    );
+    if let Some(rejected) = rejected {
+        decision.insert(
+            "rejected_alternatives".to_owned(),
+            serde_json::json!([rejected]),
+        );
+    }
+    if let Some(confidence) = group
+        .metadata
+        .get("grouping_confidence")
         .and_then(|value| value.as_f64())
     {
         decision.insert("confidence".to_owned(), serde_json::json!(confidence));
@@ -5097,7 +5166,7 @@ mod tests {
 
     #[test]
     fn scene_graph_construction_decisions_record_selected_and_rejected_alternatives() {
-        let mut scene_graph = scene_graph(
+        let mut scene_graph = scene_graph_with_groups(
             "construction-decision-test",
             vec![
                 scene_node_with_metadata(
@@ -5118,6 +5187,24 @@ mod tests {
                     [("construction", serde_json::json!("foreground_circle"))],
                 ),
             ],
+            vec![
+                scene_group_with_metadata(
+                    "group_000",
+                    vec!["node_000".to_owned(), "node_001".to_owned()],
+                    [
+                        ("relationship", serde_json::json!("same_color_repetition")),
+                        ("instance_candidate", serde_json::json!(false)),
+                    ],
+                ),
+                scene_group_with_metadata(
+                    "group_001",
+                    vec!["node_001".to_owned()],
+                    [
+                        ("relationship", serde_json::json!("lettering_like_group")),
+                        ("grouping_confidence", serde_json::json!(0.72)),
+                    ],
+                ),
+            ],
         );
 
         annotate_scene_graph_construction_decisions(&mut scene_graph);
@@ -5125,7 +5212,7 @@ mod tests {
         let decisions = scene_graph.metadata["construction_decisions"]
             .as_array()
             .expect("construction decisions are an array");
-        assert_eq!(decisions.len(), 2);
+        assert_eq!(decisions.len(), 4);
         assert_eq!(decisions[0]["node_id"], "node_000");
         assert_eq!(
             decisions[0]["selected_construction"],
@@ -5138,6 +5225,22 @@ mod tests {
         assert_eq!(decisions[0]["confidence"], serde_json::json!(0.93));
         assert_eq!(decisions[1]["node_kind"], "circle");
         assert_eq!(decisions[1]["selected_construction"], "foreground_circle");
+        assert_eq!(decisions[2]["group_id"], "group_000");
+        assert_eq!(decisions[2]["group_kind"], "same_color_repetition");
+        assert_eq!(
+            decisions[2]["selected_construction"],
+            "same_color_repetition_group"
+        );
+        assert_eq!(
+            decisions[2]["rejected_alternatives"][0],
+            "svg_symbol_use_instances"
+        );
+        assert_eq!(decisions[3]["group_id"], "group_001");
+        assert_eq!(
+            decisions[3]["selected_construction"],
+            "lettering_like_group"
+        );
+        assert_eq!(decisions[3]["confidence"], serde_json::json!(0.72));
     }
 
     #[test]
