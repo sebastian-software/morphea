@@ -258,7 +258,7 @@ Goal: make the engine usable as a product.
 
 - Expand batch mode, deterministic test mode, and API-ready reports.
 - Add selected export-profile compatibility checks.
-- Add a small browser/editor compatibility sample from the MVP fixture set as an early-warning check, then expand selected checks later.
+- Add a small browser/editor compatibility sample and a curated input/output demo gallery from the MVP fixture set as early-warning/product-through artifacts, then expand selected checks later.
 - Batch reports are deterministic and suitable for CI artifacts.
 
 ## Public Interfaces and Artifacts

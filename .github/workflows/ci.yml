@@ -63,8 +63,11 @@ jobs:
             target/analyze/ci-analyze-smoke/batch_report.json
             target/vectorize/ci-editable-smoke/batch_report.json
             target/vectorize/ci-editable-smoke/compatibility_sample.html
+            target/vectorize/ci-editable-smoke/demo_gallery.html
             target/fixtures/check-report.json
             target/fixtures/qualitative-check-report.json
+            target/vectorize/ci-editable-smoke/**/input.png
+            target/vectorize/ci-editable-smoke/**/output.svg
             target/vectorize/ci-editable-smoke/**/report.json
             target/vectorize/ci-editable-smoke/**/scene_graph.json
             target/vectorize/ci-editable-smoke/**/region_graph.json

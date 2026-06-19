@@ -602,6 +602,7 @@ fn deterministic_test_report(
                 "elapsed_ms": phase_timings.vectorize_editable_smoke,
                 "batch_report": vectorize_report,
                 "compatibility_sample": paths.vectorize_output.join("compatibility_sample.html"),
+                "demo_gallery": paths.vectorize_output.join("demo_gallery.html"),
             },
         ],
     })
@@ -1645,6 +1646,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let mut export_equivalence_records = Vec::new();
     let mut batch_construction_decisions = Vec::new();
     let mut compatibility_samples = Vec::new();
+    let mut demo_samples = Vec::new();
     let mut timing_records = Vec::new();
     for fixture in fixtures {
         let bundle = FixtureBundle::load(&fixture.path)
@@ -2052,11 +2054,40 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
             let report_path = fixture_output.join("report.json");
             fs::write(&report_path, serde_json::to_string_pretty(&summary)?)
                 .with_context(|| format!("failed to write {}", report_path.display()))?;
+            let demo_input_path = fixture_output.join("input.png");
+            fs::copy(&input_path, &demo_input_path).with_context(|| {
+                format!(
+                    "failed to copy demo input {} to {}",
+                    input_path.display(),
+                    demo_input_path.display()
+                )
+            })?;
+            let relative_case_path = format!("{}/{input_stem}", fixture.fixture_id);
             compatibility_samples.push(VectorizeCompatibilitySample {
                 fixture_id: fixture.fixture_id.clone(),
                 input: input.path.clone(),
-                svg_path: format!("{}/{input_stem}/output.svg", fixture.fixture_id),
+                svg_path: format!("{relative_case_path}/output.svg"),
                 passed,
+            });
+            demo_samples.push(VectorizeDemoSample {
+                fixture_id: fixture.fixture_id.clone(),
+                family: bundle.manifest.family.clone(),
+                input: input.path.clone(),
+                input_path: format!("{relative_case_path}/input.png"),
+                svg_path: format!("{relative_case_path}/output.svg"),
+                report_path: format!("{relative_case_path}/report.json"),
+                passed,
+                pixel_error,
+                path_count: result.path_count,
+                node_count: result.node_count,
+                primitive_recovery,
+                group_recovery,
+                instance_recovery,
+                stroke_recovery,
+                cutout_recovery,
+                amodal_recovery,
+                layer_order_recovery,
+                construction_decision_count,
             });
             compatibility_records.push(smoke_compatibility_record(&result.compatibility));
             family_records.push(SmokeFamilyRecord {
@@ -2105,6 +2136,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let batch_report = smoke_batch_report_path(&args.output);
     let compatibility_sample =
         write_vectorize_compatibility_sample(&args.output, args.profile, &compatibility_samples)?;
+    let demo_gallery = write_vectorize_demo_gallery(&args.output, args.profile, &demo_samples)?;
     let summary = serde_json::json!({
         "schema_version": SCHEMA_VERSION,
         "kind": SMOKE_BATCH_REPORT_KIND,
@@ -2115,6 +2147,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         "output": &args.output,
         "batch_report": &batch_report,
         "compatibility_sample": &compatibility_sample,
+        "demo_gallery": &demo_gallery,
         "profile": vectorize_profile_name(args.profile),
         "fixture_count": fixture_count,
         "input_count": input_count,
@@ -3399,6 +3432,27 @@ struct VectorizeCompatibilitySample {
     passed: bool,
 }
 
+struct VectorizeDemoSample {
+    fixture_id: String,
+    family: String,
+    input: String,
+    input_path: String,
+    svg_path: String,
+    report_path: String,
+    passed: bool,
+    pixel_error: Option<f64>,
+    path_count: u32,
+    node_count: u32,
+    primitive_recovery: f64,
+    group_recovery: f64,
+    instance_recovery: f64,
+    stroke_recovery: f64,
+    cutout_recovery: f64,
+    amodal_recovery: f64,
+    layer_order_recovery: f64,
+    construction_decision_count: usize,
+}
+
 fn write_vectorize_compatibility_sample(
     output: &Path,
     profile: VectorizeProfile,
@@ -3447,6 +3501,217 @@ h1 { font-size: 20px; margin: 0 0 16px; }
 
     fs::write(&path, html).with_context(|| format!("failed to write {}", path.display()))?;
     Ok(path)
+}
+
+const DEMO_GALLERY_FIXTURE_PRIORITY: &[&str] = &[
+    "primitive-circle-solid",
+    "primitive-rotated-rectangle-solid",
+    "primitive-ring-cutout",
+    "layer-cutout-circle-in-square",
+    "layer-cutout-ellipse-in-rectangle",
+    "layer-foreground-circle-on-rectangle",
+    "layer-foreground-scalene-triangle-on-rectangle",
+    "layer-foreground-irregular-pentagon-on-rectangle",
+    "layer-occlusion-circle-behind-rectangle",
+    "layer-occlusion-ellipse-behind-rectangle",
+    "stroke-line-round-cap",
+    "stroke-polyline-round-join",
+    "mark-same-color-repeat-blocks",
+    "mark-same-color-repeat-triangles",
+    "mark-same-color-repeat-stars",
+    "mark-same-color-overlap-ambiguity",
+    "mark-same-color-circle-overlap-ambiguity",
+    "mark-abutting-grid-rectangles-export-equivalence",
+    "lettering-pseudo-word-bars",
+    "lettering-counter-bars",
+    "lettering-icon-wordmark-bars",
+    "background-ignore-white-circle",
+    "background-real-white-rectangle-layer",
+    "degradation-lowres-circle",
+];
+
+fn write_vectorize_demo_gallery(
+    output: &Path,
+    profile: VectorizeProfile,
+    samples: &[VectorizeDemoSample],
+) -> anyhow::Result<PathBuf> {
+    let path = output.join("demo_gallery.html");
+    let selected = selected_vectorize_demo_samples(samples, 24);
+    let mut html = String::from(
+        r#"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Morphea Vectorize Demo Gallery</title>
+<style>
+body { font-family: system-ui, sans-serif; margin: 24px; color: #172033; background: #f7f9fc; }
+header { max-width: 1120px; margin: 0 auto 20px; }
+h1 { font-size: 24px; margin: 0 0 6px; }
+.subhead { margin: 0; color: #526070; font-size: 14px; }
+.grid { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+.sample { border: 1px solid #cfd8e3; background: #fff; border-radius: 6px; overflow: hidden; }
+.sample.failed { border-color: #dc2626; }
+.visuals { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid #e5ebf2; }
+figure { margin: 0; padding: 10px; }
+figure + figure { border-left: 1px solid #e5ebf2; }
+img, object { width: 100%; aspect-ratio: 1; object-fit: contain; background: #fff; border: 1px solid #e5ebf2; }
+figcaption { margin-top: 6px; font-size: 11px; color: #667386; text-transform: uppercase; letter-spacing: 0; }
+.meta { padding: 10px 12px 12px; }
+h2 { font-size: 14px; margin: 0 0 3px; overflow-wrap: anywhere; }
+.family { color: #667386; font-size: 12px; margin-bottom: 8px; }
+dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 0; font-size: 12px; }
+dt { color: #667386; }
+dd { margin: 0; font-variant-numeric: tabular-nums; }
+.links { margin-top: 10px; font-size: 12px; display: flex; gap: 10px; flex-wrap: wrap; }
+a { color: #0b63ce; text-decoration: none; }
+a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+"#,
+    );
+    html.push_str(&format!(
+        "<header><h1>Morphea {} Vectorize Demo Gallery</h1><p class=\"subhead\">Input raster, generated SVG, and core smoke metrics for a curated slice of the Golden corpus.</p></header>\n",
+        escape_html(vectorize_profile_name(profile))
+    ));
+    html.push_str("<main class=\"grid\">\n");
+    for sample in selected {
+        let status_class = if sample.passed { "passed" } else { "failed" };
+        html.push_str(&format!("<section class=\"sample {status_class}\">\n"));
+        html.push_str("<div class=\"visuals\">\n");
+        html.push_str(&format!(
+            "<figure><img src=\"{}\" alt=\"Input raster for {}\"><figcaption>Input raster</figcaption></figure>\n",
+            escape_html(&sample.input_path),
+            escape_html(&sample.fixture_id)
+        ));
+        html.push_str(&format!(
+            "<figure><object data=\"{}\" type=\"image/svg+xml\"></object><figcaption>Generated SVG</figcaption></figure>\n",
+            escape_html(&sample.svg_path)
+        ));
+        html.push_str("</div>\n<div class=\"meta\">\n");
+        html.push_str(&format!(
+            "<h2>{}</h2><div class=\"family\">{} / {}</div>\n",
+            escape_html(&sample.fixture_id),
+            escape_html(&sample.family),
+            escape_html(&sample.input)
+        ));
+        html.push_str("<dl>\n");
+        push_demo_metric(&mut html, "passed", sample.passed.to_string());
+        push_demo_metric(
+            &mut html,
+            "pixel error",
+            format_optional_f64(sample.pixel_error),
+        );
+        push_demo_metric(&mut html, "paths", sample.path_count.to_string());
+        push_demo_metric(&mut html, "nodes", sample.node_count.to_string());
+        push_demo_metric(
+            &mut html,
+            "primitive recovery",
+            format_ratio(sample.primitive_recovery),
+        );
+        push_demo_metric(
+            &mut html,
+            "group recovery",
+            format_ratio(sample.group_recovery),
+        );
+        push_demo_metric(
+            &mut html,
+            "instance recovery",
+            format_ratio(sample.instance_recovery),
+        );
+        push_demo_metric(
+            &mut html,
+            "stroke recovery",
+            format_ratio(sample.stroke_recovery),
+        );
+        push_demo_metric(
+            &mut html,
+            "cutout recovery",
+            format_ratio(sample.cutout_recovery),
+        );
+        push_demo_metric(
+            &mut html,
+            "amodal recovery",
+            format_ratio(sample.amodal_recovery),
+        );
+        push_demo_metric(
+            &mut html,
+            "layer recovery",
+            format_ratio(sample.layer_order_recovery),
+        );
+        push_demo_metric(
+            &mut html,
+            "construction decisions",
+            sample.construction_decision_count.to_string(),
+        );
+        html.push_str("</dl>\n");
+        html.push_str(&format!(
+            "<div class=\"links\"><a href=\"{}\">report.json</a><a href=\"{}\">output.svg</a></div>\n",
+            escape_html(&sample.report_path),
+            escape_html(&sample.svg_path)
+        ));
+        html.push_str("</div>\n</section>\n");
+    }
+    html.push_str("</main>\n</body>\n</html>\n");
+
+    fs::write(&path, html).with_context(|| format!("failed to write {}", path.display()))?;
+    Ok(path)
+}
+
+fn selected_vectorize_demo_samples(
+    samples: &[VectorizeDemoSample],
+    limit: usize,
+) -> Vec<&VectorizeDemoSample> {
+    let mut selected = Vec::new();
+    let mut selected_keys = std::collections::BTreeSet::new();
+    for fixture_id in DEMO_GALLERY_FIXTURE_PRIORITY {
+        if selected.len() >= limit {
+            break;
+        }
+        let sample = samples
+            .iter()
+            .find(|sample| sample.fixture_id == *fixture_id && sample.input == "input-512.png")
+            .or_else(|| {
+                samples
+                    .iter()
+                    .find(|sample| sample.fixture_id == *fixture_id)
+            });
+        if let Some(sample) = sample {
+            let key = (sample.fixture_id.clone(), sample.input.clone());
+            if selected_keys.insert(key) {
+                selected.push(sample);
+            }
+        }
+    }
+    for sample in samples {
+        if selected.len() >= limit {
+            break;
+        }
+        let key = (sample.fixture_id.clone(), sample.input.clone());
+        if sample.passed && selected_keys.insert(key) {
+            selected.push(sample);
+        }
+    }
+    selected
+}
+
+fn push_demo_metric(html: &mut String, label: &str, value: String) {
+    html.push_str(&format!(
+        "<dt>{}</dt><dd>{}</dd>\n",
+        escape_html(label),
+        escape_html(&value)
+    ));
+}
+
+fn format_optional_f64(value: Option<f64>) -> String {
+    value
+        .map(|value| format!("{value:.5}"))
+        .unwrap_or_else(|| "n/a".to_owned())
+}
+
+fn format_ratio(value: f64) -> String {
+    format!("{value:.2}")
 }
 
 fn escape_html(value: &str) -> String {
@@ -5258,6 +5523,10 @@ mod tests {
             phases[4]["compatibility_sample"],
             "target/test/deterministic/vectorize-editable-smoke/compatibility_sample.html"
         );
+        assert_eq!(
+            phases[4]["demo_gallery"],
+            "target/test/deterministic/vectorize-editable-smoke/demo_gallery.html"
+        );
         assert_eq!(phases[4]["elapsed_ms"], 5);
     }
 
@@ -5549,6 +5818,49 @@ mod tests {
         let html = fs::read_to_string(&path).unwrap();
         assert!(html.contains("fixture/input-512/output.svg"));
         assert!(html.contains("fixture&lt;&amp;&gt;"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn writes_vectorize_demo_gallery_html() {
+        let dir = std::env::temp_dir().join(format!(
+            "morphea-vectorize-demo-gallery-test-{}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            fs::remove_dir_all(&dir).unwrap();
+        }
+        fs::create_dir_all(&dir).unwrap();
+        let samples = vec![VectorizeDemoSample {
+            fixture_id: "primitive-circle-solid".to_owned(),
+            family: "primitive".to_owned(),
+            input: "input-512.png".to_owned(),
+            input_path: "primitive-circle-solid/input-512/input.png".to_owned(),
+            svg_path: "primitive-circle-solid/input-512/output.svg".to_owned(),
+            report_path: "primitive-circle-solid/input-512/report.json".to_owned(),
+            passed: true,
+            pixel_error: Some(0.0),
+            path_count: 1,
+            node_count: 4,
+            primitive_recovery: 1.0,
+            group_recovery: 1.0,
+            instance_recovery: 1.0,
+            stroke_recovery: 1.0,
+            cutout_recovery: 1.0,
+            amodal_recovery: 1.0,
+            layer_order_recovery: 1.0,
+            construction_decision_count: 1,
+        }];
+
+        let path =
+            write_vectorize_demo_gallery(&dir, VectorizeProfile::Editable, &samples).unwrap();
+
+        assert_eq!(path, dir.join("demo_gallery.html"));
+        let html = fs::read_to_string(&path).unwrap();
+        assert!(html.contains("Morphea editable_conservative Vectorize Demo Gallery"));
+        assert!(html.contains("primitive-circle-solid/input-512/input.png"));
+        assert!(html.contains("primitive-circle-solid/input-512/output.svg"));
+        assert!(html.contains("primitive recovery"));
         fs::remove_dir_all(&dir).unwrap();
     }
 
