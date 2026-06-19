@@ -1076,6 +1076,11 @@ demo-gallery sample count, pass/fail count, and selected family distribution in
 its top summary area, so reviewers can see whether the product-through slice is
 healthy before opening the gallery itself.
 
+Current status update: the deterministic HTML report now also exposes each
+smoke phase's mirrored gate summary as expandable per-gate check details,
+including case, pass, fail, and skip counts. This makes failed gate families
+visible from the HTML entry point without opening nested batch JSON first.
+
 Current status update: Smoke `batch_report.json` artifacts now include
 `engine_version` plus a `producer` block naming the CLI producer and version.
 This keeps CI/API consumers from having to infer which executable produced a

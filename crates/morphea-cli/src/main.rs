@@ -731,6 +731,9 @@ th { color: #526070; font-weight: 600; background: #eef3f8; }
 tr:last-child td { border-bottom: 0; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .links { display: flex; gap: 8px; flex-wrap: wrap; }
+.gate-list { margin: 8px 0 0; padding-left: 18px; color: #526070; }
+.gate-list li { margin: 2px 0; }
+.gate-failed { color: #991b1b; }
 a { color: #0b63ce; text-decoration: none; }
 a:hover { text-decoration: underline; }
 </style>
@@ -786,7 +789,7 @@ a:hover { text-decoration: underline; }
     );
     html.push_str("</section>\n");
     push_report_demo_family_chips(&mut html, demo_gallery_summary);
-    html.push_str("<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">families</th><th class=\"num\">failed cases</th><th class=\"num\">failed gates</th><th>artifacts</th></tr></thead>\n<tbody>\n");
+    html.push_str("<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">families</th><th class=\"num\">failed cases</th><th class=\"num\">failed gates</th><th>gate checks</th><th>artifacts</th></tr></thead>\n<tbody>\n");
 
     if let Some(phases) = report.get("phases").and_then(serde_json::Value::as_array) {
         for phase in phases {
@@ -821,6 +824,7 @@ a:hover { text-decoration: underline; }
                 &mut html,
                 summary.and_then(|value| value.get("failed_gate_count")),
             );
+            push_report_gate_summary(&mut html, summary);
             html.push_str("<td><div class=\"links\">");
             push_report_link(&mut html, output, phase.get("report"), "report");
             push_report_link(&mut html, output, phase.get("batch_report"), "batch report");
@@ -908,6 +912,60 @@ fn push_report_table_number(html: &mut String, value: Option<&serde_json::Value>
         "<td class=\"num\">{}</td>",
         escape_html(&deterministic_report_display_value(value))
     ));
+}
+
+fn push_report_gate_summary(html: &mut String, summary: Option<&serde_json::Value>) {
+    let Some(gate_summary) = summary.and_then(|summary| summary.get("gate_summary")) else {
+        html.push_str("<td>n/a</td>");
+        return;
+    };
+
+    let gate_count = deterministic_report_display_value(gate_summary.get("gate_count"));
+    let record_count = deterministic_report_display_value(gate_summary.get("record_count"));
+    let failed_gate_count =
+        deterministic_report_display_value(gate_summary.get("failed_gate_count"));
+    html.push_str(&format!(
+        "<td><details><summary>{} checks, {} records, {} failed</summary>",
+        escape_html(&gate_count),
+        escape_html(&record_count),
+        escape_html(&failed_gate_count)
+    ));
+
+    if let Some(checks) = gate_summary
+        .get("checks")
+        .and_then(serde_json::Value::as_array)
+    {
+        html.push_str("<ul class=\"gate-list\">");
+        for check in checks {
+            let name = deterministic_report_display_value(check.get("name"));
+            let case_count = deterministic_report_display_value(check.get("case_count"));
+            let passed_count = deterministic_report_display_value(check.get("passed_count"));
+            let failed_count = deterministic_report_display_value(check.get("failed_count"));
+            let skipped_count = deterministic_report_display_value(check.get("skipped_count"));
+            let class = if check
+                .get("failed_count")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0)
+                > 0
+            {
+                " class=\"gate-failed\""
+            } else {
+                ""
+            };
+            html.push_str(&format!(
+                "<li{}>{}: {} cases, {} passed, {} failed, {} skipped</li>",
+                class,
+                escape_html(&name),
+                escape_html(&case_count),
+                escape_html(&passed_count),
+                escape_html(&failed_count),
+                escape_html(&skipped_count)
+            ));
+        }
+        html.push_str("</ul>");
+    }
+
+    html.push_str("</details></td>");
 }
 
 fn push_report_link(
@@ -6200,7 +6258,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("deterministic_test_report.html");
         let report = serde_json::json!({
-            "passed": true,
+            "passed": false,
             "fixtures": "fixtures/golden",
             "output": "target/test/deterministic",
             "elapsed_ms": 42,
@@ -6218,13 +6276,35 @@ mod tests {
                 },
                 {
                     "name": "eval_baseline_smoke",
-                    "passed": true,
+                    "passed": false,
                     "elapsed_ms": 3,
                     "batch_report": "target/test/deterministic/eval-baseline-smoke/batch_report.json",
                     "summary": {
                         "fixture_count": 111,
-                        "failed_case_count": 0,
-                        "failed_gate_count": 0,
+                        "failed_case_count": 1,
+                        "failed_gate_count": 1,
+                        "gate_summary": {
+                            "failed_gate_count": 1,
+                            "gate_count": 2,
+                            "record_count": 222,
+                            "failed_gates": ["render_pixel_error"],
+                            "checks": [
+                                {
+                                    "name": "node_count",
+                                    "case_count": 111,
+                                    "passed_count": 111,
+                                    "failed_count": 0,
+                                    "skipped_count": 0,
+                                },
+                                {
+                                    "name": "render_pixel_error",
+                                    "case_count": 111,
+                                    "passed_count": 110,
+                                    "failed_count": 1,
+                                    "skipped_count": 0,
+                                },
+                            ],
+                        },
                     },
                 },
                 {
@@ -6250,6 +6330,28 @@ mod tests {
                         "family_count": 2,
                         "failed_case_count": 0,
                         "failed_gate_count": 0,
+                        "gate_summary": {
+                            "failed_gate_count": 0,
+                            "gate_count": 2,
+                            "record_count": 454,
+                            "failed_gates": [],
+                            "checks": [
+                                {
+                                    "name": "node_count",
+                                    "case_count": 227,
+                                    "passed_count": 227,
+                                    "failed_count": 0,
+                                    "skipped_count": 0,
+                                },
+                                {
+                                    "name": "render_pixel_error",
+                                    "case_count": 227,
+                                    "passed_count": 227,
+                                    "failed_count": 0,
+                                    "skipped_count": 0,
+                                },
+                            ],
+                        },
                     },
                 },
             ],
@@ -6264,7 +6366,13 @@ mod tests {
         assert!(html.contains("<td class=\"num\">111</td>"));
         assert!(html.contains("<td class=\"num\">227</td>"));
         assert!(html.contains("<th class=\"num\">families</th>"));
+        assert!(html.contains("<th>gate checks</th>"));
         assert!(html.contains("<td class=\"num\">2</td>"));
+        assert!(html.contains("<summary>2 checks, 222 records, 1 failed</summary>"));
+        assert!(html.contains(
+            "<li class=\"gate-failed\">render_pixel_error: 111 cases, 110 passed, 1 failed, 0 skipped</li>"
+        ));
+        assert!(html.contains("<li>node_count: 227 cases, 227 passed, 0 failed, 0 skipped</li>"));
         assert!(html.contains("<dt>demo samples</dt><dd>30 / 217</dd>"));
         assert!(html.contains("<dt>demo passed</dt><dd>30</dd>"));
         assert!(html.contains("<dt>demo failed</dt><dd>0</dd>"));
