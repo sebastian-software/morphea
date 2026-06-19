@@ -508,6 +508,7 @@ fn demo_html_stdout_summary(
             .pointer("/gate_summary/failed_gate_count")
             .cloned()
             .unwrap_or(serde_json::Value::Null),
+        "gate_summary": compact_gate_stdout_summary(report.get("gate_summary")),
         "compatibility_sample_summary": compact_compatibility_sample_stdout_summary(
             report.get("compatibility_sample_summary")
         ),
@@ -527,6 +528,20 @@ fn demo_html_stdout_summary(
 fn write_demo_html_summary(path: &Path, summary: &serde_json::Value) -> anyhow::Result<()> {
     fs::write(path, serde_json::to_string_pretty(summary)?)
         .with_context(|| format!("failed to write {}", path.display()))
+}
+
+fn compact_gate_stdout_summary(summary: Option<&serde_json::Value>) -> serde_json::Value {
+    let Some(summary) = summary else {
+        return serde_json::Value::Null;
+    };
+
+    serde_json::json!({
+        "gate_count": report_value(summary, "gate_count"),
+        "record_count": report_value(summary, "record_count"),
+        "failed_gate_count": report_value(summary, "failed_gate_count"),
+        "failed_gates": report_value(summary, "failed_gates"),
+        "checks": report_value(summary, "checks"),
+    })
 }
 
 fn compact_compatibility_sample_stdout_summary(
@@ -7517,7 +7532,26 @@ mod tests {
             "fixture_count": 111,
             "input_count": 227,
             "gate_summary": {
+                "gate_count": 2,
+                "record_count": 454,
                 "failed_gate_count": 0,
+                "failed_gates": [],
+                "checks": [
+                    {
+                        "name": "node_count",
+                        "case_count": 227,
+                        "passed_count": 227,
+                        "failed_count": 0,
+                        "skipped_count": 0,
+                    },
+                    {
+                        "name": "render_pixel_error",
+                        "case_count": 227,
+                        "passed_count": 227,
+                        "failed_count": 0,
+                        "skipped_count": 0,
+                    },
+                ],
             },
             "compatibility_sample_summary": {
                 "path": "target/demo/html/compatibility_sample.html",
@@ -7593,6 +7627,10 @@ mod tests {
         assert_eq!(summary["fixture_count"], 111);
         assert_eq!(summary["input_count"], 227);
         assert_eq!(summary["failed_gate_count"], 0);
+        assert_eq!(summary["gate_summary"]["gate_count"], 2);
+        assert_eq!(summary["gate_summary"]["record_count"], 454);
+        assert_eq!(summary["gate_summary"]["failed_gate_count"], 0);
+        assert_eq!(summary["gate_summary"]["checks"][0]["name"], "node_count");
         assert_eq!(
             summary["compatibility_sample_summary"]["path"],
             "target/demo/html/compatibility_sample.html"

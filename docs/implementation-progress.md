@@ -1039,6 +1039,12 @@ the per-sample compatibility payload in `batch_report.json`. Product and
 automation consumers can inspect compatibility sample health from the small
 demo entry point without parsing the full smoke report.
 
+Current status update: `demo_summary.json` now also mirrors a compact
+`gate_summary` with gate counts, record counts, failed gate names, and per-gate
+check aggregates. The top-level `failed_gate_count` remains as a shortcut, but
+automation can inspect which gate family failed without opening
+`batch_report.json`.
+
 Current status update: the vectorize compatibility sample now links each
 embedded SVG to its paired `report.json`, so compatibility failures can be
 inspected from the HTML artifact without manually reconstructing the per-case
