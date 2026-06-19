@@ -5041,6 +5041,7 @@ fn svg_compatibility_report(svg: &str, profile: VectorizeProfile) -> serde_json:
     let script_count = lower.matches("<script").count();
     let style_count = lower.matches("<style").count();
     let text_element_count = lower.matches("<text").count() + lower.matches("<tspan").count();
+    let animation_element_count = lower.matches("<animate").count() + lower.matches("<set").count();
     let foreign_object_count = lower.matches("<foreignobject").count();
     let external_references = svg_external_reference_values(svg);
     let external_url_references = svg_external_url_reference_values(svg);
@@ -5075,6 +5076,12 @@ fn svg_compatibility_report(svg: &str, profile: VectorizeProfile) -> serde_json:
             text_element_count == 0,
             "export does not include live SVG text elements",
             text_element_count,
+        ),
+        compatibility_check_with_issue_count(
+            "no_animation_elements",
+            animation_element_count == 0,
+            "export does not include SVG animation elements",
+            animation_element_count,
         ),
         compatibility_check_with_values(
             "no_inline_event_handlers",
@@ -9800,6 +9807,21 @@ mod tests {
             .unwrap();
         assert_eq!(text_check["passed"].as_bool(), Some(false));
         assert_eq!(text_check["issue_count"].as_u64(), Some(2));
+    }
+
+    #[test]
+    fn svg_compatibility_rejects_animation_elements() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"><circle r="1"><animate attributeName="r" values="1;2"/><animateTransform attributeName="transform" type="rotate"/><set attributeName="opacity" to="0"/></circle></svg>"##;
+        let report = svg_compatibility_report(svg, VectorizeProfile::Editable);
+
+        assert_eq!(report["passed"].as_bool(), Some(false));
+        let checks = report["checks"].as_array().unwrap();
+        let animation_check = checks
+            .iter()
+            .find(|check| check["name"] == "no_animation_elements")
+            .unwrap();
+        assert_eq!(animation_check["passed"].as_bool(), Some(false));
+        assert_eq!(animation_check["issue_count"].as_u64(), Some(3));
     }
 
     #[test]
