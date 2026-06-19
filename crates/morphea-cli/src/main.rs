@@ -731,6 +731,8 @@ th { color: #526070; font-weight: 600; background: #eef3f8; }
 tr:last-child td { border-bottom: 0; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .links { display: flex; gap: 8px; flex-wrap: wrap; }
+.detail-list { margin: 8px 0 0; padding-left: 18px; color: #526070; }
+.detail-list li { margin: 2px 0; }
 .gate-list { margin: 8px 0 0; padding-left: 18px; color: #526070; }
 .gate-list li { margin: 2px 0; }
 .gate-failed { color: #991b1b; }
@@ -789,7 +791,7 @@ a:hover { text-decoration: underline; }
     );
     html.push_str("</section>\n");
     push_report_demo_family_chips(&mut html, demo_gallery_summary);
-    html.push_str("<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">families</th><th class=\"num\">failed cases</th><th class=\"num\">failed gates</th><th>gate checks</th><th>artifacts</th></tr></thead>\n<tbody>\n");
+    html.push_str("<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th>timing</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">families</th><th class=\"num\">failed cases</th><th class=\"num\">failed gates</th><th>gate checks</th><th>artifacts</th></tr></thead>\n<tbody>\n");
 
     if let Some(phases) = report.get("phases").and_then(serde_json::Value::as_array) {
         for phase in phases {
@@ -804,6 +806,7 @@ a:hover { text-decoration: underline; }
                 escape_html(&deterministic_report_display_value(phase.get("passed")))
             ));
             push_report_table_number(&mut html, phase.get("elapsed_ms"));
+            push_report_timing_summary(&mut html, summary);
             push_report_table_number(
                 &mut html,
                 summary.and_then(|value| value.get("fixture_count")),
@@ -914,6 +917,40 @@ fn push_report_table_number(html: &mut String, value: Option<&serde_json::Value>
     ));
 }
 
+fn push_report_timing_summary(html: &mut String, summary: Option<&serde_json::Value>) {
+    let Some(timing_summary) = summary.and_then(|summary| summary.get("timing_summary")) else {
+        html.push_str("<td>n/a</td>");
+        return;
+    };
+
+    let case_count = deterministic_report_display_value(timing_summary.get("case_count"));
+    let average_elapsed_ms =
+        deterministic_report_display_value(timing_summary.get("average_elapsed_ms"));
+    let max_elapsed_ms = deterministic_report_display_value(timing_summary.get("max_elapsed_ms"));
+    html.push_str(&format!(
+        "<td><details><summary>{} cases, avg {} ms, max {} ms</summary>",
+        escape_html(&case_count),
+        escape_html(&average_elapsed_ms),
+        escape_html(&max_elapsed_ms)
+    ));
+
+    html.push_str("<ul class=\"detail-list\">");
+    for (label, key) in [
+        ("measured", "measured_count"),
+        ("skipped", "skipped_count"),
+        ("total elapsed ms", "total_elapsed_ms"),
+        ("render calls", "render_calls_total"),
+    ] {
+        let value = deterministic_report_display_value(timing_summary.get(key));
+        html.push_str(&format!(
+            "<li>{}: {}</li>",
+            escape_html(label),
+            escape_html(&value)
+        ));
+    }
+    html.push_str("</ul></details></td>");
+}
+
 fn push_report_gate_summary(html: &mut String, summary: Option<&serde_json::Value>) {
     let Some(gate_summary) = summary.and_then(|summary| summary.get("gate_summary")) else {
         html.push_str("<td>n/a</td>");
@@ -1022,6 +1059,9 @@ fn deterministic_smoke_phase_summary(report: &serde_json::Value) -> serde_json::
     }
     if let Some(input_count) = report.get("input_count") {
         summary.insert("input_count".to_owned(), input_count.clone());
+    }
+    if let Some(timing_summary) = report.get("timing_summary") {
+        summary.insert("timing_summary".to_owned(), timing_summary.clone());
     }
     if let Some(family_summary) = report
         .get("family_summary")
@@ -6026,6 +6066,15 @@ mod tests {
             "fixture_count": 111,
             "input_count": 227,
             "failed": ["fixture-a"],
+            "timing_summary": {
+                "case_count": 227,
+                "measured_count": 227,
+                "skipped_count": 0,
+                "total_elapsed_ms": 5550,
+                "average_elapsed_ms": 24.449,
+                "max_elapsed_ms": 88,
+                "render_calls_total": 227,
+            },
             "gate_summary": {
                 "failed_gate_count": 2,
                 "gate_count": 18,
@@ -6075,6 +6124,9 @@ mod tests {
         assert_eq!(summary["family_summary"][0]["family"], "mark");
         assert_eq!(summary["family_summary"][0]["fixture_count"], 32);
         assert_eq!(summary["failed_case_count"], 1);
+        assert_eq!(summary["timing_summary"]["case_count"], 227);
+        assert_eq!(summary["timing_summary"]["render_calls_total"], 227);
+        assert_eq!(summary["timing_summary"]["max_elapsed_ms"], 88);
         assert_eq!(summary["failed_gate_count"], 2);
         assert_eq!(summary["gate_count"], 18);
         assert_eq!(summary["record_count"], 3870);
@@ -6152,6 +6204,15 @@ mod tests {
                     "fixture_count": 111,
                     "input_count": 227,
                     "family_count": 2,
+                    "timing_summary": {
+                        "case_count": 227,
+                        "measured_count": 227,
+                        "skipped_count": 10,
+                        "total_elapsed_ms": 46200,
+                        "average_elapsed_ms": 203.5,
+                        "max_elapsed_ms": 1809,
+                        "render_calls_total": 217,
+                    },
                     "family_summary": [
                         {"family": "mark", "fixture_count": 32, "case_count": 64, "passed_count": 64, "failed_count": 0, "skipped_count": 0},
                         {"family": "stroke", "fixture_count": 24, "case_count": 48, "passed_count": 48, "failed_count": 0, "skipped_count": 0},
@@ -6224,6 +6285,11 @@ mod tests {
         assert_eq!(phases[3]["summary"]["input_count"], 227);
         assert_eq!(phases[3]["summary"]["failed_case_count"], 0);
         assert_eq!(phases[4]["summary"]["family_count"], 2);
+        assert_eq!(phases[4]["summary"]["timing_summary"]["case_count"], 227);
+        assert_eq!(
+            phases[4]["summary"]["timing_summary"]["render_calls_total"],
+            217
+        );
         assert_eq!(phases[4]["summary"]["family_summary"][0]["family"], "mark");
         assert_eq!(phases[4]["summary"]["failed_gate_count"], 0);
         assert_eq!(
@@ -6283,6 +6349,15 @@ mod tests {
                         "fixture_count": 111,
                         "failed_case_count": 1,
                         "failed_gate_count": 1,
+                        "timing_summary": {
+                            "case_count": 111,
+                            "measured_count": 111,
+                            "skipped_count": 0,
+                            "total_elapsed_ms": 333,
+                            "average_elapsed_ms": 3,
+                            "max_elapsed_ms": 7,
+                            "render_calls_total": 111,
+                        },
                         "gate_summary": {
                             "failed_gate_count": 1,
                             "gate_count": 2,
@@ -6330,6 +6405,15 @@ mod tests {
                         "family_count": 2,
                         "failed_case_count": 0,
                         "failed_gate_count": 0,
+                        "timing_summary": {
+                            "case_count": 227,
+                            "measured_count": 217,
+                            "skipped_count": 10,
+                            "total_elapsed_ms": 46200,
+                            "average_elapsed_ms": 203.5,
+                            "max_elapsed_ms": 1809,
+                            "render_calls_total": 217,
+                        },
                         "gate_summary": {
                             "failed_gate_count": 0,
                             "gate_count": 2,
@@ -6365,9 +6449,14 @@ mod tests {
         assert!(html.contains("eval_baseline_smoke"));
         assert!(html.contains("<td class=\"num\">111</td>"));
         assert!(html.contains("<td class=\"num\">227</td>"));
+        assert!(html.contains("<th>timing</th>"));
         assert!(html.contains("<th class=\"num\">families</th>"));
         assert!(html.contains("<th>gate checks</th>"));
         assert!(html.contains("<td class=\"num\">2</td>"));
+        assert!(html.contains("<summary>111 cases, avg 3 ms, max 7 ms</summary>"));
+        assert!(html.contains("<li>render calls: 111</li>"));
+        assert!(html.contains("<summary>227 cases, avg 203.5 ms, max 1809 ms</summary>"));
+        assert!(html.contains("<li>skipped: 10</li>"));
         assert!(html.contains("<summary>2 checks, 222 records, 1 failed</summary>"));
         assert!(html.contains(
             "<li class=\"gate-failed\">render_pixel_error: 111 cases, 110 passed, 1 failed, 0 skipped</li>"

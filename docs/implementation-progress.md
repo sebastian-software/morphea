@@ -1081,6 +1081,12 @@ smoke phase's mirrored gate summary as expandable per-gate check details,
 including case, pass, fail, and skip counts. This makes failed gate families
 visible from the HTML entry point without opening nested batch JSON first.
 
+Current status update: deterministic smoke phase summaries now also mirror each
+smoke batch `timing_summary`, and the deterministic HTML report exposes the
+case count, measured/skipped count, total/average/max elapsed time, and render
+call count per smoke phase. This keeps timing and render-cost regressions
+visible from the bundled product-through entry point.
+
 Current status update: Smoke `batch_report.json` artifacts now include
 `engine_version` plus a `producer` block naming the CLI producer and version.
 This keeps CI/API consumers from having to infer which executable produced a
