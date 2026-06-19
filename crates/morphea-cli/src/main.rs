@@ -1269,6 +1269,7 @@ fn analyze_input(args: AnalyzeInputArgs) -> anyhow::Result<()> {
 fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
     let fixtures = discover_fixture_directories(&args.fixtures)
         .with_context(|| format!("failed to discover fixtures in {}", args.fixtures.display()))?;
+    let fixture_count = fixtures.len();
     fs::create_dir_all(&args.output)
         .with_context(|| format!("failed to create {}", args.output.display()))?;
 
@@ -1401,6 +1402,7 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
         "passed": passed,
         "output": &args.output,
         "batch_report": &batch_report,
+        "fixture_count": fixture_count,
         "input_count": input_count,
         "min_visible_iou": args.min_visible_iou,
         "min_palette_assigned_ratio": args.min_palette_assigned_ratio,
@@ -1563,6 +1565,7 @@ fn vectorize_input(args: VectorizeInputArgs) -> anyhow::Result<()> {
 fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let fixtures = discover_fixture_directories(&args.fixtures)
         .with_context(|| format!("failed to discover fixtures in {}", args.fixtures.display()))?;
+    let fixture_count = fixtures.len();
     fs::create_dir_all(&args.output)
         .with_context(|| format!("failed to create {}", args.output.display()))?;
     let min_primitive_recovery = args
@@ -2032,6 +2035,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         "batch_report": &batch_report,
         "compatibility_sample": &compatibility_sample,
         "profile": vectorize_profile_name(args.profile),
+        "fixture_count": fixture_count,
         "input_count": input_count,
         "max_pixel_error": args.max_pixel_error,
         "max_path_count": max_path_count,
