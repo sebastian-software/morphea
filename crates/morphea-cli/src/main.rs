@@ -460,6 +460,9 @@ fn deterministic_test(args: DeterministicTestArgs) -> anyhow::Result<()> {
         report: qualitative_report.clone(),
     })
     .with_context(|| "deterministic qualitative review manifest check failed")?;
+    let qualitative_report_value: serde_json::Value = read_json(&qualitative_report)
+        .with_context(|| format!("failed to read {}", qualitative_report.display()))?;
+    let qualitative_release_gate = qualitative_release_gate_summary(&qualitative_report_value);
     phase_timings.qualitative_review_manifest = qualitative_started.elapsed().as_millis();
 
     let eval_started = Instant::now();
@@ -518,6 +521,7 @@ fn deterministic_test(args: DeterministicTestArgs) -> anyhow::Result<()> {
     let report = deterministic_test_report(
         &args,
         report_paths,
+        qualitative_release_gate,
         started.elapsed().as_millis(),
         phase_timings,
     );
@@ -548,6 +552,7 @@ struct DeterministicTestReportPaths<'a> {
 fn deterministic_test_report(
     args: &DeterministicTestArgs,
     paths: DeterministicTestReportPaths<'_>,
+    qualitative_release_gate: serde_json::Value,
     elapsed_ms: u128,
     phase_timings: DeterministicTestPhaseTimings,
 ) -> serde_json::Value {
@@ -564,6 +569,7 @@ fn deterministic_test_report(
         "fixtures": &args.fixtures,
         "output": &args.output,
         "report": paths.report_path,
+        "qualitative_release_gate": qualitative_release_gate,
         "elapsed_ms": elapsed_ms,
         "phases": [
             {
@@ -598,6 +604,26 @@ fn deterministic_test_report(
                 "compatibility_sample": paths.vectorize_output.join("compatibility_sample.html"),
             },
         ],
+    })
+}
+
+fn qualitative_release_gate_summary(report: &serde_json::Value) -> serde_json::Value {
+    let missing_artifact_count = report
+        .get("missing_artifacts")
+        .and_then(serde_json::Value::as_array)
+        .map_or(0, Vec::len);
+    serde_json::json!({
+        "set_id": report.get("set_id").cloned().unwrap_or(serde_json::Value::Null),
+        "sample_count": report.get("sample_count").cloned().unwrap_or(serde_json::json!(0)),
+        "approved_sample_count": report
+            .get("approved_sample_count")
+            .cloned()
+            .unwrap_or(serde_json::json!(0)),
+        "ready_for_release_gate": report
+            .get("ready_for_release_gate")
+            .cloned()
+            .unwrap_or(serde_json::json!(false)),
+        "missing_artifact_count": missing_artifact_count,
     })
 }
 
@@ -4803,9 +4829,23 @@ mod tests {
             vectorize_output: &vectorize_output,
             report_path: &report_path,
         };
+        let qualitative_release_gate = qualitative_release_gate_summary(&serde_json::json!({
+            "set_id": "real-world-qualitative-review",
+            "sample_count": 1,
+            "approved_sample_count": 0,
+            "ready_for_release_gate": false,
+            "missing_artifacts": [
+                {
+                    "sample_id": "sample_000",
+                    "kind": "input_raster",
+                    "path": "missing.png",
+                }
+            ],
+        }));
         let report = deterministic_test_report(
             &args,
             report_paths,
+            qualitative_release_gate,
             42,
             DeterministicTestPhaseTimings {
                 fixtures_check: 1,
@@ -4820,6 +4860,23 @@ mod tests {
         assert_eq!(report["command"], "test deterministic");
         assert_eq!(report["passed"].as_bool(), Some(true));
         assert_eq!(report["elapsed_ms"].as_u64(), Some(42));
+        assert_eq!(
+            report["qualitative_release_gate"]["set_id"],
+            "real-world-qualitative-review"
+        );
+        assert_eq!(report["qualitative_release_gate"]["sample_count"], 1);
+        assert_eq!(
+            report["qualitative_release_gate"]["approved_sample_count"],
+            0
+        );
+        assert_eq!(
+            report["qualitative_release_gate"]["ready_for_release_gate"],
+            false
+        );
+        assert_eq!(
+            report["qualitative_release_gate"]["missing_artifact_count"],
+            1
+        );
         let phases = report["phases"].as_array().unwrap();
         assert_eq!(phases.len(), 5);
         assert_eq!(phases[0]["name"], "fixtures_check");
