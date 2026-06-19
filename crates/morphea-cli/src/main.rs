@@ -3036,6 +3036,7 @@ fn construction_decision_count(decisions: &serde_json::Value) -> usize {
 
 fn svg_compatibility_report(svg: &str, profile: VectorizeProfile) -> serde_json::Value {
     let external_references = svg_external_reference_values(svg);
+    let external_url_references = svg_external_url_reference_values(svg);
     let inline_event_handlers = svg_inline_event_handler_attributes(svg);
     let checks = vec![
         compatibility_check(
@@ -3067,6 +3068,11 @@ fn svg_compatibility_report(svg: &str, profile: VectorizeProfile) -> serde_json:
             "no_external_references",
             external_references.is_empty(),
             "export does not reference external files or URLs",
+        ),
+        compatibility_check(
+            "no_external_url_references",
+            external_url_references.is_empty(),
+            "export does not reference external files or URLs through url(...) values",
         ),
     ];
     let passed = checks
@@ -3112,6 +3118,28 @@ fn svg_external_reference_values(svg: &str) -> Vec<String> {
             }
             search_start = value_end + 1;
         }
+    }
+    references.into_iter().collect()
+}
+
+fn svg_external_url_reference_values(svg: &str) -> Vec<String> {
+    let lower = svg.to_ascii_lowercase();
+    let mut references = BTreeSet::new();
+    let mut search_start = 0;
+    while let Some(offset) = lower[search_start..].find("url(") {
+        let value_start = search_start + offset + 4;
+        let Some(value_end_offset) = lower[value_start..].find(')') else {
+            break;
+        };
+        let value_end = value_start + value_end_offset;
+        let value = &svg[value_start..value_end];
+        let trimmed = value
+            .trim()
+            .trim_matches(|char| char == '"' || char == '\'');
+        if !trimmed.is_empty() && !trimmed.starts_with('#') {
+            references.insert(trimmed.to_owned());
+        }
+        search_start = value_end + 1;
     }
     references.into_iter().collect()
 }
@@ -6063,9 +6091,10 @@ mod tests {
 
     #[test]
     fn svg_compatibility_accepts_local_use_references() {
-        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"><defs><circle id="dot" r="1"/></defs><use href="#dot"/></svg>"##;
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"><defs><circle id="dot" r="1"/><linearGradient id="grad"/></defs><use href="#dot"/><rect fill="url(#grad)"/></svg>"##;
         let report = svg_compatibility_report(svg, VectorizeProfile::Editable);
         assert_eq!(svg_external_reference_values(svg), Vec::<String>::new());
+        assert_eq!(svg_external_url_reference_values(svg), Vec::<String>::new());
         assert_eq!(report["passed"].as_bool(), Some(true));
     }
 
@@ -6096,6 +6125,27 @@ mod tests {
             .find(|check| check["name"] == "no_external_references")
             .unwrap();
         assert_eq!(external_check["passed"].as_bool(), Some(false));
+    }
+
+    #[test]
+    fn svg_compatibility_rejects_external_url_references() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"><rect fill="url(https://example.test/pattern.svg#p)"/><circle style="filter: url('filters.svg#blur')" r="1"/></svg>"##;
+        let report = svg_compatibility_report(svg, VectorizeProfile::Editable);
+
+        assert_eq!(
+            svg_external_url_reference_values(svg),
+            vec![
+                "filters.svg#blur".to_owned(),
+                "https://example.test/pattern.svg#p".to_owned()
+            ]
+        );
+        assert_eq!(report["passed"].as_bool(), Some(false));
+        let checks = report["checks"].as_array().unwrap();
+        let url_check = checks
+            .iter()
+            .find(|check| check["name"] == "no_external_url_references")
+            .unwrap();
+        assert_eq!(url_check["passed"].as_bool(), Some(false));
     }
 
     #[test]
