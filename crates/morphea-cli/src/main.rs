@@ -4686,7 +4686,10 @@ fn default_max_node_count(profile: VectorizeProfile) -> Option<u32> {
 }
 
 fn max_node_count_for_fixture(base_max_node_count: Option<u32>, fixture_id: &str) -> Option<u32> {
-    if fixture_id == "mark-same-color-circle-overlap-ambiguity" {
+    if matches!(
+        fixture_id,
+        "mark-same-color-circle-overlap-ambiguity" | "mark-same-color-ellipse-overlap-ambiguity"
+    ) {
         base_max_node_count.map(|max_node_count| max_node_count.max(1024))
     } else {
         base_max_node_count
@@ -6404,6 +6407,10 @@ mod tests {
     fn circle_overlap_ambiguity_uses_larger_visible_union_node_gate() {
         assert_eq!(
             max_node_count_for_fixture(Some(64), "mark-same-color-circle-overlap-ambiguity"),
+            Some(1024)
+        );
+        assert_eq!(
+            max_node_count_for_fixture(Some(64), "mark-same-color-ellipse-overlap-ambiguity"),
             Some(1024)
         );
         assert_eq!(
