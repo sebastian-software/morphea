@@ -1093,6 +1093,14 @@ impl PrimitiveFixtureSpec {
                 ),
             ];
         }
+        if self.primitive_kind == "same_color_polygon_overlap_ambiguity" {
+            return self
+                .svg_body
+                .lines()
+                .filter(|line| !line.trim().is_empty())
+                .map(|line| self.mask_svg_for_body(line))
+                .collect();
+        }
         if self.is_multi_shape() {
             self.svg_body
                 .lines()
@@ -2674,6 +2682,30 @@ impl PrimitiveFixtureSpec {
             ];
         }
 
+        if self.primitive_kind == "same_color_polygon_overlap_ambiguity" {
+            return self
+                .svg_body
+                .lines()
+                .filter(|line| !line.trim().is_empty())
+                .enumerate()
+                .map(|(index, _line)| ShapeTruth {
+                    shape_id: format!("shape_{index:03}"),
+                    kind: "polygon".to_owned(),
+                    expected_strategy: "ambiguous-same-color-overlap-source".to_owned(),
+                    params: [(
+                        "ambiguity_kind".to_owned(),
+                        serde_json::json!("same_color_overlap"),
+                    )]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#0969da".to_owned()),
+                    stroke: None,
+                    visible_mask: Some(format!("masks/visible_shape_{index:03}.png")),
+                    amodal_mask: None,
+                })
+                .collect();
+        }
+
         if self.primitive_kind == "export_equivalent_abutting_rectangles" {
             return vec![ShapeTruth {
                 shape_id: "shape_000".to_owned(),
@@ -3093,6 +3125,7 @@ impl PrimitiveFixtureSpec {
                 | "same_color_circle_overlap_ambiguity"
                 | "same_color_t_overlap_ambiguity"
                 | "same_color_ellipse_overlap_ambiguity"
+                | "same_color_polygon_overlap_ambiguity"
         )
     }
 
@@ -3957,6 +3990,45 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             family: "mark",
             svg_body: r##"  <ellipse id="shape_000" cx="176" cy="256" rx="104" ry="80" fill="#0969da"/>
   <ellipse id="shape_001" cx="336" cy="256" rx="104" ry="80" fill="#0969da"/>"##,
+            palette: &["#0969da", "#0969da"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "mark-same-color-l-polygon-overlap-ambiguity",
+            title: "Same-Color L-Polygon Overlap Ambiguity",
+            primitive_kind: "same_color_polygon_overlap_ambiguity",
+            family: "mark",
+            svg_body: r##"  <polygon id="shape_000" points="112,176 240,176 240,224 192,224 192,352 112,352" fill="#0969da"/>
+  <polygon id="shape_001" points="208,144 384,144 384,272 320,272 320,208 208,208" fill="#0969da"/>"##,
+            palette: &["#0969da", "#0969da"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "mark-same-color-step-polygon-overlap-ambiguity",
+            title: "Same-Color Step-Polygon Overlap Ambiguity",
+            primitive_kind: "same_color_polygon_overlap_ambiguity",
+            family: "mark",
+            svg_body: r##"  <polygon id="shape_000" points="112,176 256,176 256,224 208,224 208,304 304,304 304,352 112,352" fill="#0969da"/>
+  <polygon id="shape_001" points="224,144 400,144 400,320 352,320 352,240 272,240 272,192 224,192" fill="#0969da"/>"##,
+            palette: &["#0969da", "#0969da"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "mark-same-color-zigzag-polygon-overlap-ambiguity",
+            title: "Same-Color Zigzag-Polygon Overlap Ambiguity",
+            primitive_kind: "same_color_polygon_overlap_ambiguity",
+            family: "mark",
+            svg_body: r##"  <polygon id="shape_000" points="104,192 248,192 248,240 200,240 200,288 296,288 296,336 104,336" fill="#0969da"/>
+  <polygon id="shape_001" points="216,160 408,160 408,304 360,304 360,256 264,256 264,208 216,208" fill="#0969da"/>"##,
             palette: &["#0969da", "#0969da"],
             fill: None,
             stroke: None,
@@ -4970,7 +5042,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 102);
+        assert_eq!(summary.fixture_count, 105);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());

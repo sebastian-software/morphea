@@ -1162,27 +1162,38 @@ fn same_color_overlap_ambiguity_fallback_from_mask(
     let [outline] = loops.as_slice() else {
         return None;
     };
-    if simplify_polygon(outline.clone(), 1.0).len() < 8 {
+    let split_candidate = same_color_two_rectangle_split_candidate(mask, width, height)
+        .or_else(|| same_color_three_rectangle_split_candidate(mask, width, height))
+        .or_else(|| same_color_two_ellipse_split_candidate(mask, width, height));
+    let simplified_union = split_candidate
+        .is_none()
+        .then(|| same_color_visible_union_outline(mask, width, height, outline))
+        .flatten();
+    if simplified_union.is_none() && simplify_polygon(outline.clone(), 1.0).len() < 8 {
         return None;
     }
 
     let paths = trace_mask_to_svg_paths(mask, width, height);
-    if paths.is_empty() {
-        return None;
-    }
-    let path_data = paths
-        .iter()
-        .map(|path| path.data.as_str())
-        .collect::<Vec<_>>()
-        .join(" ");
+    let (path_data, node_count) = if let Some(points) = simplified_union {
+        (point_loop_path_data(&points), points.len() as u32)
+    } else {
+        if paths.is_empty() {
+            return None;
+        }
+        (
+            paths
+                .iter()
+                .map(|path| path.data.as_str())
+                .collect::<Vec<_>>()
+                .join(" "),
+            paths.iter().map(|path| path.node_count).sum(),
+        )
+    };
     let svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}"><path d="{path_data}" fill="{}" fill-rule="evenodd"/></svg>
 "#,
         rgba_to_css(fill)
     );
-    let split_candidate = same_color_two_rectangle_split_candidate(mask, width, height)
-        .or_else(|| same_color_three_rectangle_split_candidate(mask, width, height))
-        .or_else(|| same_color_two_ellipse_split_candidate(mask, width, height));
     let split_candidates = split_candidate
         .as_ref()
         .map(|candidate| serde_json::json!([same_color_split_candidate_metadata(candidate)]))
@@ -1245,9 +1256,40 @@ fn same_color_overlap_ambiguity_fallback_from_mask(
     Some(BaselineVectorization {
         svg,
         path_count: 1,
-        node_count: paths.iter().map(|path| path.node_count).sum(),
+        node_count,
         scene_graph,
     })
+}
+
+fn same_color_visible_union_outline(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    outline: &[Point],
+) -> Option<Vec<Point>> {
+    for tolerance in [
+        1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 16.0, 20.0, 24.0,
+    ] {
+        let simplified = simplify_polygon(outline.to_vec(), tolerance);
+        if (8..=64).contains(&simplified.len())
+            && polygon_matches_mask(mask, width, height, &simplified, 0.25, 0.006)
+        {
+            return Some(simplified);
+        }
+    }
+    None
+}
+
+fn point_loop_path_data(points: &[Point]) -> String {
+    let Some(first) = points.first() else {
+        return String::new();
+    };
+    let mut path_data = format!("M {} {}", first.x, first.y);
+    for point in points.iter().skip(1) {
+        path_data.push_str(&format!(" L {} {}", point.x, point.y));
+    }
+    path_data.push_str(" Z");
+    path_data
 }
 
 fn same_color_split_candidate_metadata(candidate: &SameColorSplitCandidate) -> serde_json::Value {
