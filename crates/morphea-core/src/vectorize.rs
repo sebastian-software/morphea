@@ -1181,6 +1181,7 @@ fn same_color_overlap_ambiguity_fallback_from_mask(
         rgba_to_css(fill)
     );
     let split_candidate = same_color_two_rectangle_split_candidate(mask, width, height)
+        .or_else(|| same_color_three_rectangle_split_candidate(mask, width, height))
         .or_else(|| same_color_two_ellipse_split_candidate(mask, width, height));
     let split_candidates = split_candidate
         .as_ref()
@@ -1250,20 +1251,20 @@ fn same_color_overlap_ambiguity_fallback_from_mask(
 }
 
 fn same_color_split_candidate_metadata(candidate: &SameColorSplitCandidate) -> serde_json::Value {
-    let candidate_kind = if candidate
+    let all_rects = candidate
         .primitives
         .iter()
-        .all(|primitive| matches!(primitive, SameColorSplitPrimitive::Rect(_)))
-    {
+        .all(|primitive| matches!(primitive, SameColorSplitPrimitive::Rect(_)));
+    let candidate_kind = if all_rects && candidate.primitives.len() == 3 {
+        "same_color_three_rectangle_split"
+    } else if all_rects {
         "same_color_two_rectangle_split"
     } else {
         "same_color_two_ellipse_split"
     };
-    let primitive_fit = if candidate
-        .primitives
-        .iter()
-        .all(|primitive| matches!(primitive, SameColorSplitPrimitive::Rect(_)))
-    {
+    let primitive_fit = if all_rects && candidate.primitives.len() == 3 {
+        "three_axis_aligned_rectangles"
+    } else if all_rects {
         "two_axis_aligned_rectangles"
     } else if candidate.primitives.iter().all(|primitive| {
         matches!(
@@ -1280,6 +1281,22 @@ fn same_color_split_candidate_metadata(candidate: &SameColorSplitCandidate) -> s
         .iter()
         .map(same_color_split_primitive_metadata)
         .collect::<Vec<_>>();
+    let evidence = if all_rects {
+        vec![
+            "exact_rectangular_union",
+            "axis_alignment",
+            "positive_overlap",
+            "single_connected_component",
+            "render_equivalent_candidate",
+        ]
+    } else {
+        vec![
+            "axis_aligned_ellipse_fit",
+            "positive_overlap",
+            "single_connected_component",
+            "render_equivalent_candidate",
+        ]
+    };
 
     serde_json::json!({
         "candidate_id": "same_color_split_candidate_000",
@@ -1291,13 +1308,7 @@ fn same_color_split_candidate_metadata(candidate: &SameColorSplitCandidate) -> s
         "overlap_area": candidate.overlap_area,
         "render_mismatch_ratio": candidate.render_mismatch_ratio,
         "confidence": candidate.confidence,
-        "evidence": [
-            "exact_rectangular_union",
-            "axis_alignment",
-            "positive_overlap",
-            "single_connected_component",
-            "render_equivalent_candidate",
-        ],
+        "evidence": evidence,
     })
 }
 
@@ -1347,6 +1358,41 @@ fn same_color_two_rectangle_split_candidate(
     Some(SameColorSplitCandidate {
         primitives,
         overlap_area,
+        render_mismatch_ratio,
+        confidence: 1.0,
+    })
+}
+
+fn same_color_three_rectangle_split_candidate(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<SameColorSplitCandidate> {
+    let horizontal = dominant_horizontal_rect(mask, width, height)?;
+    let verticals = dominant_vertical_rects(mask, width, height)?;
+    if verticals.len() != 2 {
+        return None;
+    }
+    if verticals
+        .iter()
+        .any(|vertical| rect_intersection_area(horizontal, *vertical) == 0)
+    {
+        return None;
+    }
+
+    let mut primitives = vec![SameColorSplitPrimitive::Rect(horizontal)];
+    primitives.extend(verticals.iter().copied().map(SameColorSplitPrimitive::Rect));
+    let render_mismatch_ratio = primitive_union_mismatch_ratio(mask, width, height, &primitives)?;
+    if render_mismatch_ratio > 0.0 {
+        return None;
+    }
+
+    Some(SameColorSplitCandidate {
+        primitives,
+        overlap_area: verticals
+            .iter()
+            .map(|vertical| rect_intersection_area(horizontal, *vertical))
+            .sum(),
         render_mismatch_ratio,
         confidence: 1.0,
     })
@@ -1477,6 +1523,30 @@ fn dominant_vertical_rect(mask: &[u8], width: u32, height: u32) -> Option<Rect> 
     band_rect_from_columns(&columns)
 }
 
+fn dominant_vertical_rects(mask: &[u8], width: u32, height: u32) -> Option<Vec<Rect>> {
+    let mut best_span_height = 0;
+    let mut columns = Vec::<(u32, u32, u32)>::new();
+    for x in 0..width {
+        let Some((min_y, max_y, visible)) = column_span(mask, width, height, x) else {
+            continue;
+        };
+        let span_height = max_y - min_y + 1;
+        if visible != u64::from(span_height) {
+            continue;
+        }
+        if span_height > best_span_height {
+            best_span_height = span_height;
+            columns.clear();
+        }
+        if span_height == best_span_height {
+            columns.push((x, min_y, max_y));
+        }
+    }
+
+    let rects = band_rects_from_columns(&columns)?;
+    (rects.len() > 1).then_some(rects)
+}
+
 fn band_rect_from_rows(rows: &[(u32, u32, u32)]) -> Option<Rect> {
     const MIN_SPLIT_RECT_THICKNESS: u32 = 8;
 
@@ -1499,24 +1569,68 @@ fn band_rect_from_rows(rows: &[(u32, u32, u32)]) -> Option<Rect> {
 }
 
 fn band_rect_from_columns(columns: &[(u32, u32, u32)]) -> Option<Rect> {
+    let rects = band_rects_from_columns(columns)?;
+    (rects.len() == 1).then(|| rects[0])
+}
+
+fn band_rects_from_columns(columns: &[(u32, u32, u32)]) -> Option<Vec<Rect>> {
     const MIN_SPLIT_RECT_THICKNESS: u32 = 8;
 
     let (first_x, first_min_y, first_max_y) = *columns.first()?;
+    let mut rects = Vec::new();
+    let mut run_start_x = first_x;
+    let mut run_end_x = first_x;
+    let mut run_min_y = first_min_y;
+    let mut run_max_y = first_max_y;
     let mut previous_x = first_x;
     for &(x, min_y, max_y) in columns.iter().skip(1) {
-        if x != previous_x + 1 || min_y != first_min_y || max_y != first_max_y {
-            return None;
+        if x == previous_x + 1 && min_y == run_min_y && max_y == run_max_y {
+            run_end_x = x;
+        } else {
+            push_column_band_rect(
+                &mut rects,
+                run_start_x,
+                run_end_x,
+                run_min_y,
+                run_max_y,
+                MIN_SPLIT_RECT_THICKNESS,
+            );
+            run_start_x = x;
+            run_end_x = x;
+            run_min_y = min_y;
+            run_max_y = max_y;
         }
         previous_x = x;
     }
-    let width = previous_x - first_x + 1;
-    let height = first_max_y - first_min_y + 1;
-    (width >= MIN_SPLIT_RECT_THICKNESS && height >= MIN_SPLIT_RECT_THICKNESS).then_some(Rect {
-        x: first_x,
-        y: first_min_y,
-        width,
-        height,
-    })
+    push_column_band_rect(
+        &mut rects,
+        run_start_x,
+        run_end_x,
+        run_min_y,
+        run_max_y,
+        MIN_SPLIT_RECT_THICKNESS,
+    );
+    (!rects.is_empty()).then_some(rects)
+}
+
+fn push_column_band_rect(
+    rects: &mut Vec<Rect>,
+    start_x: u32,
+    end_x: u32,
+    min_y: u32,
+    max_y: u32,
+    min_thickness: u32,
+) {
+    let width = end_x - start_x + 1;
+    let height = max_y - min_y + 1;
+    if width >= min_thickness && height >= min_thickness {
+        rects.push(Rect {
+            x: start_x,
+            y: min_y,
+            width,
+            height,
+        });
+    }
 }
 
 fn row_span(mask: &[u8], width: u32, height: u32, y: u32) -> Option<(u32, u32, u64)> {
@@ -6700,7 +6814,7 @@ mod tests {
     }
 
     #[test]
-    fn same_color_three_rectangle_overlap_does_not_report_two_rect_candidate() {
+    fn same_color_three_rectangle_overlap_reports_three_rect_candidate() {
         let width = 96;
         let height = 80;
         let mut mask = vec![0; (width * height) as usize];
@@ -6728,8 +6842,22 @@ mod tests {
 
         assert_eq!(
             vectorization.scene_graph.metadata["same_color_verified_split_candidate_count"],
-            0
+            1
         );
+        let candidates = vectorization.scene_graph.metadata["same_color_split_candidates"]
+            .as_array()
+            .unwrap();
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(
+            candidates[0]["candidate_kind"],
+            "same_color_three_rectangle_split"
+        );
+        assert_eq!(
+            candidates[0]["primitive_fit"],
+            "three_axis_aligned_rectangles"
+        );
+        assert_eq!(candidates[0]["status"], "verified_report_only");
+        assert_eq!(candidates[0]["primitives"].as_array().unwrap().len(), 3);
     }
 
     #[test]

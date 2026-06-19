@@ -1837,6 +1837,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                     recovered_same_color_ambiguity_rejected_alternatives,
                 recovered_verified_split_candidate_count:
                     recovered_same_color_verified_split_candidate_count,
+                recovered_split_candidates: recovered_same_color_split_candidates.clone(),
             });
             let expected_export_equivalence = expected_export_equivalence(&bundle.ground_truth);
             let expected_export_equivalence_unions =
@@ -2453,6 +2454,7 @@ struct SmokeSameColorAmbiguityRecord {
     recovered_strategy: Option<String>,
     recovered_rejected_alternatives: Vec<String>,
     recovered_verified_split_candidate_count: usize,
+    recovered_split_candidates: Vec<serde_json::Value>,
 }
 
 impl SmokeSameColorAmbiguityRecord {
@@ -2467,6 +2469,7 @@ impl SmokeSameColorAmbiguityRecord {
             recovered_strategy: None,
             recovered_rejected_alternatives: Vec::new(),
             recovered_verified_split_candidate_count: 0,
+            recovered_split_candidates: Vec::new(),
         }
     }
 }
@@ -2970,6 +2973,8 @@ fn smoke_same_color_ambiguity_summary(
     let mut recovered_rejected_alternatives = BTreeMap::<String, usize>::new();
     let mut recovered_verified_split_candidate_count = 0;
     let mut recovered_verified_split_candidate_case_count = 0;
+    let mut recovered_split_candidate_kinds = BTreeMap::<String, usize>::new();
+    let mut recovered_split_candidate_primitive_fits = BTreeMap::<String, usize>::new();
 
     for record in records {
         if record.skipped {
@@ -2989,6 +2994,24 @@ fn smoke_same_color_ambiguity_summary(
             recovered_verified_split_candidate_case_count += 1;
             recovered_verified_split_candidate_count +=
                 record.recovered_verified_split_candidate_count;
+        }
+        for candidate in &record.recovered_split_candidates {
+            if let Some(kind) = candidate
+                .get("candidate_kind")
+                .and_then(|value| value.as_str())
+            {
+                *recovered_split_candidate_kinds
+                    .entry(kind.to_owned())
+                    .or_default() += 1;
+            }
+            if let Some(primitive_fit) = candidate
+                .get("primitive_fit")
+                .and_then(|value| value.as_str())
+            {
+                *recovered_split_candidate_primitive_fits
+                    .entry(primitive_fit.to_owned())
+                    .or_default() += 1;
+            }
         }
         if let Some(strategy) = &record.expected_strategy {
             *expected_strategies.entry(strategy.clone()).or_default() += 1;
@@ -3045,6 +3068,20 @@ fn smoke_same_color_ambiguity_summary(
             })
         })
         .collect::<Vec<_>>();
+    let summarize_counts = |items: BTreeMap<String, usize>| {
+        items
+            .into_iter()
+            .map(|(name, count)| {
+                serde_json::json!({
+                    "name": name,
+                    "count": count,
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    let recovered_split_candidate_kinds = summarize_counts(recovered_split_candidate_kinds);
+    let recovered_split_candidate_primitive_fits =
+        summarize_counts(recovered_split_candidate_primitive_fits);
 
     serde_json::json!({
         "case_count": records.len(),
@@ -3059,6 +3096,8 @@ fn smoke_same_color_ambiguity_summary(
         "recovered_rejected_alternatives": recovered_rejected_alternatives,
         "recovered_verified_split_candidate_count": recovered_verified_split_candidate_count,
         "recovered_verified_split_candidate_case_count": recovered_verified_split_candidate_case_count,
+        "recovered_split_candidate_kinds": recovered_split_candidate_kinds,
+        "recovered_split_candidate_primitive_fits": recovered_split_candidate_primitive_fits,
     })
 }
 
@@ -6370,6 +6409,11 @@ mod tests {
                     "split_same_color_amodal_rectangles".to_owned(),
                 ],
                 recovered_verified_split_candidate_count: 1,
+                recovered_split_candidates: vec![serde_json::json!({
+                    "candidate_kind": "same_color_two_rectangle_split",
+                    "primitive_fit": "two_axis_aligned_rectangles",
+                    "status": "verified_report_only",
+                })],
             },
             SmokeSameColorAmbiguityRecord {
                 skipped: false,
@@ -6381,6 +6425,7 @@ mod tests {
                 recovered_strategy: None,
                 recovered_rejected_alternatives: Vec::new(),
                 recovered_verified_split_candidate_count: 0,
+                recovered_split_candidates: Vec::new(),
             },
             SmokeSameColorAmbiguityRecord {
                 skipped: false,
@@ -6392,6 +6437,7 @@ mod tests {
                 recovered_strategy: None,
                 recovered_rejected_alternatives: Vec::new(),
                 recovered_verified_split_candidate_count: 0,
+                recovered_split_candidates: Vec::new(),
             },
             SmokeSameColorAmbiguityRecord::skipped(),
         ]);
@@ -6422,6 +6468,19 @@ mod tests {
         assert_eq!(summary["recovered_rejected_alternatives"][0]["count"], 1);
         assert_eq!(summary["recovered_verified_split_candidate_count"], 1);
         assert_eq!(summary["recovered_verified_split_candidate_case_count"], 1);
+        assert_eq!(
+            summary["recovered_split_candidate_kinds"][0]["name"],
+            "same_color_two_rectangle_split"
+        );
+        assert_eq!(summary["recovered_split_candidate_kinds"][0]["count"], 1);
+        assert_eq!(
+            summary["recovered_split_candidate_primitive_fits"][0]["name"],
+            "two_axis_aligned_rectangles"
+        );
+        assert_eq!(
+            summary["recovered_split_candidate_primitive_fits"][0]["count"],
+            1
+        );
     }
 
     #[test]
