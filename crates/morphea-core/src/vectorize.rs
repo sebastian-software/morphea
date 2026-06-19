@@ -7801,6 +7801,57 @@ mod tests {
     }
 
     #[test]
+    fn detects_rectangle_behind_irregular_foreground_polygon_as_layers() {
+        let width = 128;
+        let height = 112;
+        let base_rect = Rect {
+            x: 16,
+            y: 20,
+            width: 96,
+            height: 72,
+        };
+        let foreground_polygon = vec![
+            Point { x: 34, y: 38 },
+            Point { x: 86, y: 30 },
+            Point { x: 92, y: 68 },
+            Point { x: 48, y: 82 },
+        ];
+        let base_fill = [29, 78, 216, 255];
+        let foreground_fill = [249, 115, 22, 255];
+        let raw = rectangle_polygon_overlay_rgba(
+            width,
+            height,
+            base_rect,
+            &foreground_polygon,
+            base_fill,
+            foreground_fill,
+        );
+        let overlay = detect_rectangle_behind_polygon_overlay(&raw, width, height, 0).unwrap();
+        assert_eq!(overlay.base_rect, base_rect);
+        assert_eq!(overlay.foreground_polygon.len(), 4);
+        assert_eq!(overlay.base_fill, base_fill);
+        assert_eq!(overlay.foreground_fill, foreground_fill);
+        assert!(overlay.confidence > 0.99);
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_rectangle_with_foreground_polygon_layer"
+        );
+        assert_eq!(vectorization.path_count, 2);
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "rectangle");
+        assert_eq!(vectorization.scene_graph.nodes[1].kind, "polygon");
+        assert_eq!(
+            vectorization.scene_graph.nodes[1].metadata["point_count"],
+            serde_json::json!(4)
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[1].metadata["construction"],
+            "foreground_polygon"
+        );
+    }
+
+    #[test]
     fn detects_rectangle_behind_foreground_pentagon_as_layers() {
         let width = 128;
         let height = 112;

@@ -24,6 +24,8 @@ repo/runtime foundation
 
 The first implementation milestone is not "PNG in, SVG out." It is deterministic evaluation: Golden fixtures, renderer-based comparison, metrics, and reports. This keeps later vectorization work measurable and prevents visually plausible but structurally poor output from becoming the baseline.
 
+Execution cadence should favor small cohesive batches over mini-step serial work. Once a fixture family or construction policy is clear, promote roughly three related fixtures or one narrow mechanism plus its fixtures together, then run the relevant drift, smoke, render, topology, editability, docs, and formatting gates before committing the batch. Split the batch only when it fails or starts mixing unrelated behavior.
+
 The second sequencing rule is risk-first within reconstruction. The load-bearing bet is amodal layer reconstruction (ADR 0025), not breadth of single-shape primitive recovery. Following the region-first lesson in the [region-graph roadmap](region-graph-reconstruction-roadmap.md) — region and topology correctness before primitive breadth, because technically green primitive output is worthless if the overall scene does not reconstruct (the predecessor stalled at "0/50" rendered-output acceptance) — a narrow end-to-end occlusion slice (M4a) should be proven before widening M3 primitive families or M5 groups.
 
 ## Milestone M0: Repository and Runtime Foundation

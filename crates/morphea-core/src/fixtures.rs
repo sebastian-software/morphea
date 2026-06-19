@@ -765,6 +765,19 @@ fn parse_path_points(data: &str) -> Option<Vec<[f64; 2]>> {
     )
 }
 
+fn points_to_path_data(points: &str) -> Option<String> {
+    let mut path = String::new();
+    for (index, point) in points.split_whitespace().enumerate() {
+        let (x, y) = point.split_once(',')?;
+        if index == 0 {
+            path.push_str(&format!("M{x} {y}"));
+        } else {
+            path.push_str(&format!(" L{x} {y}"));
+        }
+    }
+    (!path.is_empty()).then(|| format!("{path} Z"))
+}
+
 impl PrimitiveFixtureSpec {
     fn source_svg(&self) -> String {
         let body = self.source_body();
@@ -1000,6 +1013,23 @@ impl PrimitiveFixtureSpec {
                 ),
             ];
         }
+        if self.is_foreground_irregular_polygon() {
+            let points = self
+                .foreground_irregular_polygon_points()
+                .expect("foreground irregular polygon points are defined");
+            let polygon_path =
+                points_to_path_data(points).expect("foreground irregular polygon points are valid");
+            let base_body = format!(
+                r##"  <path id="shape_000_visible" fill="#ffffff" fill-rule="evenodd" d="M80 128 H432 V384 H80 Z {polygon_path}"/>"##
+            );
+            let foreground_body = format!(
+                r##"  <polygon id="shape_001_visible" points="{points}" fill="#ffffff"/>"##
+            );
+            return vec![
+                self.mask_svg_for_body(&base_body),
+                self.mask_svg_for_body(&foreground_body),
+            ];
+        }
         if self.primitive_kind == "same_color_overlap_ambiguity" {
             return vec![
                 self.mask_svg_for_body(
@@ -1140,6 +1170,7 @@ impl PrimitiveFixtureSpec {
             || self.primitive_kind == "foreground_offset_hexagon_on_rectangle"
             || self.primitive_kind == "foreground_rotated_rectangle_on_rectangle"
             || self.primitive_kind == "foreground_offset_star_on_rectangle"
+            || self.is_foreground_irregular_polygon()
         {
             vec![(
                 0,
@@ -2298,6 +2329,50 @@ impl PrimitiveFixtureSpec {
             ];
         }
 
+        if self.is_foreground_irregular_polygon() {
+            return vec![
+                ShapeTruth {
+                    shape_id: "shape_000".to_owned(),
+                    kind: "rectangle".to_owned(),
+                    expected_strategy: "amodal-rectangle-under-polygon".to_owned(),
+                    params: [
+                        ("x".to_owned(), serde_json::json!(80.0)),
+                        ("y".to_owned(), serde_json::json!(128.0)),
+                        ("width".to_owned(), serde_json::json!(352.0)),
+                        ("height".to_owned(), serde_json::json!(256.0)),
+                        ("layer_index".to_owned(), serde_json::json!(0)),
+                        ("z_order".to_owned(), serde_json::json!(0)),
+                        ("occluded_by".to_owned(), serde_json::json!(["shape_001"])),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#1d4ed8".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_000.png".to_owned()),
+                    amodal_mask: Some("masks/amodal_shape_000.png".to_owned()),
+                },
+                ShapeTruth {
+                    shape_id: "shape_001".to_owned(),
+                    kind: "polygon".to_owned(),
+                    expected_strategy: "foreground-polygon-layer".to_owned(),
+                    params: [
+                        (
+                            "point_count".to_owned(),
+                            serde_json::json!(self.foreground_irregular_polygon_point_count()),
+                        ),
+                        ("layer_index".to_owned(), serde_json::json!(1)),
+                        ("z_order".to_owned(), serde_json::json!(1)),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#f97316".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_001.png".to_owned()),
+                    amodal_mask: None,
+                },
+            ];
+        }
+
         if self.primitive_kind == "same_color_overlap_ambiguity" {
             return vec![
                 ShapeTruth {
@@ -2864,6 +2939,7 @@ impl PrimitiveFixtureSpec {
             || self.primitive_kind == "foreground_pentagon_on_rectangle"
             || self.primitive_kind == "foreground_hexagon_on_rectangle"
             || self.primitive_kind == "foreground_star_on_rectangle"
+            || self.is_foreground_irregular_polygon()
         {
             vec!["rectangle".to_owned(), "polygon".to_owned()]
         } else if self.is_same_color_overlap_ambiguity() {
@@ -3018,6 +3094,29 @@ impl PrimitiveFixtureSpec {
                 | "same_color_t_overlap_ambiguity"
                 | "same_color_ellipse_overlap_ambiguity"
         )
+    }
+
+    fn is_foreground_irregular_polygon(&self) -> bool {
+        self.primitive_kind == "foreground_irregular_polygon_on_rectangle"
+    }
+
+    fn foreground_irregular_polygon_points(&self) -> Option<&'static str> {
+        match self.fixture_id {
+            "layer-foreground-scalene-triangle-on-rectangle" => Some("184,336 292,168 376,336"),
+            "layer-foreground-skew-quadrilateral-on-rectangle" => {
+                Some("168,192 352,168 384,296 224,336")
+            }
+            "layer-foreground-irregular-pentagon-on-rectangle" => {
+                Some("232,168 368,216 344,344 212,328 152,232")
+            }
+            _ => None,
+        }
+    }
+
+    fn foreground_irregular_polygon_point_count(&self) -> usize {
+        self.foreground_irregular_polygon_points()
+            .map(|points| points.split_whitespace().count())
+            .unwrap_or(0)
     }
 
     fn expected_same_color_split_candidate(&self) -> Option<(&'static str, &'static str)> {
@@ -3223,6 +3322,7 @@ impl PrimitiveFixtureSpec {
             || self.primitive_kind == "foreground_offset_pentagon_on_rectangle"
             || self.primitive_kind == "foreground_offset_hexagon_on_rectangle"
             || self.primitive_kind == "foreground_rotated_rectangle_on_rectangle"
+            || self.primitive_kind == "foreground_irregular_polygon_on_rectangle"
             || self.primitive_kind == "foreground_offset_star_on_rectangle"
             || self.primitive_kind == "foreground_pentagon_on_rectangle"
             || self.primitive_kind == "foreground_hexagon_on_rectangle"
@@ -3239,6 +3339,8 @@ impl PrimitiveFixtureSpec {
             || self.primitive_kind == "foreground_offset_star_on_rectangle"
         {
             6000.0
+        } else if self.primitive_kind == "foreground_irregular_polygon_on_rectangle" {
+            5000.0
         } else if self.primitive_kind == "foreground_circle_on_rectangle"
             || self.primitive_kind == "foreground_circle_on_white_rectangle"
             || self.primitive_kind == "foreground_ellipse_on_rectangle"
@@ -3251,6 +3353,7 @@ impl PrimitiveFixtureSpec {
             || self.primitive_kind == "foreground_offset_pentagon_on_rectangle"
             || self.primitive_kind == "foreground_offset_hexagon_on_rectangle"
             || self.primitive_kind == "foreground_rotated_rectangle_on_rectangle"
+            || self.primitive_kind == "foreground_irregular_polygon_on_rectangle"
             || self.primitive_kind == "foreground_offset_star_on_rectangle"
             || self.primitive_kind == "foreground_pentagon_on_rectangle"
             || self.primitive_kind == "foreground_hexagon_on_rectangle"
@@ -3438,6 +3541,45 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             family: "layer_foreground",
             svg_body: r##"  <rect id="shape_000" x="80" y="128" width="352" height="256" fill="#1d4ed8"/>
   <polygon id="shape_001" points="242,171 356,237 318,313 204,247" fill="#f97316"/>"##,
+            palette: &["#1d4ed8", "#f97316"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-foreground-scalene-triangle-on-rectangle",
+            title: "Scalene Triangle Foreground on Rectangle Layer",
+            primitive_kind: "foreground_irregular_polygon_on_rectangle",
+            family: "layer_foreground",
+            svg_body: r##"  <rect id="shape_000" x="80" y="128" width="352" height="256" fill="#1d4ed8"/>
+  <polygon id="shape_001" points="184,336 292,168 376,336" fill="#f97316"/>"##,
+            palette: &["#1d4ed8", "#f97316"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-foreground-skew-quadrilateral-on-rectangle",
+            title: "Skew Quadrilateral Foreground on Rectangle Layer",
+            primitive_kind: "foreground_irregular_polygon_on_rectangle",
+            family: "layer_foreground",
+            svg_body: r##"  <rect id="shape_000" x="80" y="128" width="352" height="256" fill="#1d4ed8"/>
+  <polygon id="shape_001" points="168,192 352,168 384,296 224,336" fill="#f97316"/>"##,
+            palette: &["#1d4ed8", "#f97316"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-foreground-irregular-pentagon-on-rectangle",
+            title: "Irregular Pentagon Foreground on Rectangle Layer",
+            primitive_kind: "foreground_irregular_polygon_on_rectangle",
+            family: "layer_foreground",
+            svg_body: r##"  <rect id="shape_000" x="80" y="128" width="352" height="256" fill="#1d4ed8"/>
+  <polygon id="shape_001" points="232,168 368,216 344,344 212,328 152,232" fill="#f97316"/>"##,
             palette: &["#1d4ed8", "#f97316"],
             fill: None,
             stroke: None,
@@ -4780,7 +4922,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 95);
+        assert_eq!(summary.fixture_count, 98);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
