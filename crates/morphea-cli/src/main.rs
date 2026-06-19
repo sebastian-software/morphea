@@ -1820,6 +1820,12 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 );
             let recovered_same_color_split_candidates =
                 recovered_same_color_split_candidates(&result.scene_metadata);
+            let recovered_same_color_split_candidate_policy =
+                recovered_same_color_split_candidate_policy(&result.scene_metadata);
+            let recovered_same_color_selected_construction =
+                recovered_same_color_selected_construction(&result.scene_metadata);
+            let exported_same_color_split_node_count =
+                exported_same_color_split_node_count(&result.scene_nodes);
             let recovered_same_color_verified_split_candidate_count =
                 recovered_same_color_split_candidates.len();
             let matched_same_color_split_candidate_count = matched_same_color_split_candidates(
@@ -1856,6 +1862,9 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 recovered_verified_split_candidate_count:
                     recovered_same_color_verified_split_candidate_count,
                 recovered_split_candidates: recovered_same_color_split_candidates.clone(),
+                recovered_export_policy: recovered_same_color_split_candidate_policy,
+                recovered_selected_construction: recovered_same_color_selected_construction,
+                exported_same_color_split_node_count,
                 matched_split_candidate_count: matched_same_color_split_candidate_count,
                 split_candidate_recovery: same_color_split_candidate_recovery,
                 report_only_export_policy_recovery: same_color_report_only_export_policy_recovery,
@@ -2495,6 +2504,9 @@ struct SmokeSameColorAmbiguityRecord {
     recovered_rejected_alternatives: Vec<String>,
     recovered_verified_split_candidate_count: usize,
     recovered_split_candidates: Vec<serde_json::Value>,
+    recovered_export_policy: Option<String>,
+    recovered_selected_construction: Option<String>,
+    exported_same_color_split_node_count: usize,
     matched_split_candidate_count: usize,
     split_candidate_recovery: f64,
     report_only_export_policy_recovery: f64,
@@ -2514,6 +2526,9 @@ impl SmokeSameColorAmbiguityRecord {
             recovered_rejected_alternatives: Vec::new(),
             recovered_verified_split_candidate_count: 0,
             recovered_split_candidates: Vec::new(),
+            recovered_export_policy: None,
+            recovered_selected_construction: None,
+            exported_same_color_split_node_count: 0,
             matched_split_candidate_count: 0,
             split_candidate_recovery: 1.0,
             report_only_export_policy_recovery: 1.0,
@@ -3030,6 +3045,10 @@ fn smoke_same_color_ambiguity_summary(
     let mut recovered_verified_split_candidate_case_count = 0;
     let mut recovered_split_candidate_kinds = BTreeMap::<String, usize>::new();
     let mut recovered_split_candidate_primitive_fits = BTreeMap::<String, usize>::new();
+    let mut recovered_export_policies = BTreeMap::<String, usize>::new();
+    let mut recovered_selected_constructions = BTreeMap::<String, usize>::new();
+    let mut exported_same_color_split_node_count = 0;
+    let mut cases_with_exported_same_color_split_count = 0;
 
     for record in records {
         if record.skipped {
@@ -3063,6 +3082,18 @@ fn smoke_same_color_ambiguity_summary(
             recovered_verified_split_candidate_case_count += 1;
             recovered_verified_split_candidate_count +=
                 record.recovered_verified_split_candidate_count;
+        }
+        if let Some(policy) = &record.recovered_export_policy {
+            *recovered_export_policies.entry(policy.clone()).or_default() += 1;
+        }
+        if let Some(construction) = &record.recovered_selected_construction {
+            *recovered_selected_constructions
+                .entry(construction.clone())
+                .or_default() += 1;
+        }
+        if record.exported_same_color_split_node_count > 0 {
+            cases_with_exported_same_color_split_count += 1;
+            exported_same_color_split_node_count += record.exported_same_color_split_node_count;
         }
         for candidate in &record.expected_split_candidates {
             if let Some(kind) = candidate
@@ -3172,6 +3203,8 @@ fn smoke_same_color_ambiguity_summary(
     let recovered_split_candidate_kinds = summarize_counts(recovered_split_candidate_kinds);
     let recovered_split_candidate_primitive_fits =
         summarize_counts(recovered_split_candidate_primitive_fits);
+    let recovered_export_policies = summarize_counts(recovered_export_policies);
+    let recovered_selected_constructions = summarize_counts(recovered_selected_constructions);
 
     serde_json::json!({
         "case_count": records.len(),
@@ -3199,6 +3232,10 @@ fn smoke_same_color_ambiguity_summary(
         "recovered_verified_split_candidate_case_count": recovered_verified_split_candidate_case_count,
         "recovered_split_candidate_kinds": recovered_split_candidate_kinds,
         "recovered_split_candidate_primitive_fits": recovered_split_candidate_primitive_fits,
+        "recovered_export_policies": recovered_export_policies,
+        "recovered_selected_constructions": recovered_selected_constructions,
+        "exported_same_color_split_node_count": exported_same_color_split_node_count,
+        "cases_with_exported_same_color_split_count": cases_with_exported_same_color_split_count,
     })
 }
 
@@ -4703,18 +4740,15 @@ fn same_color_report_only_export_policy_recovery(
         return 1.0;
     }
 
-    let scene_records_report_only_policy = scene_metadata
-        .get("same_color_split_candidate_policy")
-        .and_then(|value| value.as_str())
-        == Some("report_only_visible_union_export")
-        && scene_metadata
-            .get("selected_construction")
-            .and_then(|value| value.as_str())
-            == Some("visible_union")
-        && scene_metadata
-            .get("ambiguity_strategy")
-            .and_then(|value| value.as_str())
-            == Some("fallback_visible_union");
+    let scene_records_report_only_policy =
+        recovered_same_color_split_candidate_policy(scene_metadata).as_deref()
+            == Some("report_only_visible_union_export")
+            && recovered_same_color_selected_construction(scene_metadata).as_deref()
+                == Some("visible_union")
+            && scene_metadata
+                .get("ambiguity_strategy")
+                .and_then(|value| value.as_str())
+                == Some("fallback_visible_union");
     let visible_union_node_count = scene_nodes
         .iter()
         .filter(|node| {
@@ -4729,14 +4763,7 @@ fn same_color_report_only_export_policy_recovery(
                     == Some("visible_union_fallback")
         })
         .count();
-    let exports_same_color_split = scene_nodes.iter().any(|node| {
-        matches!(
-            node.metadata
-                .get("construction")
-                .and_then(|value| value.as_str()),
-            Some("same_color_split" | "split_same_color_amodal_rectangles")
-        )
-    });
+    let exported_same_color_split_node_count = exported_same_color_split_node_count(scene_nodes);
     let recovered_candidates_stay_report_only = !recovered_candidates.is_empty()
         && recovered_candidates.iter().all(|candidate| {
             candidate.get("status").and_then(|value| value.as_str()) == Some("verified_report_only")
@@ -4756,13 +4783,41 @@ fn same_color_report_only_export_policy_recovery(
 
     if scene_records_report_only_policy
         && visible_union_node_count == 1
-        && !exports_same_color_split
+        && exported_same_color_split_node_count == 0
         && recovered_candidates_stay_report_only
     {
         1.0
     } else {
         0.0
     }
+}
+
+fn recovered_same_color_split_candidate_policy(scene_metadata: &Metadata) -> Option<String> {
+    scene_metadata
+        .get("same_color_split_candidate_policy")
+        .and_then(|value| value.as_str())
+        .map(str::to_owned)
+}
+
+fn recovered_same_color_selected_construction(scene_metadata: &Metadata) -> Option<String> {
+    scene_metadata
+        .get("selected_construction")
+        .and_then(|value| value.as_str())
+        .map(str::to_owned)
+}
+
+fn exported_same_color_split_node_count(scene_nodes: &[SceneNode]) -> usize {
+    scene_nodes
+        .iter()
+        .filter(|node| {
+            matches!(
+                node.metadata
+                    .get("construction")
+                    .and_then(|value| value.as_str()),
+                Some("same_color_split" | "split_same_color_amodal_rectangles")
+            )
+        })
+        .count()
 }
 
 fn recovered_same_color_ambiguity_strategy(scene_metadata: &Metadata) -> Option<String> {
@@ -6650,6 +6705,15 @@ mod tests {
             Some("fallback_visible_union")
         );
         assert_eq!(
+            recovered_same_color_split_candidate_policy(&scene_metadata).as_deref(),
+            Some("report_only_visible_union_export")
+        );
+        assert_eq!(
+            recovered_same_color_selected_construction(&scene_metadata).as_deref(),
+            Some("visible_union")
+        );
+        assert_eq!(exported_same_color_split_node_count(&recovered), 0);
+        assert_eq!(
             recovered_same_color_ambiguity_rejected_alternatives(&scene_metadata, &recovered),
             vec!["split_same_color_amodal_rectangles".to_owned()]
         );
@@ -6727,6 +6791,9 @@ mod tests {
                     "primitive_fit": "two_axis_aligned_rectangles",
                     "status": "verified_report_only",
                 })],
+                recovered_export_policy: Some("report_only_visible_union_export".to_owned()),
+                recovered_selected_construction: Some("visible_union".to_owned()),
+                exported_same_color_split_node_count: 0,
                 matched_split_candidate_count: 1,
                 split_candidate_recovery: 1.0,
                 report_only_export_policy_recovery: 1.0,
@@ -6747,6 +6814,9 @@ mod tests {
                 recovered_rejected_alternatives: Vec::new(),
                 recovered_verified_split_candidate_count: 0,
                 recovered_split_candidates: Vec::new(),
+                recovered_export_policy: Some("report_only_visible_union_export".to_owned()),
+                recovered_selected_construction: Some("same_color_split".to_owned()),
+                exported_same_color_split_node_count: 1,
                 matched_split_candidate_count: 0,
                 split_candidate_recovery: 0.0,
                 report_only_export_policy_recovery: 0.0,
@@ -6763,6 +6833,9 @@ mod tests {
                 recovered_rejected_alternatives: Vec::new(),
                 recovered_verified_split_candidate_count: 0,
                 recovered_split_candidates: Vec::new(),
+                recovered_export_policy: None,
+                recovered_selected_construction: None,
+                exported_same_color_split_node_count: 0,
                 matched_split_candidate_count: 0,
                 split_candidate_recovery: 1.0,
                 report_only_export_policy_recovery: 1.0,
@@ -6803,6 +6876,23 @@ mod tests {
         assert_eq!(summary["expected_report_only_export_policy_case_count"], 2);
         assert_eq!(summary["passed_report_only_export_policy_case_count"], 1);
         assert_eq!(summary["failed_report_only_export_policy_case_count"], 1);
+        assert_eq!(
+            summary["recovered_export_policies"][0]["name"],
+            "report_only_visible_union_export"
+        );
+        assert_eq!(summary["recovered_export_policies"][0]["count"], 2);
+        assert_eq!(
+            summary["recovered_selected_constructions"][0]["name"],
+            "same_color_split"
+        );
+        assert_eq!(summary["recovered_selected_constructions"][0]["count"], 1);
+        assert_eq!(
+            summary["recovered_selected_constructions"][1]["name"],
+            "visible_union"
+        );
+        assert_eq!(summary["recovered_selected_constructions"][1]["count"], 1);
+        assert_eq!(summary["exported_same_color_split_node_count"], 1);
+        assert_eq!(summary["cases_with_exported_same_color_split_count"], 1);
         assert_eq!(
             summary["expected_split_candidate_kinds"][0]["name"],
             "same_color_three_rectangle_split"
