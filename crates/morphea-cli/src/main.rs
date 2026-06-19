@@ -791,7 +791,7 @@ a:hover { text-decoration: underline; }
     );
     html.push_str("</section>\n");
     push_report_demo_family_chips(&mut html, demo_gallery_summary);
-    html.push_str("<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th>timing</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">families</th><th class=\"num\">failed cases</th><th class=\"num\">failed gates</th><th>compatibility</th><th>construction</th><th>reconstruction</th><th>gate checks</th><th>artifacts</th></tr></thead>\n<tbody>\n");
+    html.push_str("<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th>timing</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">families</th><th class=\"num\">failed cases</th><th class=\"num\">failed gates</th><th>compatibility</th><th>construction</th><th>reconstruction</th><th>same color</th><th>gate checks</th><th>artifacts</th></tr></thead>\n<tbody>\n");
 
     if let Some(phases) = report.get("phases").and_then(serde_json::Value::as_array) {
         for phase in phases {
@@ -830,6 +830,7 @@ a:hover { text-decoration: underline; }
             push_report_compatibility_summary(&mut html, summary);
             push_report_construction_summary(&mut html, summary);
             push_report_reconstruction_summaries(&mut html, summary);
+            push_report_same_color_ambiguity_summary(&mut html, summary);
             push_report_gate_summary(&mut html, summary);
             html.push_str("<td><div class=\"links\">");
             push_report_link(&mut html, output, phase.get("report"), "report");
@@ -1127,6 +1128,125 @@ fn push_report_reconstruction_summaries(html: &mut String, summary: Option<&serd
     html.push_str("</ul></details></td>");
 }
 
+fn push_report_same_color_ambiguity_summary(
+    html: &mut String,
+    summary: Option<&serde_json::Value>,
+) {
+    let Some(same_color_summary) =
+        summary.and_then(|summary| summary.get("same_color_ambiguity_summary"))
+    else {
+        html.push_str("<td>n/a</td>");
+        return;
+    };
+
+    let recovered_case_count =
+        deterministic_report_display_value(same_color_summary.get("recovered_case_count"));
+    let expected_case_count =
+        deterministic_report_display_value(same_color_summary.get("expected_case_count"));
+    let missed_case_count =
+        deterministic_report_display_value(same_color_summary.get("missed_case_count"));
+    html.push_str(&format!(
+        "<td><details><summary>{} / {} cases, {} missed</summary>",
+        escape_html(&recovered_case_count),
+        escape_html(&expected_case_count),
+        escape_html(&missed_case_count)
+    ));
+    html.push_str("<ul class=\"detail-list\">");
+    html.push_str(&format!(
+        "<li>source shapes: {}</li>",
+        escape_html(&deterministic_report_display_value(
+            same_color_summary.get("expected_source_shape_count")
+        ))
+    ));
+    html.push_str(&format!(
+        "<li>split candidates: {} / {}, {} missed</li>",
+        escape_html(&deterministic_report_display_value(
+            same_color_summary.get("matched_split_candidate_count")
+        )),
+        escape_html(&deterministic_report_display_value(
+            same_color_summary.get("expected_split_candidate_count")
+        )),
+        escape_html(&deterministic_report_display_value(
+            same_color_summary.get("missed_split_candidate_count")
+        ))
+    ));
+    html.push_str(&format!(
+        "<li>report-only export policy: {} / {} cases, {} failed</li>",
+        escape_html(&deterministic_report_display_value(
+            same_color_summary.get("passed_report_only_export_policy_case_count")
+        )),
+        escape_html(&deterministic_report_display_value(
+            same_color_summary.get("expected_report_only_export_policy_case_count")
+        )),
+        escape_html(&deterministic_report_display_value(
+            same_color_summary.get("failed_report_only_export_policy_case_count")
+        ))
+    ));
+    html.push_str(&format!(
+        "<li>verified split candidates: {} across {} cases</li>",
+        escape_html(&deterministic_report_display_value(
+            same_color_summary.get("recovered_verified_split_candidate_count")
+        )),
+        escape_html(&deterministic_report_display_value(
+            same_color_summary.get("recovered_verified_split_candidate_case_count")
+        ))
+    ));
+    html.push_str(&format!(
+        "<li>exported same-color split nodes: {} across {} cases</li>",
+        escape_html(&deterministic_report_display_value(
+            same_color_summary.get("exported_same_color_split_node_count")
+        )),
+        escape_html(&deterministic_report_display_value(
+            same_color_summary.get("cases_with_exported_same_color_split_count")
+        ))
+    ));
+    push_report_same_color_ambiguity_kinds(html, same_color_summary.get("ambiguity_kinds"));
+    push_report_named_counts(
+        html,
+        "expected strategy",
+        same_color_summary.get("expected_strategies"),
+    );
+    push_report_named_counts(
+        html,
+        "recovered strategy",
+        same_color_summary.get("recovered_strategies"),
+    );
+    push_report_named_counts(
+        html,
+        "export policy",
+        same_color_summary.get("recovered_export_policies"),
+    );
+    push_report_named_counts(
+        html,
+        "selected",
+        same_color_summary.get("recovered_selected_constructions"),
+    );
+    push_report_named_counts(
+        html,
+        "rejected",
+        same_color_summary.get("recovered_rejected_alternatives"),
+    );
+    html.push_str("</ul></details></td>");
+}
+
+fn push_report_same_color_ambiguity_kinds(html: &mut String, records: Option<&serde_json::Value>) {
+    let Some(records) = records.and_then(serde_json::Value::as_array) else {
+        return;
+    };
+    for record in records {
+        let name = deterministic_report_display_value(record.get("name"));
+        let case_count = deterministic_report_display_value(record.get("case_count"));
+        let source_shape_count =
+            deterministic_report_display_value(record.get("source_shape_count"));
+        html.push_str(&format!(
+            "<li>ambiguity: {} ({} cases, {} source shapes)</li>",
+            escape_html(&name),
+            escape_html(&case_count),
+            escape_html(&source_shape_count)
+        ));
+    }
+}
+
 fn push_report_gate_summary(html: &mut String, summary: Option<&serde_json::Value>) {
     let Some(gate_summary) = summary.and_then(|summary| summary.get("gate_summary")) else {
         html.push_str("<td>n/a</td>");
@@ -1254,6 +1374,7 @@ fn deterministic_smoke_phase_summary(report: &serde_json::Value) -> serde_json::
     for key in [
         "amodal_summary",
         "layer_order_summary",
+        "same_color_ambiguity_summary",
         "export_equivalence_summary",
     ] {
         if let Some(value) = report.get(key) {
@@ -6332,6 +6453,45 @@ mod tests {
                 "expected_union_count": 8,
                 "recovered_union_count": 8,
             },
+            "same_color_ambiguity_summary": {
+                "case_count": 227,
+                "skipped_count": 10,
+                "expected_case_count": 8,
+                "recovered_case_count": 8,
+                "missed_case_count": 0,
+                "expected_source_shape_count": 16,
+                "expected_split_candidate_count": 8,
+                "matched_split_candidate_count": 8,
+                "missed_split_candidate_count": 0,
+                "expected_split_candidate_case_count": 8,
+                "matched_split_candidate_case_count": 8,
+                "missed_split_candidate_case_count": 0,
+                "expected_report_only_export_policy_case_count": 8,
+                "passed_report_only_export_policy_case_count": 8,
+                "failed_report_only_export_policy_case_count": 0,
+                "recovered_verified_split_candidate_count": 8,
+                "recovered_verified_split_candidate_case_count": 8,
+                "exported_same_color_split_node_count": 0,
+                "cases_with_exported_same_color_split_count": 0,
+                "ambiguity_kinds": [
+                    {"name": "same_color_overlap", "case_count": 8, "source_shape_count": 16},
+                ],
+                "expected_strategies": [
+                    {"name": "visible_union", "count": 8},
+                ],
+                "recovered_strategies": [
+                    {"name": "visible_union", "count": 8},
+                ],
+                "recovered_export_policies": [
+                    {"name": "report_only_visible_union", "count": 8},
+                ],
+                "recovered_selected_constructions": [
+                    {"name": "same_color_visible_union", "count": 8},
+                ],
+                "recovered_rejected_alternatives": [
+                    {"name": "same_color_split", "count": 8},
+                ],
+            },
             "gate_summary": {
                 "failed_gate_count": 2,
                 "gate_count": 18,
@@ -6406,6 +6566,14 @@ mod tests {
         assert_eq!(summary["layer_order_summary"]["matched_layer_count"], 104);
         assert_eq!(
             summary["export_equivalence_summary"]["recovered_union_count"],
+            8
+        );
+        assert_eq!(
+            summary["same_color_ambiguity_summary"]["matched_split_candidate_count"],
+            8
+        );
+        assert_eq!(
+            summary["same_color_ambiguity_summary"]["passed_report_only_export_policy_case_count"],
             8
         );
         assert_eq!(summary["failed_gate_count"], 2);
@@ -6538,6 +6706,33 @@ mod tests {
                         "recovered_case_count": 8,
                         "missed_case_count": 0,
                     },
+                    "same_color_ambiguity_summary": {
+                        "case_count": 227,
+                        "skipped_count": 10,
+                        "expected_case_count": 8,
+                        "recovered_case_count": 8,
+                        "missed_case_count": 0,
+                        "expected_source_shape_count": 16,
+                        "expected_split_candidate_count": 8,
+                        "matched_split_candidate_count": 8,
+                        "missed_split_candidate_count": 0,
+                        "expected_report_only_export_policy_case_count": 8,
+                        "passed_report_only_export_policy_case_count": 8,
+                        "failed_report_only_export_policy_case_count": 0,
+                        "recovered_verified_split_candidate_count": 8,
+                        "recovered_verified_split_candidate_case_count": 8,
+                        "exported_same_color_split_node_count": 0,
+                        "cases_with_exported_same_color_split_count": 0,
+                        "ambiguity_kinds": [
+                            {"name": "same_color_overlap", "case_count": 8, "source_shape_count": 16},
+                        ],
+                        "recovered_export_policies": [
+                            {"name": "report_only_visible_union", "count": 8},
+                        ],
+                        "recovered_selected_constructions": [
+                            {"name": "same_color_visible_union", "count": 8},
+                        ],
+                    },
                     "family_summary": [
                         {"family": "mark", "fixture_count": 32, "case_count": 64, "passed_count": 64, "failed_count": 0, "skipped_count": 0},
                         {"family": "stroke", "fixture_count": 24, "case_count": 48, "passed_count": 48, "failed_count": 0, "skipped_count": 0},
@@ -6641,6 +6836,14 @@ mod tests {
         );
         assert_eq!(
             phases[4]["summary"]["export_equivalence_summary"]["recovered_case_count"],
+            8
+        );
+        assert_eq!(
+            phases[4]["summary"]["same_color_ambiguity_summary"]["recovered_case_count"],
+            8
+        );
+        assert_eq!(
+            phases[4]["summary"]["same_color_ambiguity_summary"]["matched_split_candidate_count"],
             8
         );
         assert_eq!(phases[4]["summary"]["family_summary"][0]["family"], "mark");
@@ -6791,6 +6994,42 @@ mod tests {
                 "recovered_case_count": 8,
                 "missed_case_count": 0,
             },
+            "same_color_ambiguity_summary": {
+                "case_count": 227,
+                "skipped_count": 10,
+                "expected_case_count": 8,
+                "recovered_case_count": 8,
+                "missed_case_count": 0,
+                "expected_source_shape_count": 16,
+                "expected_split_candidate_count": 8,
+                "matched_split_candidate_count": 8,
+                "missed_split_candidate_count": 0,
+                "expected_report_only_export_policy_case_count": 8,
+                "passed_report_only_export_policy_case_count": 8,
+                "failed_report_only_export_policy_case_count": 0,
+                "recovered_verified_split_candidate_count": 8,
+                "recovered_verified_split_candidate_case_count": 8,
+                "exported_same_color_split_node_count": 0,
+                "cases_with_exported_same_color_split_count": 0,
+                "ambiguity_kinds": [
+                    {"name": "same_color_overlap", "case_count": 8, "source_shape_count": 16},
+                ],
+                "expected_strategies": [
+                    {"name": "visible_union", "count": 8},
+                ],
+                "recovered_strategies": [
+                    {"name": "visible_union", "count": 8},
+                ],
+                "recovered_export_policies": [
+                    {"name": "report_only_visible_union", "count": 8},
+                ],
+                "recovered_selected_constructions": [
+                    {"name": "same_color_visible_union", "count": 8},
+                ],
+                "recovered_rejected_alternatives": [
+                    {"name": "same_color_split", "count": 8},
+                ],
+            },
             "gate_summary": {
                 "failed_gate_count": 0,
                 "gate_count": 2,
@@ -6880,6 +7119,18 @@ mod tests {
         assert!(html.contains("<li>amodal: 52 / 52 cases, 0 missed</li>"));
         assert!(html.contains("<li>layer order: 52 / 52 cases, 0 missed</li>"));
         assert!(html.contains("<li>export equivalence: 8 / 8 cases, 0 missed</li>"));
+        assert!(html.contains("<th>same color</th>"));
+        assert!(html.contains("<summary>8 / 8 cases, 0 missed</summary>"));
+        assert!(html.contains("<li>split candidates: 8 / 8, 0 missed</li>"));
+        assert!(html.contains("<li>report-only export policy: 8 / 8 cases, 0 failed</li>"));
+        assert!(html.contains("<li>verified split candidates: 8 across 8 cases</li>"));
+        assert!(html.contains("<li>exported same-color split nodes: 0 across 0 cases</li>"));
+        assert!(
+            html.contains("<li>ambiguity: same_color_overlap (8 cases, 16 source shapes)</li>")
+        );
+        assert!(html.contains("<li>export policy: report_only_visible_union (8)</li>"));
+        assert!(html.contains("<li>selected: same_color_visible_union (8)</li>"));
+        assert!(html.contains("<li>rejected: same_color_split (8)</li>"));
         assert!(html.contains("<summary>2 checks, 222 records, 1 failed</summary>"));
         assert!(html.contains(
             "<li class=\"gate-failed\">render_pixel_error: 111 cases, 110 passed, 1 failed, 0 skipped</li>"

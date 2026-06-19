@@ -1104,6 +1104,12 @@ amodal, layer-order, and export-equivalence reconstruction summaries from
 case totals in one compact section beside timing, compatibility, construction,
 and gate details.
 
+Current status update: deterministic smoke phase summaries now also mirror the
+`vectorize smoke` same-color ambiguity summary. The deterministic HTML report
+shows expected/recovered ambiguity cases, matched split candidates, report-only
+export-policy cases, verified split candidates, and exported same-color split
+nodes beside the existing reconstruction and gate details.
+
 Current status update: Smoke `batch_report.json` artifacts now include
 `engine_version` plus a `producer` block naming the CLI producer and version.
 This keeps CI/API consumers from having to infer which executable produced a
