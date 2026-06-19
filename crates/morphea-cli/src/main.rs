@@ -3127,11 +3127,14 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let review_index = write_vectorize_smoke_index(
         &args.output,
         args.profile,
-        &batch_report,
-        &compatibility_sample,
-        &compatibility_sample_summary,
-        &demo_gallery,
-        &demo_gallery_summary,
+        passed,
+        VectorizeSmokeIndexArtifacts {
+            batch_report: &batch_report,
+            compatibility_sample: &compatibility_sample,
+            compatibility_sample_summary: &compatibility_sample_summary,
+            demo_gallery: &demo_gallery,
+            demo_gallery_summary: &demo_gallery_summary,
+        },
     )?;
     let primitive_summary =
         smoke_recovery_metric_summary(&results, "primitive_recovery", min_primitive_recovery);
@@ -4662,29 +4665,36 @@ fn vectorize_compatibility_sample_summary(
     })
 }
 
+struct VectorizeSmokeIndexArtifacts<'a> {
+    batch_report: &'a Path,
+    compatibility_sample: &'a Path,
+    compatibility_sample_summary: &'a serde_json::Value,
+    demo_gallery: &'a Path,
+    demo_gallery_summary: &'a serde_json::Value,
+}
+
 fn write_vectorize_smoke_index(
     output: &Path,
     profile: VectorizeProfile,
-    batch_report: &Path,
-    compatibility_sample: &Path,
-    compatibility_sample_summary: &serde_json::Value,
-    demo_gallery: &Path,
-    demo_gallery_summary: &serde_json::Value,
+    passed: bool,
+    artifacts: VectorizeSmokeIndexArtifacts<'_>,
 ) -> anyhow::Result<PathBuf> {
     let path = output.join("index.html");
-    let batch_report_href = vectorize_output_relative_link(output, batch_report);
-    let compatibility_sample_href = vectorize_output_relative_link(output, compatibility_sample);
-    let demo_gallery_href = vectorize_output_relative_link(output, demo_gallery);
+    let batch_report_href = vectorize_output_relative_link(output, artifacts.batch_report);
+    let compatibility_sample_href =
+        vectorize_output_relative_link(output, artifacts.compatibility_sample);
+    let demo_gallery_href = vectorize_output_relative_link(output, artifacts.demo_gallery);
     let compatibility_sample_count = summary_fraction(
-        compatibility_sample_summary,
+        artifacts.compatibility_sample_summary,
         "shown_sample_count",
         "available_sample_count",
     );
     let demo_sample_count = summary_fraction(
-        demo_gallery_summary,
+        artifacts.demo_gallery_summary,
         "selected_sample_count",
         "available_sample_count",
     );
+    let status = if passed { "passed" } else { "failed" };
     let mut html = String::from(
         r#"<!doctype html>
 <html lang="en">
@@ -4719,17 +4729,32 @@ h1 { font-size: 24px; margin: 0 0 6px; }
         escape_html(&cli_report_provenance_label())
     ));
     html.push_str("<main>\n<section class=\"overview\" aria-label=\"Smoke review summary\">\n");
+    push_demo_stat(&mut html, "status", status.to_owned());
     push_demo_stat(&mut html, "compat shown", compatibility_sample_count);
     push_demo_stat(
         &mut html,
         "compat passed",
-        deterministic_report_display_value(compatibility_sample_summary.get("passed_count")),
+        deterministic_report_display_value(
+            artifacts.compatibility_sample_summary.get("passed_count"),
+        ),
+    );
+    push_demo_stat(
+        &mut html,
+        "compat failed",
+        deterministic_report_display_value(
+            artifacts.compatibility_sample_summary.get("failed_count"),
+        ),
     );
     push_demo_stat(&mut html, "demo selected", demo_sample_count);
     push_demo_stat(
         &mut html,
         "demo passed",
-        deterministic_report_display_value(demo_gallery_summary.get("passed_count")),
+        deterministic_report_display_value(artifacts.demo_gallery_summary.get("passed_count")),
+    );
+    push_demo_stat(
+        &mut html,
+        "demo failed",
+        deterministic_report_display_value(artifacts.demo_gallery_summary.get("failed_count")),
     );
     html.push_str("</section>\n<section class=\"links\" aria-label=\"Smoke artifacts\">\n");
     html.push_str(&format!(
@@ -8299,21 +8324,27 @@ mod tests {
         let path = write_vectorize_smoke_index(
             &dir,
             VectorizeProfile::Editable,
-            &batch_report,
-            &compatibility_sample,
-            &compatibility_sample_summary,
-            &demo_gallery,
-            &demo_gallery_summary,
+            true,
+            VectorizeSmokeIndexArtifacts {
+                batch_report: &batch_report,
+                compatibility_sample: &compatibility_sample,
+                compatibility_sample_summary: &compatibility_sample_summary,
+                demo_gallery: &demo_gallery,
+                demo_gallery_summary: &demo_gallery_summary,
+            },
         )
         .unwrap();
 
         assert_eq!(path, dir.join("index.html"));
         let html = fs::read_to_string(&path).unwrap();
         assert!(html.contains("Morphea editable_conservative Vectorize Smoke Review"));
+        assert!(html.contains("<dt>status</dt><dd>passed</dd>"));
         assert!(html.contains("<dt>compat shown</dt><dd>24 / 217</dd>"));
         assert!(html.contains("<dt>compat passed</dt><dd>24</dd>"));
+        assert!(html.contains("<dt>compat failed</dt><dd>0</dd>"));
         assert!(html.contains("<dt>demo selected</dt><dd>30 / 217</dd>"));
         assert!(html.contains("<dt>demo passed</dt><dd>30</dd>"));
+        assert!(html.contains("<dt>demo failed</dt><dd>0</dd>"));
         assert!(html.contains("href=\"batch_report.json\""));
         assert!(html.contains("href=\"compatibility_sample.html\""));
         assert!(html.contains("href=\"demo_gallery.html\""));
