@@ -1661,34 +1661,91 @@ fn polyline_stroke_vectorization(
         rgba_to_css(stroke_color),
         format_number(stroke.width),
     );
+    let mut node = scene_node_with_metadata(
+        "node_000",
+        "stroke",
+        [
+            ("point_count", serde_json::json!(stroke.points.len())),
+            ("stroke_width", serde_json::json!(stroke.width)),
+            ("linecap", serde_json::json!("round")),
+            ("linejoin", serde_json::json!("round")),
+            (
+                "centerline_points",
+                serde_json::json!(
+                    stroke
+                        .points
+                        .iter()
+                        .map(|(x, y)| serde_json::json!([x, y]))
+                        .collect::<Vec<_>>()
+                ),
+            ),
+        ],
+    );
+    if let Some(symmetry) = polyline_vertical_reflection_symmetry(stroke) {
+        node.metadata
+            .insert("symmetry_candidate".to_owned(), serde_json::json!(true));
+        node.metadata.insert(
+            "symmetry_kind".to_owned(),
+            serde_json::json!("vertical_reflection"),
+        );
+        node.metadata.insert(
+            "symmetry_axis_x".to_owned(),
+            serde_json::json!(symmetry.axis_x),
+        );
+        node.metadata.insert(
+            "symmetry_point_pairs".to_owned(),
+            serde_json::json!(symmetry.point_pairs),
+        );
+    }
     BaselineVectorization {
         svg,
         path_count: 1,
         node_count: stroke.points.len() as u32,
-        scene_graph: scene_graph(
-            "editable_polyline_stroke",
-            vec![scene_node_with_metadata(
-                "node_000",
-                "stroke",
-                [
-                    ("point_count", serde_json::json!(stroke.points.len())),
-                    ("stroke_width", serde_json::json!(stroke.width)),
-                    ("linecap", serde_json::json!("round")),
-                    ("linejoin", serde_json::json!("round")),
-                    (
-                        "centerline_points",
-                        serde_json::json!(
-                            stroke
-                                .points
-                                .iter()
-                                .map(|(x, y)| serde_json::json!([x, y]))
-                                .collect::<Vec<_>>()
-                        ),
-                    ),
-                ],
-            )],
-        ),
+        scene_graph: scene_graph("editable_polyline_stroke", vec![node]),
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct PolylineSymmetry {
+    axis_x: f64,
+    point_pairs: usize,
+}
+
+fn polyline_vertical_reflection_symmetry(stroke: &PolylineStroke) -> Option<PolylineSymmetry> {
+    if stroke.points.len() < 3 {
+        return None;
+    }
+
+    let mut axis_x: Option<f64> = None;
+    let point_pairs = stroke.points.len() / 2;
+    for index in 0..point_pairs {
+        let left = stroke.points[index];
+        let right = stroke.points[stroke.points.len() - 1 - index];
+        if (left.1 - right.1).abs() > 0.001 {
+            return None;
+        }
+        let pair_axis = (left.0 + right.0) / 2.0;
+        if let Some(axis_x) = axis_x {
+            if (axis_x - pair_axis).abs() > 0.001 {
+                return None;
+            }
+        } else {
+            axis_x = Some(pair_axis);
+        }
+    }
+
+    let axis_x = axis_x?;
+    if stroke.points.len() % 2 == 1 {
+        let center = stroke.points[stroke.points.len() / 2];
+        if (center.0 - axis_x).abs() > 0.001 {
+            return None;
+        }
+    }
+
+    Some(PolylineSymmetry {
+        axis_x,
+        point_pairs,
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -6322,6 +6379,25 @@ mod tests {
         let detected = detect_symmetric_v_polyline_stroke(&mask, width, height).unwrap();
         assert_eq!(detected.points.len(), 3);
         assert!((detected.width - 36.0).abs() < 1.0);
+
+        let vectorization =
+            polyline_stroke_vectorization(width, height, [45, 164, 78, 255], &detected);
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["symmetry_candidate"],
+            true
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["symmetry_kind"],
+            "vertical_reflection"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["symmetry_axis_x"],
+            256.0
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["symmetry_point_pairs"],
+            1
+        );
     }
 
     #[test]
