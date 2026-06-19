@@ -521,6 +521,18 @@ fn demo_html_stdout_summary(
         "instance_summary": compact_recovery_stdout_summary(report.get("instance_summary")),
         "stroke_summary": compact_recovery_stdout_summary(report.get("stroke_summary")),
         "cutout_summary": compact_recovery_stdout_summary(report.get("cutout_summary")),
+        "amodal_summary": compact_amodal_stdout_summary(report.get("amodal_summary")),
+        "layer_order_summary": compact_layer_order_stdout_summary(report.get("layer_order_summary")),
+        "lettering_summary": compact_lettering_stdout_summary(report.get("lettering_summary")),
+        "stroke_detail_summary": compact_stroke_detail_stdout_summary(
+            report.get("stroke_detail_summary")
+        ),
+        "export_equivalence_summary": compact_export_equivalence_stdout_summary(
+            report.get("export_equivalence_summary")
+        ),
+        "same_color_ambiguity_summary": compact_same_color_ambiguity_stdout_summary(
+            report.get("same_color_ambiguity_summary")
+        ),
         "compatibility_sample_summary": compact_compatibility_sample_stdout_summary(
             report.get("compatibility_sample_summary")
         ),
@@ -615,6 +627,149 @@ fn compact_recovery_stdout_summary(summary: Option<&serde_json::Value>) -> serde
     })
 }
 
+fn compact_amodal_stdout_summary(summary: Option<&serde_json::Value>) -> serde_json::Value {
+    compact_summary_fields(
+        summary,
+        &[
+            "case_count",
+            "skipped_count",
+            "expected_case_count",
+            "passed_case_count",
+            "failed_case_count",
+            "expected_shape_count",
+            "min_recovery",
+            "max_recovery",
+            "average_recovery",
+            "expected_kinds",
+            "recovered_kinds",
+            "expected_strategies",
+            "recovered_constructions",
+        ],
+    )
+}
+
+fn compact_layer_order_stdout_summary(summary: Option<&serde_json::Value>) -> serde_json::Value {
+    compact_summary_fields(
+        summary,
+        &[
+            "case_count",
+            "skipped_count",
+            "expected_case_count",
+            "recovered_case_count",
+            "missed_case_count",
+            "expected_layer_count",
+            "matched_layer_count",
+            "expected_kinds",
+            "recovered_kinds",
+            "expected_strategies",
+            "recovered_constructions",
+        ],
+    )
+}
+
+fn compact_lettering_stdout_summary(summary: Option<&serde_json::Value>) -> serde_json::Value {
+    compact_summary_fields(
+        summary,
+        &[
+            "case_count",
+            "skipped_count",
+            "expected_case_count",
+            "recovered_case_count",
+            "missed_case_count",
+            "expected_group_count",
+            "matched_group_count",
+            "min_recovery",
+            "max_recovery",
+            "average_recovery",
+            "expected_kinds",
+            "recovered_kinds",
+        ],
+    )
+}
+
+fn compact_stroke_detail_stdout_summary(summary: Option<&serde_json::Value>) -> serde_json::Value {
+    compact_summary_fields(
+        summary,
+        &[
+            "case_count",
+            "skipped_count",
+            "expected_case_count",
+            "recovered_case_count",
+            "missed_case_count",
+            "expected_detail_count",
+            "matched_detail_count",
+            "min_recovery",
+            "max_recovery",
+            "average_recovery",
+            "max_centerline_distance",
+            "average_centerline_distance",
+            "expected_linecaps",
+            "recovered_linecaps",
+            "expected_linejoins",
+            "recovered_linejoins",
+        ],
+    )
+}
+
+fn compact_export_equivalence_stdout_summary(
+    summary: Option<&serde_json::Value>,
+) -> serde_json::Value {
+    compact_summary_fields(
+        summary,
+        &[
+            "case_count",
+            "skipped_count",
+            "expected_case_count",
+            "recovered_case_count",
+            "missed_case_count",
+            "expected_union_count",
+            "recovered_union_count",
+            "rejected_alternative_count",
+            "kinds",
+            "rejected_alternatives",
+        ],
+    )
+}
+
+fn compact_same_color_ambiguity_stdout_summary(
+    summary: Option<&serde_json::Value>,
+) -> serde_json::Value {
+    compact_summary_fields(
+        summary,
+        &[
+            "case_count",
+            "skipped_count",
+            "expected_case_count",
+            "recovered_case_count",
+            "missed_case_count",
+            "expected_source_shape_count",
+            "expected_split_candidate_count",
+            "matched_split_candidate_count",
+            "missed_split_candidate_count",
+            "expected_split_candidate_case_count",
+            "matched_split_candidate_case_count",
+            "missed_split_candidate_case_count",
+            "expected_report_only_export_policy_case_count",
+            "passed_report_only_export_policy_case_count",
+            "failed_report_only_export_policy_case_count",
+            "recovered_verified_split_candidate_count",
+            "recovered_verified_split_candidate_case_count",
+            "exported_same_color_split_node_count",
+            "cases_with_exported_same_color_split_count",
+            "ambiguity_kinds",
+            "expected_strategies",
+            "recovered_strategies",
+            "recovered_export_policies",
+            "recovered_selected_constructions",
+            "recovered_rejected_alternatives",
+            "expected_split_candidate_kinds",
+            "recovered_split_candidate_kinds",
+            "expected_split_candidate_primitive_fits",
+            "recovered_split_candidate_primitive_fits",
+        ],
+    )
+}
+
 fn compact_compatibility_sample_stdout_summary(
     summary: Option<&serde_json::Value>,
 ) -> serde_json::Value {
@@ -652,6 +807,21 @@ fn compact_demo_gallery_stdout_summary(summary: Option<&serde_json::Value>) -> s
 
 fn report_value(report: &serde_json::Value, key: &str) -> serde_json::Value {
     report.get(key).cloned().unwrap_or(serde_json::Value::Null)
+}
+
+fn compact_summary_fields(
+    summary: Option<&serde_json::Value>,
+    fields: &[&str],
+) -> serde_json::Value {
+    let Some(summary) = summary else {
+        return serde_json::Value::Null;
+    };
+
+    let mut object = serde_json::Map::new();
+    for field in fields {
+        object.insert((*field).to_owned(), report_value(summary, field));
+    }
+    serde_json::Value::Object(object)
 }
 
 fn editable_vectorize_smoke_args(
@@ -7591,7 +7761,7 @@ mod tests {
 
     #[test]
     fn demo_html_stdout_summary_lists_entry_points_without_case_payloads() {
-        let report = serde_json::json!({
+        let mut report = serde_json::json!({
             "command": "vectorize smoke",
             "passed": true,
             "profile": "editable_conservative",
@@ -7738,6 +7908,177 @@ mod tests {
             ],
         });
 
+        report["amodal_summary"] = serde_json::json!({
+            "case_count": 227,
+            "skipped_count": 10,
+            "expected_case_count": 52,
+            "passed_case_count": 52,
+            "failed_case_count": 0,
+            "expected_shape_count": 52,
+            "min_recovery": 1.0,
+            "max_recovery": 1.0,
+            "average_recovery": 1.0,
+            "expected_kinds": [
+                {"name": "rectangle", "count": 52},
+            ],
+            "recovered_kinds": [
+                {"name": "rectangle", "count": 52},
+            ],
+            "expected_strategies": [
+                {"name": "amodal-rectangle-under-circle", "count": 8},
+            ],
+            "recovered_constructions": [
+                {"name": "amodal_full_rectangle", "count": 52},
+            ],
+            "cases": [
+                {
+                    "fixture_id": "layer-foreground-circle-on-rectangle",
+                },
+            ],
+        });
+        report["layer_order_summary"] = serde_json::json!({
+            "case_count": 227,
+            "skipped_count": 10,
+            "expected_case_count": 52,
+            "recovered_case_count": 52,
+            "missed_case_count": 0,
+            "expected_layer_count": 104,
+            "matched_layer_count": 104,
+            "expected_kinds": [
+                {"name": "rectangle", "count": 52},
+            ],
+            "recovered_kinds": [
+                {"name": "rectangle", "count": 52},
+            ],
+            "expected_strategies": [
+                {"name": "foreground-circle-layer", "count": 8},
+            ],
+            "recovered_constructions": [
+                {"name": "foreground_circle", "count": 8},
+            ],
+        });
+        report["lettering_summary"] = serde_json::json!({
+            "case_count": 227,
+            "skipped_count": 10,
+            "expected_case_count": 3,
+            "recovered_case_count": 3,
+            "missed_case_count": 0,
+            "expected_group_count": 4,
+            "matched_group_count": 4,
+            "min_recovery": 1.0,
+            "max_recovery": 1.0,
+            "average_recovery": 1.0,
+            "expected_kinds": [
+                {"name": "lettering_like_group", "count": 4},
+            ],
+            "recovered_kinds": [
+                {"name": "lettering_like_group", "count": 4},
+            ],
+        });
+        report["stroke_detail_summary"] = serde_json::json!({
+            "case_count": 227,
+            "skipped_count": 10,
+            "expected_case_count": 24,
+            "recovered_case_count": 24,
+            "missed_case_count": 0,
+            "expected_detail_count": 24,
+            "matched_detail_count": 24,
+            "min_recovery": 1.0,
+            "max_recovery": 1.0,
+            "average_recovery": 1.0,
+            "max_centerline_distance": 0.25,
+            "average_centerline_distance": 0.125,
+            "expected_linecaps": [
+                {"name": "round", "count": 12},
+            ],
+            "recovered_linecaps": [
+                {"name": "round", "count": 12},
+            ],
+            "expected_linejoins": [
+                {"name": "round", "count": 4},
+            ],
+            "recovered_linejoins": [
+                {"name": "round", "count": 4},
+            ],
+        });
+        report["export_equivalence_summary"] = serde_json::json!({
+            "case_count": 227,
+            "skipped_count": 10,
+            "expected_case_count": 8,
+            "recovered_case_count": 8,
+            "missed_case_count": 0,
+            "expected_union_count": 8,
+            "recovered_union_count": 8,
+            "rejected_alternative_count": 8,
+            "kinds": [
+                {
+                    "name": "abutting_same_color_union",
+                    "case_count": 8,
+                    "source_shape_count": 16,
+                    "expected_union_count": 8,
+                },
+            ],
+            "rejected_alternatives": [
+                {"name": "source_rect_split_without_visible_boundary", "count": 8},
+            ],
+        });
+        report["same_color_ambiguity_summary"] = serde_json::json!({
+            "case_count": 227,
+            "skipped_count": 10,
+            "expected_case_count": 8,
+            "recovered_case_count": 8,
+            "missed_case_count": 0,
+            "expected_source_shape_count": 16,
+            "expected_split_candidate_count": 8,
+            "matched_split_candidate_count": 8,
+            "missed_split_candidate_count": 0,
+            "expected_split_candidate_case_count": 8,
+            "matched_split_candidate_case_count": 8,
+            "missed_split_candidate_case_count": 0,
+            "expected_report_only_export_policy_case_count": 8,
+            "passed_report_only_export_policy_case_count": 8,
+            "failed_report_only_export_policy_case_count": 0,
+            "recovered_verified_split_candidate_count": 8,
+            "recovered_verified_split_candidate_case_count": 8,
+            "exported_same_color_split_node_count": 0,
+            "cases_with_exported_same_color_split_count": 0,
+            "ambiguity_kinds": [
+                {"name": "same_color_overlap", "case_count": 8, "source_shape_count": 16},
+            ],
+            "expected_strategies": [
+                {"name": "fallback_visible_union", "count": 8},
+            ],
+            "recovered_strategies": [
+                {"name": "fallback_visible_union", "count": 8},
+            ],
+            "recovered_export_policies": [
+                {"name": "report_only_visible_union_export", "count": 8},
+            ],
+            "recovered_selected_constructions": [
+                {"name": "visible_union", "count": 8},
+            ],
+            "recovered_rejected_alternatives": [
+                {"name": "split_same_color_amodal_rectangles", "count": 8},
+            ],
+            "expected_split_candidate_kinds": [
+                {"name": "same_color_two_rectangle_split", "count": 8},
+            ],
+            "recovered_split_candidate_kinds": [
+                {"name": "same_color_two_rectangle_split", "count": 8},
+            ],
+            "expected_split_candidate_primitive_fits": [
+                {"name": "two_axis_aligned_rectangles", "count": 8},
+            ],
+            "recovered_split_candidate_primitive_fits": [
+                {"name": "two_axis_aligned_rectangles", "count": 8},
+            ],
+            "cases": [
+                {
+                    "fixture_id": "mark-same-color-overlap-ambiguity",
+                },
+            ],
+        });
+
         let summary = demo_html_stdout_summary(
             &report,
             Some(Path::new("target/demo/html/demo_summary.json")),
@@ -7809,6 +8150,33 @@ mod tests {
         assert_eq!(summary["instance_summary"]["metric"], "instance_recovery");
         assert_eq!(summary["stroke_summary"]["metric"], "stroke_recovery");
         assert_eq!(summary["cutout_summary"]["metric"], "cutout_recovery");
+        assert_eq!(summary["amodal_summary"]["expected_case_count"], 52);
+        assert_eq!(summary["amodal_summary"]["passed_case_count"], 52);
+        assert_eq!(
+            summary["amodal_summary"]["recovered_constructions"][0]["name"],
+            "amodal_full_rectangle"
+        );
+        assert!(summary["amodal_summary"].get("cases").is_none());
+        assert_eq!(summary["layer_order_summary"]["matched_layer_count"], 104);
+        assert_eq!(summary["lettering_summary"]["matched_group_count"], 4);
+        assert_eq!(summary["stroke_detail_summary"]["matched_detail_count"], 24);
+        assert_eq!(
+            summary["export_equivalence_summary"]["recovered_union_count"],
+            8
+        );
+        assert_eq!(
+            summary["same_color_ambiguity_summary"]["matched_split_candidate_count"],
+            8
+        );
+        assert_eq!(
+            summary["same_color_ambiguity_summary"]["passed_report_only_export_policy_case_count"],
+            8
+        );
+        assert!(
+            summary["same_color_ambiguity_summary"]
+                .get("cases")
+                .is_none()
+        );
         assert_eq!(
             summary["compatibility_sample_summary"]["path"],
             "target/demo/html/compatibility_sample.html"

@@ -1068,6 +1068,12 @@ pass/fail/missing/recovery aggregates as the full vectorize smoke batch report,
 while continuing to leave any case-level recovery payloads in
 `batch_report.json`.
 
+Current status update: `demo_summary.json` now also mirrors compact amodal,
+layer-order, lettering, stroke-detail, export-equivalence, and same-color
+ambiguity/export-policy summaries. The product-through JSON entry point now
+surfaces the reconstruction and policy health needed for API consumers while
+keeping detailed per-case evidence in `batch_report.json`.
+
 Current status update: the vectorize compatibility sample now links each
 embedded SVG to its paired `report.json`, so compatibility failures can be
 inspected from the HTML artifact without manually reconstructing the per-case
