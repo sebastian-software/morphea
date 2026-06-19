@@ -508,6 +508,9 @@ fn demo_html_stdout_summary(
             .pointer("/gate_summary/failed_gate_count")
             .cloned()
             .unwrap_or(serde_json::Value::Null),
+        "compatibility_sample_summary": compact_compatibility_sample_stdout_summary(
+            report.get("compatibility_sample_summary")
+        ),
         "demo_gallery_summary": compact_demo_gallery_stdout_summary(
             report.get("demo_gallery_summary")
         ),
@@ -524,6 +527,24 @@ fn demo_html_stdout_summary(
 fn write_demo_html_summary(path: &Path, summary: &serde_json::Value) -> anyhow::Result<()> {
     fs::write(path, serde_json::to_string_pretty(summary)?)
         .with_context(|| format!("failed to write {}", path.display()))
+}
+
+fn compact_compatibility_sample_stdout_summary(
+    summary: Option<&serde_json::Value>,
+) -> serde_json::Value {
+    let Some(summary) = summary else {
+        return serde_json::Value::Null;
+    };
+
+    serde_json::json!({
+        "available_sample_count": report_value(summary, "available_sample_count"),
+        "shown_sample_count": report_value(summary, "shown_sample_count"),
+        "passed_count": report_value(summary, "passed_count"),
+        "failed_count": report_value(summary, "failed_count"),
+        "limit": report_value(summary, "limit"),
+        "path": report_value(summary, "path"),
+        "profile": report_value(summary, "profile"),
+    })
 }
 
 fn compact_demo_gallery_stdout_summary(summary: Option<&serde_json::Value>) -> serde_json::Value {
@@ -7498,6 +7519,20 @@ mod tests {
             "gate_summary": {
                 "failed_gate_count": 0,
             },
+            "compatibility_sample_summary": {
+                "path": "target/demo/html/compatibility_sample.html",
+                "profile": "editable_conservative",
+                "limit": 24,
+                "available_sample_count": 217,
+                "shown_sample_count": 24,
+                "passed_count": 24,
+                "failed_count": 0,
+                "samples": [
+                    {
+                        "fixture_id": "primitive-circle-solid",
+                    },
+                ],
+            },
             "demo_gallery_summary": {
                 "available_sample_count": 217,
                 "selected_sample_count": 30,
@@ -7558,6 +7593,21 @@ mod tests {
         assert_eq!(summary["fixture_count"], 111);
         assert_eq!(summary["input_count"], 227);
         assert_eq!(summary["failed_gate_count"], 0);
+        assert_eq!(
+            summary["compatibility_sample_summary"]["path"],
+            "target/demo/html/compatibility_sample.html"
+        );
+        assert_eq!(
+            summary["compatibility_sample_summary"]["shown_sample_count"],
+            24
+        );
+        assert_eq!(summary["compatibility_sample_summary"]["passed_count"], 24);
+        assert_eq!(summary["compatibility_sample_summary"]["failed_count"], 0);
+        assert!(
+            summary["compatibility_sample_summary"]
+                .get("samples")
+                .is_none()
+        );
         assert_eq!(
             summary["demo_gallery_summary"]["available_sample_count"],
             217

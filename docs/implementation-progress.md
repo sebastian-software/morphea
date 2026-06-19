@@ -1033,6 +1033,12 @@ used by the other machine-readable report artifacts. This makes the product
 demo summary a first-class API/CI artifact instead of an unversioned convenience
 blob.
 
+Current status update: `demo_summary.json` now also mirrors the compact
+`compatibility_sample_summary` counts and path/profile metadata, while keeping
+the per-sample compatibility payload in `batch_report.json`. Product and
+automation consumers can inspect compatibility sample health from the small
+demo entry point without parsing the full smoke report.
+
 Current status update: the vectorize compatibility sample now links each
 embedded SVG to its paired `report.json`, so compatibility failures can be
 inspected from the HTML artifact without manually reconstructing the per-case
