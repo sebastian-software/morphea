@@ -791,7 +791,7 @@ a:hover { text-decoration: underline; }
     );
     html.push_str("</section>\n");
     push_report_demo_family_chips(&mut html, demo_gallery_summary);
-    html.push_str("<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th>timing</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">families</th><th class=\"num\">failed cases</th><th class=\"num\">failed gates</th><th>compatibility</th><th>construction</th><th>gate checks</th><th>artifacts</th></tr></thead>\n<tbody>\n");
+    html.push_str("<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th>timing</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">families</th><th class=\"num\">failed cases</th><th class=\"num\">failed gates</th><th>compatibility</th><th>construction</th><th>reconstruction</th><th>gate checks</th><th>artifacts</th></tr></thead>\n<tbody>\n");
 
     if let Some(phases) = report.get("phases").and_then(serde_json::Value::as_array) {
         for phase in phases {
@@ -829,6 +829,7 @@ a:hover { text-decoration: underline; }
             );
             push_report_compatibility_summary(&mut html, summary);
             push_report_construction_summary(&mut html, summary);
+            push_report_reconstruction_summaries(&mut html, summary);
             push_report_gate_summary(&mut html, summary);
             html.push_str("<td><div class=\"links\">");
             push_report_link(&mut html, output, phase.get("report"), "report");
@@ -1066,6 +1067,66 @@ fn push_report_named_counts(html: &mut String, label: &str, records: Option<&ser
     }
 }
 
+fn push_report_reconstruction_summaries(html: &mut String, summary: Option<&serde_json::Value>) {
+    let Some(summary) = summary else {
+        html.push_str("<td>n/a</td>");
+        return;
+    };
+
+    let entries = [
+        (
+            "amodal",
+            "amodal_summary",
+            "passed_case_count",
+            "failed_case_count",
+        ),
+        (
+            "layer order",
+            "layer_order_summary",
+            "recovered_case_count",
+            "missed_case_count",
+        ),
+        (
+            "export equivalence",
+            "export_equivalence_summary",
+            "recovered_case_count",
+            "missed_case_count",
+        ),
+    ];
+    let available_count = entries
+        .iter()
+        .filter(|(_, key, _, _)| summary.get(*key).is_some())
+        .count();
+    if available_count == 0 {
+        html.push_str("<td>n/a</td>");
+        return;
+    }
+
+    html.push_str(&format!(
+        "<td><details><summary>{} reconstruction summaries</summary><ul class=\"detail-list\">",
+        available_count
+    ));
+    for (label, key, passed_key, failed_key) in entries {
+        let Some(recovery_summary) = summary.get(key) else {
+            continue;
+        };
+        let expected_case_count =
+            deterministic_report_display_value(recovery_summary.get("expected_case_count"));
+        let passed_case_count =
+            deterministic_report_display_value(recovery_summary.get(passed_key));
+        let failed_case_count =
+            deterministic_report_display_value(recovery_summary.get(failed_key));
+        html.push_str(&format!(
+            "<li>{}: {} / {} cases, {} missed</li>",
+            escape_html(label),
+            escape_html(&passed_case_count),
+            escape_html(&expected_case_count),
+            escape_html(&failed_case_count)
+        ));
+    }
+    html.push_str("</ul></details></td>");
+}
+
 fn push_report_gate_summary(html: &mut String, summary: Option<&serde_json::Value>) {
     let Some(gate_summary) = summary.and_then(|summary| summary.get("gate_summary")) else {
         html.push_str("<td>n/a</td>");
@@ -1189,6 +1250,15 @@ fn deterministic_smoke_phase_summary(report: &serde_json::Value) -> serde_json::
             "construction_summary".to_owned(),
             construction_summary.clone(),
         );
+    }
+    for key in [
+        "amodal_summary",
+        "layer_order_summary",
+        "export_equivalence_summary",
+    ] {
+        if let Some(value) = report.get(key) {
+            summary.insert(key.to_owned(), value.clone());
+        }
     }
     if let Some(family_summary) = report
         .get("family_summary")
@@ -6235,6 +6305,33 @@ mod tests {
                     {"name": "visible_remainder", "count": 1},
                 ],
             },
+            "amodal_summary": {
+                "case_count": 227,
+                "skipped_count": 10,
+                "expected_case_count": 52,
+                "passed_case_count": 52,
+                "failed_case_count": 0,
+                "expected_shape_count": 52,
+                "average_recovery": 1.0,
+            },
+            "layer_order_summary": {
+                "case_count": 227,
+                "skipped_count": 10,
+                "expected_case_count": 52,
+                "recovered_case_count": 52,
+                "missed_case_count": 0,
+                "expected_layer_count": 104,
+                "matched_layer_count": 104,
+            },
+            "export_equivalence_summary": {
+                "case_count": 227,
+                "skipped_count": 10,
+                "expected_case_count": 8,
+                "recovered_case_count": 8,
+                "missed_case_count": 0,
+                "expected_union_count": 8,
+                "recovered_union_count": 8,
+            },
             "gate_summary": {
                 "failed_gate_count": 2,
                 "gate_count": 18,
@@ -6304,6 +6401,12 @@ mod tests {
         assert_eq!(
             summary["construction_summary"]["rejected_alternatives"][0]["name"],
             "compound_cutout_base_region"
+        );
+        assert_eq!(summary["amodal_summary"]["expected_case_count"], 52);
+        assert_eq!(summary["layer_order_summary"]["matched_layer_count"], 104);
+        assert_eq!(
+            summary["export_equivalence_summary"]["recovered_union_count"],
+            8
         );
         assert_eq!(summary["failed_gate_count"], 2);
         assert_eq!(summary["gate_count"], 18);
@@ -6414,6 +6517,27 @@ mod tests {
                             {"name": "visible_remainder", "count": 2},
                         ],
                     },
+                    "amodal_summary": {
+                        "case_count": 227,
+                        "skipped_count": 10,
+                        "expected_case_count": 52,
+                        "passed_case_count": 52,
+                        "failed_case_count": 0,
+                    },
+                    "layer_order_summary": {
+                        "case_count": 227,
+                        "skipped_count": 10,
+                        "expected_case_count": 52,
+                        "recovered_case_count": 52,
+                        "missed_case_count": 0,
+                    },
+                    "export_equivalence_summary": {
+                        "case_count": 227,
+                        "skipped_count": 10,
+                        "expected_case_count": 8,
+                        "recovered_case_count": 8,
+                        "missed_case_count": 0,
+                    },
                     "family_summary": [
                         {"family": "mark", "fixture_count": 32, "case_count": 64, "passed_count": 64, "failed_count": 0, "skipped_count": 0},
                         {"family": "stroke", "fixture_count": 24, "case_count": 48, "passed_count": 48, "failed_count": 0, "skipped_count": 0},
@@ -6507,6 +6631,18 @@ mod tests {
             phases[4]["summary"]["construction_summary"]["selected_constructions"][0]["name"],
             "amodal_full_rectangle"
         );
+        assert_eq!(
+            phases[4]["summary"]["amodal_summary"]["passed_case_count"],
+            52
+        );
+        assert_eq!(
+            phases[4]["summary"]["layer_order_summary"]["recovered_case_count"],
+            52
+        );
+        assert_eq!(
+            phases[4]["summary"]["export_equivalence_summary"]["recovered_case_count"],
+            8
+        );
         assert_eq!(phases[4]["summary"]["family_summary"][0]["family"], "mark");
         assert_eq!(phases[4]["summary"]["failed_gate_count"], 0);
         assert_eq!(
@@ -6540,6 +6676,144 @@ mod tests {
         }
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("deterministic_test_report.html");
+        let eval_summary = serde_json::json!({
+            "fixture_count": 111,
+            "failed_case_count": 1,
+            "failed_gate_count": 1,
+            "timing_summary": {
+                "case_count": 111,
+                "measured_count": 111,
+                "skipped_count": 0,
+                "total_elapsed_ms": 333,
+                "average_elapsed_ms": 3,
+                "max_elapsed_ms": 7,
+                "render_calls_total": 111,
+            },
+            "gate_summary": {
+                "failed_gate_count": 1,
+                "gate_count": 2,
+                "record_count": 222,
+                "failed_gates": ["render_pixel_error"],
+                "checks": [
+                    {
+                        "name": "node_count",
+                        "case_count": 111,
+                        "passed_count": 111,
+                        "failed_count": 0,
+                        "skipped_count": 0,
+                    },
+                    {
+                        "name": "render_pixel_error",
+                        "case_count": 111,
+                        "passed_count": 110,
+                        "failed_count": 1,
+                        "skipped_count": 0,
+                    },
+                ],
+            },
+        });
+        let vectorize_demo_gallery_summary = serde_json::json!({
+            "available_sample_count": 217,
+            "selected_sample_count": 30,
+            "passed_count": 30,
+            "failed_count": 0,
+            "families": [
+                {"family": "mark", "sample_count": 12},
+                {"family": "primitive", "sample_count": 3},
+            ],
+        });
+        let vectorize_summary = serde_json::json!({
+            "fixture_count": 111,
+            "input_count": 227,
+            "family_count": 2,
+            "failed_case_count": 0,
+            "failed_gate_count": 0,
+            "timing_summary": {
+                "case_count": 227,
+                "measured_count": 217,
+                "skipped_count": 10,
+                "total_elapsed_ms": 46200,
+                "average_elapsed_ms": 203.5,
+                "max_elapsed_ms": 1809,
+                "render_calls_total": 217,
+            },
+            "compatibility_summary": {
+                "profile": "editable_conservative",
+                "case_count": 227,
+                "passed_count": 217,
+                "failed_count": 0,
+                "skipped_count": 10,
+                "checks": [
+                    {
+                        "name": "svg_root",
+                        "passed_count": 217,
+                        "failed_count": 0,
+                        "issue_count": 0,
+                    },
+                    {
+                        "name": "no_script",
+                        "passed_count": 217,
+                        "failed_count": 0,
+                        "issue_count": 0,
+                    },
+                ],
+            },
+            "construction_summary": {
+                "decision_count": 168,
+                "rejected_alternative_count": 82,
+                "selected_constructions": [
+                    {"name": "amodal_full_rectangle", "count": 48},
+                    {"name": "foreground_circle", "count": 8},
+                ],
+                "rejected_alternatives": [
+                    {"name": "compound_cutout_base_region", "count": 12},
+                    {"name": "visible_remainder", "count": 2},
+                ],
+            },
+            "amodal_summary": {
+                "case_count": 227,
+                "skipped_count": 10,
+                "expected_case_count": 52,
+                "passed_case_count": 52,
+                "failed_case_count": 0,
+            },
+            "layer_order_summary": {
+                "case_count": 227,
+                "skipped_count": 10,
+                "expected_case_count": 52,
+                "recovered_case_count": 52,
+                "missed_case_count": 0,
+            },
+            "export_equivalence_summary": {
+                "case_count": 227,
+                "skipped_count": 10,
+                "expected_case_count": 8,
+                "recovered_case_count": 8,
+                "missed_case_count": 0,
+            },
+            "gate_summary": {
+                "failed_gate_count": 0,
+                "gate_count": 2,
+                "record_count": 454,
+                "failed_gates": [],
+                "checks": [
+                    {
+                        "name": "node_count",
+                        "case_count": 227,
+                        "passed_count": 227,
+                        "failed_count": 0,
+                        "skipped_count": 0,
+                    },
+                    {
+                        "name": "render_pixel_error",
+                        "case_count": 227,
+                        "passed_count": 227,
+                        "failed_count": 0,
+                        "skipped_count": 0,
+                    },
+                ],
+            },
+        });
         let report = serde_json::json!({
             "passed": false,
             "fixtures": "fixtures/golden",
@@ -6562,42 +6836,7 @@ mod tests {
                     "passed": false,
                     "elapsed_ms": 3,
                     "batch_report": "target/test/deterministic/eval-baseline-smoke/batch_report.json",
-                    "summary": {
-                        "fixture_count": 111,
-                        "failed_case_count": 1,
-                        "failed_gate_count": 1,
-                        "timing_summary": {
-                            "case_count": 111,
-                            "measured_count": 111,
-                            "skipped_count": 0,
-                            "total_elapsed_ms": 333,
-                            "average_elapsed_ms": 3,
-                            "max_elapsed_ms": 7,
-                            "render_calls_total": 111,
-                        },
-                        "gate_summary": {
-                            "failed_gate_count": 1,
-                            "gate_count": 2,
-                            "record_count": 222,
-                            "failed_gates": ["render_pixel_error"],
-                            "checks": [
-                                {
-                                    "name": "node_count",
-                                    "case_count": 111,
-                                    "passed_count": 111,
-                                    "failed_count": 0,
-                                    "skipped_count": 0,
-                                },
-                                {
-                                    "name": "render_pixel_error",
-                                    "case_count": 111,
-                                    "passed_count": 110,
-                                    "failed_count": 1,
-                                    "skipped_count": 0,
-                                },
-                            ],
-                        },
-                    },
+                    "summary": eval_summary,
                 },
                 {
                     "name": "vectorize_editable_smoke",
@@ -6606,87 +6845,8 @@ mod tests {
                     "batch_report": "target/test/deterministic/vectorize-editable-smoke/batch_report.json",
                     "compatibility_sample": "target/test/deterministic/vectorize-editable-smoke/compatibility_sample.html",
                     "demo_gallery": "target/test/deterministic/vectorize-editable-smoke/demo_gallery.html",
-                    "demo_gallery_summary": {
-                        "available_sample_count": 217,
-                        "selected_sample_count": 30,
-                        "passed_count": 30,
-                        "failed_count": 0,
-                        "families": [
-                            {"family": "mark", "sample_count": 12},
-                            {"family": "primitive", "sample_count": 3},
-                        ],
-                    },
-                    "summary": {
-                        "fixture_count": 111,
-                        "input_count": 227,
-                        "family_count": 2,
-                        "failed_case_count": 0,
-                        "failed_gate_count": 0,
-                        "timing_summary": {
-                            "case_count": 227,
-                            "measured_count": 217,
-                            "skipped_count": 10,
-                            "total_elapsed_ms": 46200,
-                            "average_elapsed_ms": 203.5,
-                            "max_elapsed_ms": 1809,
-                            "render_calls_total": 217,
-                        },
-                        "compatibility_summary": {
-                            "profile": "editable_conservative",
-                            "case_count": 227,
-                            "passed_count": 217,
-                            "failed_count": 0,
-                            "skipped_count": 10,
-                            "checks": [
-                                {
-                                    "name": "svg_root",
-                                    "passed_count": 217,
-                                    "failed_count": 0,
-                                    "issue_count": 0,
-                                },
-                                {
-                                    "name": "no_script",
-                                    "passed_count": 217,
-                                    "failed_count": 0,
-                                    "issue_count": 0,
-                                },
-                            ],
-                        },
-                        "construction_summary": {
-                            "decision_count": 168,
-                            "rejected_alternative_count": 82,
-                            "selected_constructions": [
-                                {"name": "amodal_full_rectangle", "count": 48},
-                                {"name": "foreground_circle", "count": 8},
-                            ],
-                            "rejected_alternatives": [
-                                {"name": "compound_cutout_base_region", "count": 12},
-                                {"name": "visible_remainder", "count": 2},
-                            ],
-                        },
-                        "gate_summary": {
-                            "failed_gate_count": 0,
-                            "gate_count": 2,
-                            "record_count": 454,
-                            "failed_gates": [],
-                            "checks": [
-                                {
-                                    "name": "node_count",
-                                    "case_count": 227,
-                                    "passed_count": 227,
-                                    "failed_count": 0,
-                                    "skipped_count": 0,
-                                },
-                                {
-                                    "name": "render_pixel_error",
-                                    "case_count": 227,
-                                    "passed_count": 227,
-                                    "failed_count": 0,
-                                    "skipped_count": 0,
-                                },
-                            ],
-                        },
-                    },
+                    "demo_gallery_summary": vectorize_demo_gallery_summary,
+                    "summary": vectorize_summary,
                 },
             ],
         });
@@ -6715,6 +6875,11 @@ mod tests {
         assert!(html.contains("<summary>168 decisions, 82 rejected</summary>"));
         assert!(html.contains("<li>selected: amodal_full_rectangle (48)</li>"));
         assert!(html.contains("<li>rejected: compound_cutout_base_region (12)</li>"));
+        assert!(html.contains("<th>reconstruction</th>"));
+        assert!(html.contains("<summary>3 reconstruction summaries</summary>"));
+        assert!(html.contains("<li>amodal: 52 / 52 cases, 0 missed</li>"));
+        assert!(html.contains("<li>layer order: 52 / 52 cases, 0 missed</li>"));
+        assert!(html.contains("<li>export equivalence: 8 / 8 cases, 0 missed</li>"));
         assert!(html.contains("<summary>2 checks, 222 records, 1 failed</summary>"));
         assert!(html.contains(
             "<li class=\"gate-failed\">render_pixel_error: 111 cases, 110 passed, 1 failed, 0 skipped</li>"

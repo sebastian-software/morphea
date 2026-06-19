@@ -1098,6 +1098,12 @@ shows selected construction counts and rejected alternative counts per smoke
 phase. Reviewers can see construction-choice drift from the deterministic entry
 point without opening the nested batch report first.
 
+Current status update: deterministic smoke phase summaries now also mirror the
+amodal, layer-order, and export-equivalence reconstruction summaries from
+`vectorize smoke`. The deterministic HTML report shows these reconstruction
+case totals in one compact section beside timing, compatibility, construction,
+and gate details.
+
 Current status update: Smoke `batch_report.json` artifacts now include
 `engine_version` plus a `producer` block naming the CLI producer and version.
 This keeps CI/API consumers from having to infer which executable produced a
