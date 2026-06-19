@@ -465,12 +465,62 @@ fn demo_command(command: DemoCommand) -> anyhow::Result<()> {
 }
 
 fn demo_html(args: DemoHtmlArgs) -> anyhow::Result<()> {
-    vectorize_smoke(editable_vectorize_smoke_args(
+    let run = run_vectorize_smoke(editable_vectorize_smoke_args(
         args.fixtures,
         args.output,
         args.artifacts,
     ))
-    .with_context(|| "demo HTML generation failed")
+    .with_context(|| "demo HTML generation failed")?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&demo_html_stdout_summary(&run.summary))?
+    );
+    run.ensure_passed()
+        .with_context(|| "demo HTML generation failed")
+}
+
+fn demo_html_stdout_summary(report: &serde_json::Value) -> serde_json::Value {
+    serde_json::json!({
+        "command": "demo html",
+        "passed": report_value(report, "passed"),
+        "profile": report_value(report, "profile"),
+        "output": report_value(report, "output"),
+        "review_index": report_value(report, "review_index"),
+        "demo_gallery": report_value(report, "demo_gallery"),
+        "compatibility_sample": report_value(report, "compatibility_sample"),
+        "batch_report": report_value(report, "batch_report"),
+        "fixture_count": report_value(report, "fixture_count"),
+        "input_count": report_value(report, "input_count"),
+        "failed_gate_count": report
+            .pointer("/gate_summary/failed_gate_count")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null),
+        "demo_gallery_summary": compact_demo_gallery_stdout_summary(
+            report.get("demo_gallery_summary")
+        ),
+        "timing_summary": report_value(report, "timing_summary"),
+    })
+}
+
+fn compact_demo_gallery_stdout_summary(summary: Option<&serde_json::Value>) -> serde_json::Value {
+    let Some(summary) = summary else {
+        return serde_json::Value::Null;
+    };
+
+    serde_json::json!({
+        "available_sample_count": report_value(summary, "available_sample_count"),
+        "selected_sample_count": report_value(summary, "selected_sample_count"),
+        "passed_count": report_value(summary, "passed_count"),
+        "failed_count": report_value(summary, "failed_count"),
+        "limit": report_value(summary, "limit"),
+        "path": report_value(summary, "path"),
+        "profile": report_value(summary, "profile"),
+        "families": report_value(summary, "families"),
+    })
+}
+
+fn report_value(report: &serde_json::Value, key: &str) -> serde_json::Value {
+    report.get(key).cloned().unwrap_or(serde_json::Value::Null)
 }
 
 fn editable_vectorize_smoke_args(
@@ -2624,6 +2674,35 @@ fn vectorize_input(args: VectorizeInputArgs) -> anyhow::Result<()> {
 }
 
 fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
+    let run = run_vectorize_smoke(args)?;
+    println!("{}", serde_json::to_string_pretty(&run.summary)?);
+    run.ensure_passed()
+}
+
+struct VectorizeSmokeRun {
+    summary: serde_json::Value,
+    failed_message: String,
+}
+
+impl VectorizeSmokeRun {
+    fn ensure_passed(&self) -> anyhow::Result<()> {
+        if self
+            .summary
+            .get("passed")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+        {
+            Ok(())
+        } else {
+            anyhow::bail!(
+                "vectorize smoke failed for fixtures: {}",
+                self.failed_message
+            )
+        }
+    }
+}
+
+fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmokeRun> {
     let fixtures = discover_fixture_directories(&args.fixtures)
         .with_context(|| format!("failed to discover fixtures in {}", args.fixtures.display()))?;
     let fixture_count = fixtures.len();
@@ -3265,13 +3344,11 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     summary["stroke_summary"] = stroke_summary;
     summary["cutout_summary"] = cutout_summary;
     write_smoke_batch_report(&batch_report, &summary)?;
-    println!("{}", serde_json::to_string_pretty(&summary)?);
 
-    if passed {
-        Ok(())
-    } else {
-        anyhow::bail!("vectorize smoke failed for fixtures: {}", failed_message)
-    }
+    Ok(VectorizeSmokeRun {
+        summary,
+        failed_message,
+    })
 }
 
 fn smoke_batch_report_path(output: &Path) -> PathBuf {
@@ -7276,6 +7353,84 @@ mod tests {
         assert_eq!(args.min_amodal_recovery, None);
         assert_eq!(args.min_layer_order_recovery, None);
         assert_eq!(args.min_export_equivalence_recovery, None);
+    }
+
+    #[test]
+    fn demo_html_stdout_summary_lists_entry_points_without_case_payloads() {
+        let report = serde_json::json!({
+            "command": "vectorize smoke",
+            "passed": true,
+            "profile": "editable_conservative",
+            "output": "target/demo/html",
+            "review_index": "target/demo/html/index.html",
+            "demo_gallery": "target/demo/html/demo_gallery.html",
+            "compatibility_sample": "target/demo/html/compatibility_sample.html",
+            "batch_report": "target/demo/html/batch_report.json",
+            "fixture_count": 111,
+            "input_count": 227,
+            "gate_summary": {
+                "failed_gate_count": 0,
+            },
+            "demo_gallery_summary": {
+                "available_sample_count": 217,
+                "selected_sample_count": 30,
+                "failed_count": 0,
+                "families": [
+                    {
+                        "family": "primitive",
+                        "sample_count": 3,
+                    },
+                ],
+                "samples": [
+                    {
+                        "fixture_id": "primitive-circle-solid",
+                    },
+                ],
+            },
+            "timing_summary": {
+                "case_count": 227,
+                "measured_count": 217,
+            },
+            "fixtures": [
+                {
+                    "fixture_id": "primitive-circle-solid",
+                },
+            ],
+        });
+
+        let summary = demo_html_stdout_summary(&report);
+
+        assert_eq!(summary["command"], "demo html");
+        assert_eq!(summary["passed"], true);
+        assert_eq!(summary["profile"], "editable_conservative");
+        assert_eq!(summary["review_index"], "target/demo/html/index.html");
+        assert_eq!(
+            summary["demo_gallery"],
+            "target/demo/html/demo_gallery.html"
+        );
+        assert_eq!(
+            summary["compatibility_sample"],
+            "target/demo/html/compatibility_sample.html"
+        );
+        assert_eq!(
+            summary["batch_report"],
+            "target/demo/html/batch_report.json"
+        );
+        assert_eq!(summary["fixture_count"], 111);
+        assert_eq!(summary["input_count"], 227);
+        assert_eq!(summary["failed_gate_count"], 0);
+        assert_eq!(
+            summary["demo_gallery_summary"]["available_sample_count"],
+            217
+        );
+        assert_eq!(summary["demo_gallery_summary"]["selected_sample_count"], 30);
+        assert_eq!(
+            summary["demo_gallery_summary"]["families"][0]["family"],
+            "primitive"
+        );
+        assert!(summary["demo_gallery_summary"].get("samples").is_none());
+        assert_eq!(summary["timing_summary"]["case_count"], 227);
+        assert!(summary.get("fixtures").is_none());
     }
 
     #[test]

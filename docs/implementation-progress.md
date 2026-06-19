@@ -998,6 +998,13 @@ reports, and `batch_report.json` under `target/demo/html` by default, so the
 demo surface stays tied to the existing smoke gates instead of becoming a
 separate acceptance path.
 
+Current status update: `morphea demo html` now prints a compact stdout summary
+with artifact links, fixture/input counts, failed gate count, demo-gallery
+counts plus family mix, and timing summary instead of dumping the full per-case
+smoke report. The full report remains written to `batch_report.json`, and
+`morphea vectorize smoke` still prints the complete machine-readable batch
+report for CI/API consumers.
+
 Current status update: the vectorize compatibility sample now links each
 embedded SVG to its paired `report.json`, so compatibility failures can be
 inspected from the HTML artifact without manually reconstructing the per-case
