@@ -747,13 +747,19 @@ union fallback beyond circles to another smooth same-color source family. The
 T-overlap case adds another rectangle-union topology while staying inside the
 strict editable node-count gate. The ground truth records the source-shape
 ambiguity, but editable vectorization does not pretend it can safely split the
-raster into hidden source shapes. Instead it exports the visible union as a
-path, records `same_color_overlap`/`visible_union_fallback` metadata, and
-editable smoke gates that ambiguity signal. The circle- and ellipse-overlap
-cases keep that contract beyond rectangle-only source shapes while allowing
-fixture-specific node-count gates for the intentionally contour-based visible
-union fallback. This keeps the current path honest while creating stable
-regression targets for later amodal same-color reasoning.
+raster into hidden source shapes yet. Current export therefore remains a
+visible-union path with `same_color_overlap`/`visible_union_fallback` metadata,
+and editable smoke gates that ambiguity signal.
+
+Future same-color hidden-source reconstruction is allowed only as a
+verified-split policy, not from render parity alone. A split candidate must
+carry strong evidence: a plausible primitive or amodal fit, supporting
+symmetry, alignment, layer, coverage, or repetition evidence, no degradation in
+render, topology, or editability gates, and clear `construction_decisions`
+showing the visible-union alternative plus why the split candidate was selected
+or rejected. The rollout should be report-first: expose verified split
+candidates, evidence, and rationale before changing editable export away from
+the current visible-union fallback.
 
 ### Should abutting same-color source rectangles stay split?
 
@@ -768,13 +774,15 @@ rectangle. The `mark-abutting-four-rectangles-export-equivalence`,
 `mark-abutting-vertical-three-rectangles-export-equivalence`, and
 `mark-abutting-tiled-rectangles-export-equivalence` fixtures extend that same
 contract across more source splits without adding a new construction heuristic.
-Their ground truth records the source-shape count, but the expected editable
-export is a single visible-union rectangle with `abutting_same_color_union`
-metadata. This gates the export-equivalence policy across horizontal, vertical,
-uneven, three-source, four-source, vertical-three-source, tiled, and grid source
-splits:
-Morphea should not invent a source split without visible evidence, even when the
-synthetic source SVG happened to contain one.
+Their ground truth records the source-shape count as test and report context,
+but it is not export authority because runtime Morphea only sees raster
+evidence. The expected editable export is a single visible-union rectangle with
+`abutting_same_color_union` metadata. This gates the export-equivalence policy
+across horizontal, vertical, uneven, three-source, four-source,
+vertical-three-source, tiled, and grid source splits: when multiple same-color
+source shapes are render-equivalent to one visible region and no boundary is
+visible in the raster, Morphea should export the visible union and record the
+source split only as a rejected alternative or explanatory metadata.
 
 Current status update: `vectorize smoke` now includes
 `export_equivalence_metrics.expected_rejected_alternatives`, listing the visible
@@ -1004,7 +1012,7 @@ tiers remain deferred until the current Golden gates stay cheap and stable.
 
 ## Next Implementation Steps
 
-1. Continue expanding the Golden corpus beyond the 36-fixture RFC target only through safe fully-green promotions. The current abutting-rectangle export-equivalence family is covered broadly; future export-equivalence families should wait until their policy is explicit rather than inferred from source SVG structure.
-2. Broaden M4b topology/layer reasoning beyond the current deterministic foreground and occlusion slices: stronger same-color ambiguity beyond the current rectangle/circle/ellipse seeds, additional non-axis/symmetric foreground cases beyond the current diamond and rotated-rectangle coverage, and material-aware layer choices only once they stay fully green without weakening editability gates.
+1. Continue expanding the Golden corpus beyond the 36-fixture RFC target only through safe fully-green promotions. The current abutting-rectangle export-equivalence family is covered broadly and its policy is explicit: same-color source splits with no visible raster boundary export as the visible union. Future export-equivalence families should only be promoted after their own runtime-evidence policy is explicit.
+2. Broaden M4b topology/layer reasoning beyond the current deterministic foreground and occlusion slices: next same-color work should report verified hidden-source split candidates with strong evidence before changing export away from visible-union ambiguity fallback; additional non-axis/symmetric foreground cases beyond the current diamond and rotated-rectangle coverage, and material-aware layer choices should only proceed once they stay fully green without weakening editability gates.
 3. Keep M7c reports API-ready as the corpus grows: amodal, layer-order, same-color ambiguity, export-equivalence, compatibility, construction, timing, fixture/input count, and family summaries should remain stable batch artifacts before adding generated/perf tiers.
 4. Keep real model runtime integration out of the core until candidate-SVG proposal ablations show measurable improvement over the deterministic baseline on promoted fixtures.
