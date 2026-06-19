@@ -4589,6 +4589,11 @@ h1 { font-size: 24px; margin: 0 0 6px; }
 .stat dd { margin: 0; font-size: 15px; font-variant-numeric: tabular-nums; }
 .family-strip { max-width: 1120px; margin: 0 auto 18px; display: flex; gap: 6px; flex-wrap: wrap; }
 .family-chip { border: 1px solid #d8e1ec; background: #fff; border-radius: 6px; padding: 5px 7px; font-size: 12px; color: #526070; }
+.sample-index { max-width: 1120px; margin: 0 auto 18px; border: 1px solid #d8e1ec; background: #fff; border-radius: 6px; padding: 10px 12px; }
+.sample-index h2 { font-size: 13px; margin: 0 0 8px; }
+.sample-index ol { margin: 0; padding-left: 20px; columns: 2; font-size: 12px; }
+.sample-index li { margin: 3px 14px 3px 0; break-inside: avoid; overflow-wrap: anywhere; }
+.sample-index .status { color: #667386; }
 .grid { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
 .sample { border: 1px solid #cfd8e3; background: #fff; border-radius: 6px; overflow: hidden; }
 .sample.failed { border-color: #dc2626; }
@@ -4636,6 +4641,21 @@ a:hover { text-decoration: underline; }
             ));
         }
         html.push_str("</div>\n");
+    }
+    if !selected.is_empty() {
+        html.push_str("<section class=\"sample-index\" aria-label=\"Selected samples\">\n");
+        html.push_str("<h2>Selected samples</h2>\n<ol>\n");
+        for sample in &selected {
+            let status = if sample.passed { "passed" } else { "failed" };
+            html.push_str(&format!(
+                "<li><a href=\"{}\">{} / {}</a> <span class=\"status\">{}</span></li>\n",
+                escape_html(&sample.report_path),
+                escape_html(&sample.fixture_id),
+                escape_html(&sample.input),
+                status
+            ));
+        }
+        html.push_str("</ol>\n</section>\n");
     }
     html.push_str("<main class=\"grid\">\n");
     for sample in &selected {
@@ -7864,6 +7884,10 @@ mod tests {
         assert!(html.contains("<dt>selected</dt><dd>1 of 1</dd>"));
         assert!(html.contains("<dt>passed</dt><dd>1</dd>"));
         assert!(html.contains("primitive: 1"));
+        assert!(html.contains("aria-label=\"Selected samples\""));
+        assert!(html.contains(
+            "<a href=\"primitive-circle-solid/input-512/report.json\">primitive-circle-solid / input-512.png</a>"
+        ));
         assert!(html.contains("primitive-circle-solid/input-512/input.png"));
         assert!(html.contains("primitive-circle-solid/input-512/output.svg"));
         assert!(html.contains("primitive recovery"));

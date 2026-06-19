@@ -935,6 +935,11 @@ show the same engine/producer provenance as their paired smoke batch report, so
 saved HTML review artifacts remain attributable without opening
 `batch_report.json`.
 
+Current status update: the demo gallery now includes a selected-sample index
+above the card grid, with pass/fail labels and direct links to each selected
+sample's `report.json`. That makes the static product-through artifact easier
+to scan during manual review without scraping `batch_report.json`.
+
 ### Should vectorize reports summarize construction choices now?
 
 Yes. M4b needs reports that explain why a construction won, not only whether the
