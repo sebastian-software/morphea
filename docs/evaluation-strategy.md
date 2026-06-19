@@ -444,13 +444,15 @@ GitHub Actions is the current CI host. The active docs and smoke workflows run:
 - `cargo clippy --workspace --all-targets --all-features`
 - `cargo test --workspace`
 - `cargo run -- fixtures check --generated-output target/fixtures/check-generated --report target/fixtures/check-report.json`
+- `cargo run -- fixtures qualitative-check --report target/fixtures/qualitative-check-report.json`
 - `cargo run -- eval smoke --baseline-vectorize`
 - `cargo run -- analyze smoke`
 - `cargo run -- vectorize smoke --profile editable`
 
-The smoke job uploads the fixture drift report, smoke `batch_report.json`
-artifacts, the vectorize compatibility sample, and vectorize per-case
-SceneGraph/RegionGraph reports for debugging failed CI runs.
+The smoke job uploads the fixture drift report, qualitative review manifest
+report, smoke `batch_report.json` artifacts, the vectorize compatibility sample,
+and vectorize per-case SceneGraph/RegionGraph reports for debugging failed CI
+runs.
 
 For local or product-facing deterministic verification, `morphea test
 deterministic` runs the same canonical fixture drift, baseline eval, analyze,

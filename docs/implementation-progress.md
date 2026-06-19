@@ -930,10 +930,11 @@ so all uploaded CI JSON artifacts identify the producing executable.
 Yes. The GitHub Actions smoke workflow is now the authoritative cheap gate for
 the current Golden path: docs consistency, `cargo fmt --check`, `cargo clippy
 --workspace --all-targets --all-features`, `cargo test --workspace`, fixture
-regeneration with committed-fixture drift checking, baseline eval smoke, analyze
-smoke, editable vectorize smoke, and upload of the smoke `batch_report.json`
-files plus the vectorize compatibility sample. Generated-sample matrices and
-perf tiers remain deferred until the current Golden gates stay cheap and stable.
+regeneration with committed-fixture drift checking, qualitative review manifest
+checking, baseline eval smoke, analyze smoke, editable vectorize smoke, and
+upload of the smoke `batch_report.json` files plus the fixture and qualitative
+reports and vectorize compatibility sample. Generated-sample matrices and perf
+tiers remain deferred until the current Golden gates stay cheap and stable.
 
 ## Next Implementation Steps
 
