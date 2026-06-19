@@ -1128,6 +1128,11 @@ The deterministic HTML report shows those case ids inline when a phase fails,
 so reviewers can jump from the top-level entry point to the concrete fixture
 without opening the nested batch JSON first.
 
+Current status update: the deterministic HTML report header now exposes the
+same `engine_version` and CLI `producer` provenance already present in the JSON
+report. Reviewers can identify which executable produced a saved HTML artifact
+without opening the paired JSON first.
+
 Current status update: Smoke `batch_report.json` artifacts now include
 `engine_version` plus a `producer` block naming the CLI producer and version.
 This keeps CI/API consumers from having to infer which executable produced a

@@ -695,6 +695,16 @@ fn deterministic_test_html_report(report: &serde_json::Value) -> String {
     };
     let elapsed_ms = deterministic_report_display_value(report.get("elapsed_ms"));
     let fixtures = deterministic_report_display_value(report.get("fixtures"));
+    let engine_version = deterministic_report_display_value(report.get("engine_version"));
+    let producer_name = deterministic_report_display_value(
+        report.get("producer").and_then(|value| value.get("name")),
+    );
+    let producer_version = deterministic_report_display_value(
+        report
+            .get("producer")
+            .and_then(|value| value.get("version")),
+    );
+    let producer = format!("{producer_name} {producer_version}");
     let qualitative_release_gate = report.get("qualitative_release_gate");
     let ready_for_release =
         qualitative_release_gate.and_then(|gate| gate.get("ready_for_release_gate"));
@@ -744,9 +754,11 @@ a:hover { text-decoration: underline; }
 "#,
     );
     html.push_str(&format!(
-        "<header><h1>Morphea Deterministic Test Report</h1><div class=\"meta\"><span class=\"pill {status}\">{status}</span><span class=\"pill\">elapsed: {}</span><span class=\"pill\">fixtures: {}</span></div></header>\n",
+        "<header><h1>Morphea Deterministic Test Report</h1><div class=\"meta\"><span class=\"pill {status}\">{status}</span><span class=\"pill\">elapsed: {}</span><span class=\"pill\">fixtures: {}</span><span class=\"pill\">engine: {}</span><span class=\"pill\">producer: {}</span></div></header>\n",
         escape_html(&elapsed_ms),
         escape_html(&fixtures),
+        escape_html(&engine_version),
+        escape_html(&producer),
         status = escape_html(status)
     ));
     html.push_str("<main>\n<section class=\"summary\">\n");
@@ -7369,6 +7381,8 @@ mod tests {
         vectorize_summary["cutout_summary"] =
             recovery_summary_fixture("cutout_recovery", 217, 217, 1.0);
         let report = serde_json::json!({
+            "engine_version": env!("CARGO_PKG_VERSION"),
+            "producer": cli_report_producer(),
             "passed": false,
             "fixtures": "fixtures/golden",
             "output": "target/test/deterministic",
@@ -7410,6 +7424,12 @@ mod tests {
         assert_eq!(written, path);
         let html = fs::read_to_string(&path).unwrap();
         assert!(html.contains("Morphea Deterministic Test Report"));
+        assert!(html.contains(&format!("engine: {}", env!("CARGO_PKG_VERSION"))));
+        assert!(html.contains(&format!(
+            "producer: {} {}",
+            CLI_REPORT_PRODUCER,
+            env!("CARGO_PKG_VERSION")
+        )));
         assert!(html.contains("eval_baseline_smoke"));
         assert!(html.contains("<td class=\"num\">111</td>"));
         assert!(html.contains("<td class=\"num\">227</td>"));
