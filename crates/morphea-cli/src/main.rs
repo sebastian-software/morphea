@@ -5813,8 +5813,8 @@ mod tests {
     fn deterministic_smoke_phase_summary_copies_core_counts() {
         let summary = deterministic_smoke_phase_summary(&serde_json::json!({
             "passed": true,
-            "fixture_count": 108,
-            "input_count": 221,
+            "fixture_count": 111,
+            "input_count": 227,
             "failed": ["fixture-a"],
             "gate_summary": {
                 "failed_gate_count": 2,
@@ -5824,8 +5824,8 @@ mod tests {
         }));
 
         assert_eq!(summary["passed"], true);
-        assert_eq!(summary["fixture_count"], 108);
-        assert_eq!(summary["input_count"], 221);
+        assert_eq!(summary["fixture_count"], 111);
+        assert_eq!(summary["input_count"], 227);
         assert_eq!(summary["failed_case_count"], 1);
         assert_eq!(summary["failed_gate_count"], 2);
         assert_eq!(summary["gate_count"], 18);
@@ -5882,19 +5882,19 @@ mod tests {
             DeterministicSmokePhaseSummaries {
                 eval: serde_json::json!({
                     "passed": true,
-                    "fixture_count": 108,
+                    "fixture_count": 111,
                     "failed_case_count": 0,
                 }),
                 analyze: serde_json::json!({
                     "passed": true,
-                    "fixture_count": 108,
-                    "input_count": 221,
+                    "fixture_count": 111,
+                    "input_count": 227,
                     "failed_case_count": 0,
                 }),
                 vectorize: serde_json::json!({
                     "passed": true,
-                    "fixture_count": 108,
-                    "input_count": 221,
+                    "fixture_count": 111,
+                    "input_count": 227,
                     "failed_case_count": 0,
                     "failed_gate_count": 0,
                 }),
@@ -5949,9 +5949,9 @@ mod tests {
             phases[2]["batch_report"],
             "target/test/deterministic/eval-baseline-smoke/batch_report.json"
         );
-        assert_eq!(phases[2]["summary"]["fixture_count"], 108);
+        assert_eq!(phases[2]["summary"]["fixture_count"], 111);
         assert_eq!(phases[3]["elapsed_ms"], 4);
-        assert_eq!(phases[3]["summary"]["input_count"], 221);
+        assert_eq!(phases[3]["summary"]["input_count"], 227);
         assert_eq!(phases[3]["summary"]["failed_case_count"], 0);
         assert_eq!(phases[4]["summary"]["failed_gate_count"], 0);
         assert_eq!(
@@ -6004,7 +6004,7 @@ mod tests {
                     "elapsed_ms": 3,
                     "batch_report": "target/test/deterministic/eval-baseline-smoke/batch_report.json",
                     "summary": {
-                        "fixture_count": 108,
+                        "fixture_count": 111,
                         "failed_case_count": 0,
                         "failed_gate_count": 0,
                     },
@@ -6017,8 +6017,8 @@ mod tests {
                     "compatibility_sample": "target/test/deterministic/vectorize-editable-smoke/compatibility_sample.html",
                     "demo_gallery": "target/test/deterministic/vectorize-editable-smoke/demo_gallery.html",
                     "summary": {
-                        "fixture_count": 108,
-                        "input_count": 221,
+                        "fixture_count": 111,
+                        "input_count": 227,
                         "failed_case_count": 0,
                         "failed_gate_count": 0,
                     },
@@ -6032,8 +6032,8 @@ mod tests {
         let html = fs::read_to_string(&path).unwrap();
         assert!(html.contains("Morphea Deterministic Test Report"));
         assert!(html.contains("eval_baseline_smoke"));
-        assert!(html.contains("<td class=\"num\">108</td>"));
-        assert!(html.contains("<td class=\"num\">221</td>"));
+        assert!(html.contains("<td class=\"num\">111</td>"));
+        assert!(html.contains("<td class=\"num\">227</td>"));
         assert!(html.contains("href=\"fixtures/check-report.json\""));
         assert!(html.contains("href=\"eval-baseline-smoke/batch_report.json\""));
         assert!(html.contains("href=\"vectorize-editable-smoke/compatibility_sample.html\""));
