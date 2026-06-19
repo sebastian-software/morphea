@@ -985,7 +985,7 @@ without opening the smoke batch report first.
 Current status update: `vectorize smoke` now also writes `index.html` as a
 static review entry point that links `batch_report.json`,
 `compatibility_sample.html`, and `demo_gallery.html`, with compact
-status, compatibility-sample, demo-gallery, and pass/fail counts.
+status, failed-case IDs, compatibility-sample, demo-gallery, and pass/fail counts.
 `batch_report.json` records the same path as `review_index`.
 
 Current status update: the vectorize compatibility sample now links each
