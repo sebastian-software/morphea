@@ -1005,6 +1005,12 @@ smoke report. The full report remains written to `batch_report.json`, and
 `morphea vectorize smoke` still prints the complete machine-readable batch
 report for CI/API consumers.
 
+Current status update: `morphea demo html` now also writes that compact
+product-through summary to `demo_summary.json` beside `index.html`,
+`demo_gallery.html`, `compatibility_sample.html`, and `batch_report.json`. This
+gives product and automation consumers a stable small JSON entry point without
+having to parse stdout or the full smoke batch report.
+
 Current status update: the vectorize compatibility sample now links each
 embedded SVG to its paired `report.json`, so compatibility failures can be
 inspected from the HTML artifact without manually reconstructing the per-case

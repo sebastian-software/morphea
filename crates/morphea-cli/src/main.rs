@@ -30,6 +30,7 @@ use std::{
 };
 
 const SMOKE_BATCH_REPORT_FILE: &str = "batch_report.json";
+const DEMO_HTML_SUMMARY_FILE: &str = "demo_summary.json";
 const SMOKE_BATCH_REPORT_KIND: &str = "morphea_smoke_batch_report";
 const FIXTURE_DRIFT_REPORT_KIND: &str = "morphea_fixture_drift_report";
 const QUALITATIVE_REVIEW_REPORT_KIND: &str = "morphea_qualitative_review_report";
@@ -465,26 +466,33 @@ fn demo_command(command: DemoCommand) -> anyhow::Result<()> {
 }
 
 fn demo_html(args: DemoHtmlArgs) -> anyhow::Result<()> {
+    let output = args.output.clone();
     let run = run_vectorize_smoke(editable_vectorize_smoke_args(
         args.fixtures,
         args.output,
         args.artifacts,
     ))
     .with_context(|| "demo HTML generation failed")?;
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&demo_html_stdout_summary(&run.summary))?
-    );
+    let summary_path = output.join(DEMO_HTML_SUMMARY_FILE);
+    let summary = demo_html_stdout_summary(&run.summary, Some(&summary_path));
+    write_demo_html_summary(&summary_path, &summary)?;
+    println!("{}", serde_json::to_string_pretty(&summary)?);
     run.ensure_passed()
         .with_context(|| "demo HTML generation failed")
 }
 
-fn demo_html_stdout_summary(report: &serde_json::Value) -> serde_json::Value {
-    serde_json::json!({
+fn demo_html_stdout_summary(
+    report: &serde_json::Value,
+    summary_path: Option<&Path>,
+) -> serde_json::Value {
+    let mut summary = serde_json::json!({
         "command": "demo html",
         "passed": report_value(report, "passed"),
         "profile": report_value(report, "profile"),
         "output": report_value(report, "output"),
+        "demo_summary": summary_path
+            .map(|path| serde_json::json!(path))
+            .unwrap_or(serde_json::Value::Null),
         "review_index": report_value(report, "review_index"),
         "demo_gallery": report_value(report, "demo_gallery"),
         "compatibility_sample": report_value(report, "compatibility_sample"),
@@ -499,7 +507,18 @@ fn demo_html_stdout_summary(report: &serde_json::Value) -> serde_json::Value {
             report.get("demo_gallery_summary")
         ),
         "timing_summary": report_value(report, "timing_summary"),
-    })
+    });
+    if summary_path.is_none() {
+        if let Some(summary) = summary.as_object_mut() {
+            summary.remove("demo_summary");
+        }
+    }
+    summary
+}
+
+fn write_demo_html_summary(path: &Path, summary: &serde_json::Value) -> anyhow::Result<()> {
+    fs::write(path, serde_json::to_string_pretty(summary)?)
+        .with_context(|| format!("failed to write {}", path.display()))
 }
 
 fn compact_demo_gallery_stdout_summary(summary: Option<&serde_json::Value>) -> serde_json::Value {
@@ -7398,11 +7417,18 @@ mod tests {
             ],
         });
 
-        let summary = demo_html_stdout_summary(&report);
+        let summary = demo_html_stdout_summary(
+            &report,
+            Some(Path::new("target/demo/html/demo_summary.json")),
+        );
 
         assert_eq!(summary["command"], "demo html");
         assert_eq!(summary["passed"], true);
         assert_eq!(summary["profile"], "editable_conservative");
+        assert_eq!(
+            summary["demo_summary"],
+            "target/demo/html/demo_summary.json"
+        );
         assert_eq!(summary["review_index"], "target/demo/html/index.html");
         assert_eq!(
             summary["demo_gallery"],
