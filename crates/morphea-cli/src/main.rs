@@ -3130,6 +3130,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let demo_gallery = write_vectorize_demo_gallery(&args.output, args.profile, &demo_samples)?;
     let demo_gallery_summary =
         vectorize_demo_gallery_summary(&demo_gallery, args.profile, &demo_samples);
+    let gate_summary = smoke_gate_summary(&gate_records);
     let review_index = write_vectorize_smoke_index(
         &args.output,
         args.profile,
@@ -3140,6 +3141,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
             compatibility_sample_summary: &compatibility_sample_summary,
             demo_gallery: &demo_gallery,
             demo_gallery_summary: &demo_gallery_summary,
+            gate_summary: &gate_summary,
             failed_cases: &failed_index_cases,
         },
     )?;
@@ -3183,7 +3185,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         "min_export_equivalence_recovery": min_export_equivalence_recovery,
         "min_same_color_ambiguity_recovery": min_same_color_ambiguity_recovery,
         "family_summary": smoke_family_summary(&family_records),
-        "gate_summary": smoke_gate_summary(&gate_records),
+        "gate_summary": gate_summary,
         "compatibility_summary": smoke_compatibility_summary(args.profile, &compatibility_records),
         "construction_summary": smoke_construction_summary(&batch_construction_decisions),
         "amodal_summary": smoke_amodal_summary(&amodal_records),
@@ -4678,6 +4680,7 @@ struct VectorizeSmokeIndexArtifacts<'a> {
     compatibility_sample_summary: &'a serde_json::Value,
     demo_gallery: &'a Path,
     demo_gallery_summary: &'a serde_json::Value,
+    gate_summary: &'a serde_json::Value,
     failed_cases: &'a [VectorizeSmokeFailedCase],
 }
 
@@ -4731,6 +4734,13 @@ h1 { font-size: 24px; margin: 0 0 6px; }
 .failed-cases ul { margin: 0; padding-left: 18px; color: #991b1b; font-size: 13px; }
 .failed-cases li { margin: 3px 0; overflow-wrap: anywhere; }
 .failed-cases a { color: #991b1b; }
+.gate-summary { margin: 0 0 14px; border: 1px solid #d8e1ec; background: #fff; border-radius: 6px; padding: 10px 12px; }
+.gate-summary summary { cursor: pointer; font-size: 13px; font-weight: 650; }
+.gate-summary table { width: 100%; margin-top: 9px; border-collapse: collapse; font-size: 12px; }
+.gate-summary th { text-align: left; color: #667386; font-weight: 650; }
+.gate-summary th, .gate-summary td { border-top: 1px solid #edf1f5; padding: 5px 6px; }
+.gate-summary td { font-variant-numeric: tabular-nums; }
+.gate-summary tr.failed td:first-child { color: #991b1b; font-weight: 650; }
 .links { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
 .link-card { display: block; border: 1px solid #cfd8e3; background: #fff; border-radius: 6px; padding: 12px; color: #172033; text-decoration: none; }
 .link-card:hover { border-color: #0b63ce; }
@@ -4774,6 +4784,16 @@ h1 { font-size: 24px; margin: 0 0 6px; }
         "demo failed",
         deterministic_report_display_value(artifacts.demo_gallery_summary.get("failed_count")),
     );
+    push_demo_stat(
+        &mut html,
+        "gate checks",
+        deterministic_report_display_value(artifacts.gate_summary.get("gate_count")),
+    );
+    push_demo_stat(
+        &mut html,
+        "gate failed",
+        deterministic_report_display_value(artifacts.gate_summary.get("failed_gate_count")),
+    );
     html.push_str("</section>\n");
     if !artifacts.failed_cases.is_empty() {
         html.push_str("<section class=\"failed-cases\" aria-label=\"Failed cases\">\n");
@@ -4795,6 +4815,7 @@ h1 { font-size: 24px; margin: 0 0 6px; }
         }
         html.push_str("</ul>\n</section>\n");
     }
+    push_vectorize_gate_summary(&mut html, artifacts.gate_summary);
     html.push_str("<section class=\"links\" aria-label=\"Smoke artifacts\">\n");
     html.push_str(&format!(
         "<a class=\"link-card\" href=\"{}\"><strong>Batch report</strong><span>Machine-readable smoke summary and per-fixture results.</span></a>\n",
@@ -4812,6 +4833,61 @@ h1 { font-size: 24px; margin: 0 0 6px; }
 
     fs::write(&path, html).with_context(|| format!("failed to write {}", path.display()))?;
     Ok(path)
+}
+
+fn push_vectorize_gate_summary(html: &mut String, gate_summary: &serde_json::Value) {
+    let Some(checks) = gate_summary
+        .get("checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return;
+    };
+    if checks.is_empty() {
+        return;
+    }
+
+    let gate_count = deterministic_report_display_value(gate_summary.get("gate_count"));
+    let failed_gate_count =
+        deterministic_report_display_value(gate_summary.get("failed_gate_count"));
+    html.push_str(&format!(
+        "<details class=\"gate-summary\" open><summary>Gate checks: {} total, {} failed</summary>\n",
+        escape_html(&gate_count),
+        escape_html(&failed_gate_count)
+    ));
+    html.push_str(
+        "<table><thead><tr><th>gate</th><th>cases</th><th>passed</th><th>failed</th><th>skipped</th></tr></thead><tbody>\n",
+    );
+    for check in checks {
+        let name = check
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("unknown");
+        let failed_count = check
+            .get("failed_count")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0);
+        let row_class = if failed_count > 0 {
+            " class=\"failed\""
+        } else {
+            ""
+        };
+        html.push_str(&format!(
+            "<tr{}><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>\n",
+            row_class,
+            escape_html(name),
+            escape_html(&deterministic_report_display_value(check.get("case_count"))),
+            escape_html(&deterministic_report_display_value(
+                check.get("passed_count")
+            )),
+            escape_html(&deterministic_report_display_value(
+                check.get("failed_count")
+            )),
+            escape_html(&deterministic_report_display_value(
+                check.get("skipped_count")
+            ))
+        ));
+    }
+    html.push_str("</tbody></table>\n</details>\n");
 }
 
 fn vectorize_output_relative_link(output: &Path, target: &Path) -> String {
@@ -8359,6 +8435,26 @@ mod tests {
             "passed_count": 30,
             "failed_count": 0,
         });
+        let gate_summary = serde_json::json!({
+            "gate_count": 2,
+            "failed_gate_count": 0,
+            "checks": [
+                {
+                    "name": "compatibility",
+                    "case_count": 217,
+                    "passed_count": 217,
+                    "failed_count": 0,
+                    "skipped_count": 10,
+                },
+                {
+                    "name": "render_pixel_error",
+                    "case_count": 217,
+                    "passed_count": 217,
+                    "failed_count": 0,
+                    "skipped_count": 10,
+                },
+            ],
+        });
 
         let path = write_vectorize_smoke_index(
             &dir,
@@ -8370,6 +8466,7 @@ mod tests {
                 compatibility_sample_summary: &compatibility_sample_summary,
                 demo_gallery: &demo_gallery,
                 demo_gallery_summary: &demo_gallery_summary,
+                gate_summary: &gate_summary,
                 failed_cases: &[],
             },
         )
@@ -8385,6 +8482,12 @@ mod tests {
         assert!(html.contains("<dt>demo selected</dt><dd>30 / 217</dd>"));
         assert!(html.contains("<dt>demo passed</dt><dd>30</dd>"));
         assert!(html.contains("<dt>demo failed</dt><dd>0</dd>"));
+        assert!(html.contains("<dt>gate checks</dt><dd>2</dd>"));
+        assert!(html.contains("<dt>gate failed</dt><dd>0</dd>"));
+        assert!(html.contains("Gate checks: 2 total, 0 failed"));
+        assert!(html.contains(
+            "<tr><td>render_pixel_error</td><td>217</td><td>217</td><td>0</td><td>10</td></tr>"
+        ));
         assert!(html.contains("href=\"batch_report.json\""));
         assert!(html.contains("href=\"compatibility_sample.html\""));
         assert!(html.contains("href=\"demo_gallery.html\""));
@@ -8418,6 +8521,19 @@ mod tests {
             "passed_count": 1,
             "failed_count": 1,
         });
+        let gate_summary = serde_json::json!({
+            "gate_count": 1,
+            "failed_gate_count": 1,
+            "checks": [
+                {
+                    "name": "compatibility",
+                    "case_count": 2,
+                    "passed_count": 1,
+                    "failed_count": 1,
+                    "skipped_count": 0,
+                },
+            ],
+        });
         let failed_cases = vec![
             VectorizeSmokeFailedCase {
                 label: "primitive-circle-solid:input-512.png".to_owned(),
@@ -8439,6 +8555,7 @@ mod tests {
                 compatibility_sample_summary: &compatibility_sample_summary,
                 demo_gallery: &demo_gallery,
                 demo_gallery_summary: &demo_gallery_summary,
+                gate_summary: &gate_summary,
                 failed_cases: &failed_cases,
             },
         )
@@ -8447,6 +8564,10 @@ mod tests {
         let html = fs::read_to_string(&path).unwrap();
         assert!(html.contains("<dt>status</dt><dd>failed</dd>"));
         assert!(html.contains("aria-label=\"Failed cases\""));
+        assert!(html.contains("<dt>gate failed</dt><dd>1</dd>"));
+        assert!(html.contains(
+            "<tr class=\"failed\"><td>compatibility</td><td>2</td><td>1</td><td>1</td><td>0</td></tr>"
+        ));
         assert!(html.contains(
             "<li><a href=\"primitive-circle-solid/input-512/report.json\">primitive-circle-solid:input-512.png</a></li>"
         ));
