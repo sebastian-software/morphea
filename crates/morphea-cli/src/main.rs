@@ -1467,6 +1467,12 @@ fn deterministic_smoke_phase_summary(report: &serde_json::Value) -> serde_json::
             compatibility_summary.clone(),
         );
     }
+    if let Some(compatibility_sample_summary) = report.get("compatibility_sample_summary") {
+        summary.insert(
+            "compatibility_sample_summary".to_owned(),
+            compatibility_sample_summary.clone(),
+        );
+    }
     if let Some(construction_summary) = report.get("construction_summary") {
         summary.insert(
             "construction_summary".to_owned(),
@@ -3061,6 +3067,11 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let batch_report = smoke_batch_report_path(&args.output);
     let compatibility_sample =
         write_vectorize_compatibility_sample(&args.output, args.profile, &compatibility_samples)?;
+    let compatibility_sample_summary = vectorize_compatibility_sample_summary(
+        &compatibility_sample,
+        args.profile,
+        &compatibility_samples,
+    );
     let demo_gallery = write_vectorize_demo_gallery(&args.output, args.profile, &demo_samples)?;
     let demo_gallery_summary =
         vectorize_demo_gallery_summary(&demo_gallery, args.profile, &demo_samples);
@@ -3117,6 +3128,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         "failed": failed,
         "fixtures": results,
     });
+    summary["compatibility_sample_summary"] = compatibility_sample_summary;
     summary["primitive_summary"] = primitive_summary;
     summary["group_summary"] = group_summary;
     summary["instance_summary"] = instance_summary;
@@ -4477,7 +4489,7 @@ fn write_vectorize_compatibility_sample(
     samples: &[VectorizeCompatibilitySample],
 ) -> anyhow::Result<PathBuf> {
     let path = output.join("compatibility_sample.html");
-    let sample_limit = 24;
+    let sample_limit = COMPATIBILITY_SAMPLE_LIMIT;
     let displayed_sample_count = samples.len().min(sample_limit);
     let displayed_passed_count = samples
         .iter()
@@ -4549,6 +4561,46 @@ a:hover { text-decoration: underline; }
 
     fs::write(&path, html).with_context(|| format!("failed to write {}", path.display()))?;
     Ok(path)
+}
+
+const COMPATIBILITY_SAMPLE_LIMIT: usize = 24;
+
+fn vectorize_compatibility_sample_summary(
+    path: &Path,
+    profile: VectorizeProfile,
+    samples: &[VectorizeCompatibilitySample],
+) -> serde_json::Value {
+    let shown_sample_count = samples.len().min(COMPATIBILITY_SAMPLE_LIMIT);
+    let passed_count = samples
+        .iter()
+        .take(COMPATIBILITY_SAMPLE_LIMIT)
+        .filter(|sample| sample.passed)
+        .count();
+    let failed_count = shown_sample_count.saturating_sub(passed_count);
+    let shown_samples = samples
+        .iter()
+        .take(COMPATIBILITY_SAMPLE_LIMIT)
+        .map(|sample| {
+            serde_json::json!({
+                "fixture_id": &sample.fixture_id,
+                "input": &sample.input,
+                "svg_path": &sample.svg_path,
+                "report_path": &sample.report_path,
+                "passed": sample.passed,
+            })
+        })
+        .collect::<Vec<_>>();
+
+    serde_json::json!({
+        "path": path,
+        "profile": vectorize_profile_name(profile),
+        "limit": COMPATIBILITY_SAMPLE_LIMIT,
+        "available_sample_count": samples.len(),
+        "shown_sample_count": shown_sample_count,
+        "passed_count": passed_count,
+        "failed_count": failed_count,
+        "samples": shown_samples,
+    })
 }
 
 const DEMO_GALLERY_FIXTURE_PRIORITY: &[&str] = &[
@@ -6744,6 +6796,24 @@ mod tests {
                     },
                 ],
             },
+            "compatibility_sample_summary": {
+                "path": "target/vectorize/editable-smoke/compatibility_sample.html",
+                "profile": "editable_conservative",
+                "limit": 24,
+                "available_sample_count": 217,
+                "shown_sample_count": 24,
+                "passed_count": 24,
+                "failed_count": 0,
+                "samples": [
+                    {
+                        "fixture_id": "primitive-circle-solid",
+                        "input": "input-512.png",
+                        "svg_path": "primitive-circle-solid/input-512/output.svg",
+                        "report_path": "primitive-circle-solid/input-512/report.json",
+                        "passed": true,
+                    },
+                ],
+            },
             "construction_summary": {
                 "decision_count": 3,
                 "rejected_alternative_count": 2,
@@ -6916,6 +6986,18 @@ mod tests {
         assert_eq!(
             summary["compatibility_summary"]["checks"][0]["name"],
             "svg_root"
+        );
+        assert_eq!(
+            summary["compatibility_sample_summary"]["path"],
+            "target/vectorize/editable-smoke/compatibility_sample.html"
+        );
+        assert_eq!(
+            summary["compatibility_sample_summary"]["shown_sample_count"],
+            24
+        );
+        assert_eq!(
+            summary["compatibility_sample_summary"]["samples"][0]["report_path"],
+            "primitive-circle-solid/input-512/report.json"
         );
         assert_eq!(summary["construction_summary"]["decision_count"], 3);
         assert_eq!(
@@ -7945,6 +8027,52 @@ mod tests {
             env!("CARGO_PKG_VERSION")
         )));
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn vectorize_compatibility_sample_summary_lists_shown_samples() {
+        let samples = vec![
+            VectorizeCompatibilitySample {
+                fixture_id: "primitive-circle-solid".to_owned(),
+                input: "input-512.png".to_owned(),
+                svg_path: "primitive-circle-solid/input-512/output.svg".to_owned(),
+                report_path: "primitive-circle-solid/input-512/report.json".to_owned(),
+                passed: true,
+            },
+            VectorizeCompatibilitySample {
+                fixture_id: "primitive-ring-cutout".to_owned(),
+                input: "input-512.png".to_owned(),
+                svg_path: "primitive-ring-cutout/input-512/output.svg".to_owned(),
+                report_path: "primitive-ring-cutout/input-512/report.json".to_owned(),
+                passed: false,
+            },
+        ];
+
+        let summary = vectorize_compatibility_sample_summary(
+            Path::new("target/vectorize/compatibility_sample.html"),
+            VectorizeProfile::Editable,
+            &samples,
+        );
+
+        assert_eq!(
+            summary["path"],
+            "target/vectorize/compatibility_sample.html"
+        );
+        assert_eq!(summary["profile"], "editable_conservative");
+        assert_eq!(summary["limit"], 24);
+        assert_eq!(summary["available_sample_count"], 2);
+        assert_eq!(summary["shown_sample_count"], 2);
+        assert_eq!(summary["passed_count"], 1);
+        assert_eq!(summary["failed_count"], 1);
+        assert_eq!(
+            summary["samples"][0]["fixture_id"],
+            "primitive-circle-solid"
+        );
+        assert_eq!(
+            summary["samples"][0]["report_path"],
+            "primitive-circle-solid/input-512/report.json"
+        );
+        assert_eq!(summary["samples"][1]["passed"], false);
     }
 
     #[test]
