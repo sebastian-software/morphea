@@ -2137,6 +2137,8 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let compatibility_sample =
         write_vectorize_compatibility_sample(&args.output, args.profile, &compatibility_samples)?;
     let demo_gallery = write_vectorize_demo_gallery(&args.output, args.profile, &demo_samples)?;
+    let demo_gallery_summary =
+        vectorize_demo_gallery_summary(&demo_gallery, args.profile, &demo_samples);
     let summary = serde_json::json!({
         "schema_version": SCHEMA_VERSION,
         "kind": SMOKE_BATCH_REPORT_KIND,
@@ -2148,6 +2150,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         "batch_report": &batch_report,
         "compatibility_sample": &compatibility_sample,
         "demo_gallery": &demo_gallery,
+        "demo_gallery_summary": demo_gallery_summary,
         "profile": vectorize_profile_name(args.profile),
         "fixture_count": fixture_count,
         "input_count": input_count,
@@ -3530,13 +3533,15 @@ const DEMO_GALLERY_FIXTURE_PRIORITY: &[&str] = &[
     "degradation-lowres-circle",
 ];
 
+const DEMO_GALLERY_SAMPLE_LIMIT: usize = 24;
+
 fn write_vectorize_demo_gallery(
     output: &Path,
     profile: VectorizeProfile,
     samples: &[VectorizeDemoSample],
 ) -> anyhow::Result<PathBuf> {
     let path = output.join("demo_gallery.html");
-    let selected = selected_vectorize_demo_samples(samples, 24);
+    let selected = selected_vectorize_demo_samples(samples, DEMO_GALLERY_SAMPLE_LIMIT);
     let mut html = String::from(
         r#"<!doctype html>
 <html lang="en">
@@ -3657,6 +3662,61 @@ a:hover { text-decoration: underline; }
 
     fs::write(&path, html).with_context(|| format!("failed to write {}", path.display()))?;
     Ok(path)
+}
+
+fn vectorize_demo_gallery_summary(
+    path: &Path,
+    profile: VectorizeProfile,
+    samples: &[VectorizeDemoSample],
+) -> serde_json::Value {
+    let selected = selected_vectorize_demo_samples(samples, DEMO_GALLERY_SAMPLE_LIMIT);
+    let selected_sample_count = selected.len();
+    let passed_count = selected.iter().filter(|sample| sample.passed).count();
+    let failed_count = selected_sample_count.saturating_sub(passed_count);
+    let mut family_counts: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
+    for sample in &selected {
+        *family_counts.entry(sample.family.clone()).or_insert(0) += 1;
+    }
+    let families = family_counts
+        .into_iter()
+        .map(|(family, sample_count)| {
+            serde_json::json!({
+                "family": family,
+                "sample_count": sample_count,
+            })
+        })
+        .collect::<Vec<_>>();
+    let selected_samples = selected
+        .iter()
+        .map(|sample| {
+            serde_json::json!({
+                "fixture_id": &sample.fixture_id,
+                "family": &sample.family,
+                "input": &sample.input,
+                "input_path": &sample.input_path,
+                "svg_path": &sample.svg_path,
+                "report_path": &sample.report_path,
+                "passed": sample.passed,
+                "pixel_error": sample.pixel_error,
+                "path_count": sample.path_count,
+                "node_count": sample.node_count,
+                "construction_decision_count": sample.construction_decision_count,
+            })
+        })
+        .collect::<Vec<_>>();
+
+    serde_json::json!({
+        "path": path,
+        "profile": vectorize_profile_name(profile),
+        "limit": DEMO_GALLERY_SAMPLE_LIMIT,
+        "available_sample_count": samples.len(),
+        "selected_sample_count": selected_sample_count,
+        "passed_count": passed_count,
+        "failed_count": failed_count,
+        "families": families,
+        "samples": selected_samples,
+    })
 }
 
 fn selected_vectorize_demo_samples(
@@ -5406,6 +5466,35 @@ mod tests {
         CorrectionTargetKind, QualitativeReviewSample,
     };
 
+    fn demo_sample(
+        fixture_id: &str,
+        family: &str,
+        input: &str,
+        passed: bool,
+    ) -> VectorizeDemoSample {
+        let input_stem = input.strip_suffix(".png").unwrap_or(input);
+        VectorizeDemoSample {
+            fixture_id: fixture_id.to_owned(),
+            family: family.to_owned(),
+            input: input.to_owned(),
+            input_path: format!("{fixture_id}/{input_stem}/input.png"),
+            svg_path: format!("{fixture_id}/{input_stem}/output.svg"),
+            report_path: format!("{fixture_id}/{input_stem}/report.json"),
+            passed,
+            pixel_error: Some(0.0),
+            path_count: 1,
+            node_count: 4,
+            primitive_recovery: 1.0,
+            group_recovery: 1.0,
+            instance_recovery: 1.0,
+            stroke_recovery: 1.0,
+            cutout_recovery: 1.0,
+            amodal_recovery: 1.0,
+            layer_order_recovery: 1.0,
+            construction_decision_count: 1,
+        }
+    }
+
     #[test]
     fn writes_smoke_batch_report_to_stable_path() {
         let dir = std::env::temp_dir().join(format!(
@@ -5831,26 +5920,12 @@ mod tests {
             fs::remove_dir_all(&dir).unwrap();
         }
         fs::create_dir_all(&dir).unwrap();
-        let samples = vec![VectorizeDemoSample {
-            fixture_id: "primitive-circle-solid".to_owned(),
-            family: "primitive".to_owned(),
-            input: "input-512.png".to_owned(),
-            input_path: "primitive-circle-solid/input-512/input.png".to_owned(),
-            svg_path: "primitive-circle-solid/input-512/output.svg".to_owned(),
-            report_path: "primitive-circle-solid/input-512/report.json".to_owned(),
-            passed: true,
-            pixel_error: Some(0.0),
-            path_count: 1,
-            node_count: 4,
-            primitive_recovery: 1.0,
-            group_recovery: 1.0,
-            instance_recovery: 1.0,
-            stroke_recovery: 1.0,
-            cutout_recovery: 1.0,
-            amodal_recovery: 1.0,
-            layer_order_recovery: 1.0,
-            construction_decision_count: 1,
-        }];
+        let samples = vec![demo_sample(
+            "primitive-circle-solid",
+            "primitive",
+            "input-512.png",
+            true,
+        )];
 
         let path =
             write_vectorize_demo_gallery(&dir, VectorizeProfile::Editable, &samples).unwrap();
@@ -5862,6 +5937,46 @@ mod tests {
         assert!(html.contains("primitive-circle-solid/input-512/output.svg"));
         assert!(html.contains("primitive recovery"));
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn vectorize_demo_gallery_summary_lists_selected_samples() {
+        let samples = vec![
+            demo_sample("ad-hoc-non-priority", "mark", "input-512.png", true),
+            demo_sample("primitive-circle-solid", "primitive", "input-512.png", true),
+            demo_sample(
+                "mark-same-color-repeat-blocks",
+                "mark",
+                "input-512.png",
+                false,
+            ),
+        ];
+        let summary = vectorize_demo_gallery_summary(
+            Path::new("target/vectorize/demo_gallery.html"),
+            VectorizeProfile::Editable,
+            &samples,
+        );
+
+        assert_eq!(summary["path"], "target/vectorize/demo_gallery.html");
+        assert_eq!(summary["profile"], "editable_conservative");
+        assert_eq!(summary["limit"], 24);
+        assert_eq!(summary["available_sample_count"], 3);
+        assert_eq!(summary["selected_sample_count"], 3);
+        assert_eq!(summary["passed_count"], 2);
+        assert_eq!(summary["failed_count"], 1);
+        assert_eq!(
+            summary["samples"][0]["fixture_id"],
+            "primitive-circle-solid"
+        );
+        assert_eq!(
+            summary["samples"][1]["fixture_id"],
+            "mark-same-color-repeat-blocks"
+        );
+        assert_eq!(summary["samples"][2]["fixture_id"], "ad-hoc-non-priority");
+        assert_eq!(summary["families"][0]["family"], "mark");
+        assert_eq!(summary["families"][0]["sample_count"], 2);
+        assert_eq!(summary["families"][1]["family"], "primitive");
+        assert_eq!(summary["families"][1]["sample_count"], 1);
     }
 
     #[test]
