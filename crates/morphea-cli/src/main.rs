@@ -3216,6 +3216,7 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
                 svg_path: format!("{relative_case_path}/output.svg"),
                 report_path: format!("{relative_case_path}/report.json"),
                 passed,
+                failed_gates: failed_gates.iter().map(|gate| (*gate).to_owned()).collect(),
                 pixel_error,
                 path_count: result.path_count,
                 node_count: result.node_count,
@@ -3227,6 +3228,7 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
                 amodal_recovery,
                 layer_order_recovery,
                 construction_decision_count,
+                selected_constructions: selected_construction_names(&result.construction_decisions),
             });
             compatibility_records.push(smoke_compatibility_record(&result.compatibility));
             family_records.push(SmokeFamilyRecord {
@@ -4696,6 +4698,7 @@ struct VectorizeDemoSample {
     svg_path: String,
     report_path: String,
     passed: bool,
+    failed_gates: Vec<String>,
     pixel_error: Option<f64>,
     path_count: u32,
     node_count: u32,
@@ -4707,6 +4710,7 @@ struct VectorizeDemoSample {
     amodal_recovery: f64,
     layer_order_recovery: f64,
     construction_decision_count: usize,
+    selected_constructions: Vec<String>,
 }
 
 fn write_vectorize_compatibility_sample(
@@ -5303,7 +5307,7 @@ h2 { font-size: 14px; margin: 0 0 3px; overflow-wrap: anywhere; }
 .family { color: #667386; font-size: 12px; margin-bottom: 8px; }
 dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 0; font-size: 12px; }
 dt { color: #667386; }
-dd { margin: 0; font-variant-numeric: tabular-nums; }
+dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .links { margin-top: 10px; font-size: 12px; display: flex; gap: 10px; flex-wrap: wrap; }
 a { color: #0b63ce; text-decoration: none; }
 a:hover { text-decoration: underline; }
@@ -5378,6 +5382,16 @@ a:hover { text-decoration: underline; }
         ));
         html.push_str("<dl>\n");
         push_demo_metric(&mut html, "passed", sample.passed.to_string());
+        push_demo_metric(
+            &mut html,
+            "failed gates",
+            format_label_list(&sample.failed_gates),
+        );
+        push_demo_metric(
+            &mut html,
+            "selected constructions",
+            format_label_list(&sample.selected_constructions),
+        );
         push_demo_metric(
             &mut html,
             "pixel error",
@@ -5469,10 +5483,12 @@ fn vectorize_demo_gallery_summary(
                 "svg_path": &sample.svg_path,
                 "report_path": &sample.report_path,
                 "passed": sample.passed,
+                "failed_gates": &sample.failed_gates,
                 "pixel_error": sample.pixel_error,
                 "path_count": sample.path_count,
                 "node_count": sample.node_count,
                 "construction_decision_count": sample.construction_decision_count,
+                "selected_constructions": &sample.selected_constructions,
             })
         })
         .collect::<Vec<_>>();
@@ -5560,6 +5576,14 @@ fn format_optional_f64(value: Option<f64>) -> String {
 
 fn format_ratio(value: f64) -> String {
     format!("{value:.2}")
+}
+
+fn format_label_list(values: &[String]) -> String {
+    if values.is_empty() {
+        "none".to_owned()
+    } else {
+        values.join(", ")
+    }
 }
 
 fn escape_html(value: &str) -> String {
@@ -5707,6 +5731,20 @@ fn vectorize_to_output(
 
 fn construction_decision_count(decisions: &serde_json::Value) -> usize {
     decisions.as_array().map_or(0, Vec::len)
+}
+
+fn selected_construction_names(decisions: &serde_json::Value) -> Vec<String> {
+    decisions
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|decision| {
+            decision
+                .get("selected_construction")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        })
+        .collect()
 }
 
 fn svg_compatibility_report(svg: &str, profile: VectorizeProfile) -> serde_json::Value {
@@ -7312,6 +7350,11 @@ mod tests {
             svg_path: format!("{fixture_id}/{input_stem}/output.svg"),
             report_path: format!("{fixture_id}/{input_stem}/report.json"),
             passed,
+            failed_gates: if passed {
+                Vec::new()
+            } else {
+                vec!["compatibility".to_owned()]
+            },
             pixel_error: Some(0.0),
             path_count: 1,
             node_count: 4,
@@ -7323,6 +7366,7 @@ mod tests {
             amodal_recovery: 1.0,
             layer_order_recovery: 1.0,
             construction_decision_count: 1,
+            selected_constructions: vec!["primitive_circle".to_owned()],
         }
     }
 
@@ -9101,6 +9145,8 @@ mod tests {
         assert!(
             html.contains("<a href=\"primitive-circle-solid/input-512/input.png\">input.png</a>")
         );
+        assert!(html.contains("<dt>failed gates</dt><dd>none</dd>"));
+        assert!(html.contains("<dt>selected constructions</dt><dd>primitive_circle</dd>"));
         assert!(html.contains("primitive recovery"));
         assert!(html.contains(&format!("engine: {}", env!("CARGO_PKG_VERSION"))));
         assert!(html.contains(&format!(
@@ -9145,6 +9191,11 @@ mod tests {
             "mark-same-color-repeat-blocks"
         );
         assert_eq!(summary["samples"][2]["fixture_id"], "ad-hoc-non-priority");
+        assert_eq!(
+            summary["samples"][0]["selected_constructions"][0],
+            "primitive_circle"
+        );
+        assert_eq!(summary["samples"][1]["failed_gates"][0], "compatibility");
         assert_eq!(summary["families"][0]["family"], "mark");
         assert_eq!(summary["families"][0]["sample_count"], 2);
         assert_eq!(summary["families"][1]["family"], "primitive");
