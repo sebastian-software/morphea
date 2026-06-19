@@ -32,6 +32,7 @@ use std::{
 const SMOKE_BATCH_REPORT_FILE: &str = "batch_report.json";
 const DEMO_HTML_SUMMARY_FILE: &str = "demo_summary.json";
 const SMOKE_BATCH_REPORT_KIND: &str = "morphea_smoke_batch_report";
+const DEMO_HTML_SUMMARY_KIND: &str = "morphea_demo_html_summary";
 const FIXTURE_DRIFT_REPORT_KIND: &str = "morphea_fixture_drift_report";
 const QUALITATIVE_REVIEW_REPORT_KIND: &str = "morphea_qualitative_review_report";
 const AI_PROPOSAL_VALIDATION_REPORT_KIND: &str = "morphea_ai_proposal_validation_report";
@@ -486,7 +487,11 @@ fn demo_html_stdout_summary(
     summary_path: Option<&Path>,
 ) -> serde_json::Value {
     let mut summary = serde_json::json!({
+        "schema_version": SCHEMA_VERSION,
+        "kind": DEMO_HTML_SUMMARY_KIND,
         "command": "demo html",
+        "engine_version": env!("CARGO_PKG_VERSION"),
+        "producer": cli_report_producer(),
         "passed": report_value(report, "passed"),
         "profile": report_value(report, "profile"),
         "output": report_value(report, "output"),
@@ -7526,6 +7531,11 @@ mod tests {
         );
 
         assert_eq!(summary["command"], "demo html");
+        assert_eq!(summary["schema_version"], SCHEMA_VERSION);
+        assert_eq!(summary["kind"], DEMO_HTML_SUMMARY_KIND);
+        assert_eq!(summary["engine_version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(summary["producer"]["name"], CLI_REPORT_PRODUCER);
+        assert_eq!(summary["producer"]["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(summary["passed"], true);
         assert_eq!(summary["profile"], "editable_conservative");
         assert_eq!(

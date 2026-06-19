@@ -1027,6 +1027,12 @@ product-through summary to `demo_summary.json` beside `index.html`,
 gives product and automation consumers a stable small JSON entry point without
 having to parse stdout or the full smoke batch report.
 
+Current status update: `demo_summary.json` now carries the same stable
+`schema_version`, `kind`, `engine_version`, and CLI `producer` provenance fields
+used by the other machine-readable report artifacts. This makes the product
+demo summary a first-class API/CI artifact instead of an unversioned convenience
+blob.
+
 Current status update: the vectorize compatibility sample now links each
 embedded SVG to its paired `report.json`, so compatibility failures can be
 inspected from the HTML artifact without manually reconstructing the per-case
