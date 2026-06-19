@@ -1055,15 +1055,17 @@ fn rectangle_instance_elements(fill: [u8; 4], rects: &[Rect], symbol_id: &str) -
         return String::new();
     };
     let mut elements = format!(
-        r##"<defs><g id="{symbol_id}"><rect width="{}" height="{}" fill="{}"/></g></defs>"##,
+        r##"<defs><symbol id="{symbol_id}" viewBox="0 0 {} {}"><rect width="{}" height="{}" fill="{}"/></symbol></defs>"##,
+        first.width,
+        first.height,
         first.width,
         first.height,
         rgba_to_css(fill),
     );
     for rect in rects {
         elements.push_str(&format!(
-            r##"<use href="#{symbol_id}" transform="translate({} {})"/>"##,
-            rect.x, rect.y
+            r##"<use href="#{symbol_id}" x="{}" y="{}" width="{}" height="{}"/>"##,
+            rect.x, rect.y, rect.width, rect.height
         ));
     }
     elements
@@ -1148,16 +1150,23 @@ fn circle_instance_elements(fill: [u8; 4], circles: &[Ellipse], symbol_id: &str)
     let Some(first) = circles.first() else {
         return String::new();
     };
+    let diameter = first.rx * 2.0;
     let mut elements = format!(
-        r##"<defs><g id="{symbol_id}"><circle cx="0" cy="0" r="{}" fill="{}"/></g></defs>"##,
+        r##"<defs><symbol id="{symbol_id}" viewBox="0 0 {} {}"><circle cx="{}" cy="{}" r="{}" fill="{}"/></symbol></defs>"##,
+        format_number(diameter),
+        format_number(diameter),
+        format_number(first.rx),
+        format_number(first.rx),
         format_number(first.rx),
         rgba_to_css(fill),
     );
     for circle in circles {
         elements.push_str(&format!(
-            r##"<use href="#{symbol_id}" transform="translate({} {})"/>"##,
-            format_number(circle.cx),
-            format_number(circle.cy),
+            r##"<use href="#{symbol_id}" x="{}" y="{}" width="{}" height="{}"/>"##,
+            format_number(circle.cx - circle.rx),
+            format_number(circle.cy - circle.ry),
+            format_number(circle.rx * 2.0),
+            format_number(circle.ry * 2.0),
         ));
     }
     elements
@@ -1223,17 +1232,25 @@ fn ellipse_instance_elements(fill: [u8; 4], ellipses: &[Ellipse], symbol_id: &st
     let Some(first) = ellipses.first() else {
         return String::new();
     };
+    let width = first.rx * 2.0;
+    let height = first.ry * 2.0;
     let mut elements = format!(
-        r##"<defs><g id="{symbol_id}"><ellipse cx="0" cy="0" rx="{}" ry="{}" fill="{}"/></g></defs>"##,
+        r##"<defs><symbol id="{symbol_id}" viewBox="0 0 {} {}"><ellipse cx="{}" cy="{}" rx="{}" ry="{}" fill="{}"/></symbol></defs>"##,
+        format_number(width),
+        format_number(height),
+        format_number(first.rx),
+        format_number(first.ry),
         format_number(first.rx),
         format_number(first.ry),
         rgba_to_css(fill),
     );
     for ellipse in ellipses {
         elements.push_str(&format!(
-            r##"<use href="#{symbol_id}" transform="translate({} {})"/>"##,
-            format_number(ellipse.cx),
-            format_number(ellipse.cy),
+            r##"<use href="#{symbol_id}" x="{}" y="{}" width="{}" height="{}"/>"##,
+            format_number(ellipse.cx - ellipse.rx),
+            format_number(ellipse.cy - ellipse.ry),
+            format_number(ellipse.rx * 2.0),
+            format_number(ellipse.ry * 2.0),
         ));
     }
     elements
@@ -1308,14 +1325,16 @@ fn polygon_instance_elements(fill: [u8; 4], polygons: &[Vec<Point>], symbol_id: 
         })
         .collect::<Vec<_>>();
     let mut elements = format!(
-        r##"<defs><g id="{symbol_id}">{}</g></defs>"##,
+        r##"<defs><symbol id="{symbol_id}" viewBox="0 0 {} {}">{}</symbol></defs>"##,
+        first_bounds.width,
+        first_bounds.height,
         polygon_element(fill, &prototype_points),
     );
     for polygon in polygons {
         if let Some(bounds) = polygon_bounds(polygon) {
             elements.push_str(&format!(
-                r##"<use href="#{symbol_id}" transform="translate({} {})"/>"##,
-                bounds.x, bounds.y
+                r##"<use href="#{symbol_id}" x="{}" y="{}" width="{}" height="{}"/>"##,
+                bounds.x, bounds.y, bounds.width, bounds.height
             ));
         }
     }
@@ -1386,11 +1405,14 @@ fn annotate_polygon_repetition_group(group: &mut SceneGroup, polygons: &[Vec<Poi
 fn annotate_instance_export(group: &mut SceneGroup, symbol_id: &str) {
     group.metadata.insert(
         "export_strategy".to_owned(),
-        serde_json::json!("svg_use_instances"),
+        serde_json::json!("svg_symbol_use_instances"),
     );
     group
         .metadata
         .insert("symbol_id".to_owned(), serde_json::json!(symbol_id));
+    group
+        .metadata
+        .insert("symbol_element".to_owned(), serde_json::json!(true));
 }
 
 fn lettering_component_primitives_vectorization(
@@ -5128,9 +5150,17 @@ mod tests {
         );
         assert_eq!(
             vectorization.scene_graph.groups[0].metadata["export_strategy"],
-            "svg_use_instances"
+            "svg_symbol_use_instances"
         );
-        assert!(vectorization.svg.contains("<defs>"));
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["symbol_element"],
+            true
+        );
+        assert!(
+            vectorization
+                .svg
+                .contains("<symbol id=\"symbol_polygon_000\"")
+        );
         assert!(
             vectorization
                 .svg
@@ -5198,9 +5228,17 @@ mod tests {
         );
         assert_eq!(
             vectorization.scene_graph.groups[0].metadata["export_strategy"],
-            "svg_use_instances"
+            "svg_symbol_use_instances"
         );
-        assert!(vectorization.svg.contains("<defs>"));
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["symbol_element"],
+            true
+        );
+        assert!(
+            vectorization
+                .svg
+                .contains("<symbol id=\"symbol_polygon_000\"")
+        );
         assert!(
             vectorization
                 .svg
@@ -5515,9 +5553,13 @@ mod tests {
         );
         assert_eq!(
             vectorization.scene_graph.groups[0].metadata["export_strategy"],
-            "svg_use_instances"
+            "svg_symbol_use_instances"
         );
-        assert!(vectorization.svg.contains("<defs>"));
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["symbol_element"],
+            true
+        );
+        assert!(vectorization.svg.contains("<symbol id=\"symbol_rect_000\""));
         assert!(vectorization.svg.contains("<use href=\"#symbol_rect_000\""));
         assert!(!vectorization.svg.contains("<path"));
     }
@@ -5585,9 +5627,17 @@ mod tests {
         );
         assert_eq!(
             vectorization.scene_graph.groups[0].metadata["export_strategy"],
-            "svg_use_instances"
+            "svg_symbol_use_instances"
         );
-        assert!(vectorization.svg.contains("<defs>"));
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["symbol_element"],
+            true
+        );
+        assert!(
+            vectorization
+                .svg
+                .contains("<symbol id=\"symbol_circle_000\"")
+        );
         assert!(
             vectorization
                 .svg
@@ -5657,9 +5707,17 @@ mod tests {
         );
         assert_eq!(
             vectorization.scene_graph.groups[0].metadata["export_strategy"],
-            "svg_use_instances"
+            "svg_symbol_use_instances"
         );
-        assert!(vectorization.svg.contains("<defs>"));
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["symbol_element"],
+            true
+        );
+        assert!(
+            vectorization
+                .svg
+                .contains("<symbol id=\"symbol_ellipse_000\"")
+        );
         assert!(
             vectorization
                 .svg
