@@ -99,10 +99,16 @@ struct RectangleBehindPolygonOverlay {
 
 #[derive(Debug, Clone, PartialEq)]
 struct SameColorSplitCandidate {
-    rects: Vec<Rect>,
+    primitives: Vec<SameColorSplitPrimitive>,
     overlap_area: u64,
     render_mismatch_ratio: f64,
     confidence: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum SameColorSplitPrimitive {
+    Rect(Rect),
+    Ellipse(Ellipse),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1174,7 +1180,8 @@ fn same_color_overlap_ambiguity_fallback_from_mask(
 "#,
         rgba_to_css(fill)
     );
-    let split_candidate = same_color_two_rectangle_split_candidate(mask, width, height);
+    let split_candidate = same_color_two_rectangle_split_candidate(mask, width, height)
+        .or_else(|| same_color_two_ellipse_split_candidate(mask, width, height));
     let split_candidates = split_candidate
         .as_ref()
         .map(|candidate| serde_json::json!([same_color_split_candidate_metadata(candidate)]))
@@ -1243,13 +1250,44 @@ fn same_color_overlap_ambiguity_fallback_from_mask(
 }
 
 fn same_color_split_candidate_metadata(candidate: &SameColorSplitCandidate) -> serde_json::Value {
+    let candidate_kind = if candidate
+        .primitives
+        .iter()
+        .all(|primitive| matches!(primitive, SameColorSplitPrimitive::Rect(_)))
+    {
+        "same_color_two_rectangle_split"
+    } else {
+        "same_color_two_ellipse_split"
+    };
+    let primitive_fit = if candidate
+        .primitives
+        .iter()
+        .all(|primitive| matches!(primitive, SameColorSplitPrimitive::Rect(_)))
+    {
+        "two_axis_aligned_rectangles"
+    } else if candidate.primitives.iter().all(|primitive| {
+        matches!(
+            primitive,
+            SameColorSplitPrimitive::Ellipse(ellipse) if (ellipse.rx - ellipse.ry).abs() <= 0.001
+        )
+    }) {
+        "two_axis_aligned_circles"
+    } else {
+        "two_axis_aligned_ellipses"
+    };
+    let primitives = candidate
+        .primitives
+        .iter()
+        .map(same_color_split_primitive_metadata)
+        .collect::<Vec<_>>();
+
     serde_json::json!({
         "candidate_id": "same_color_split_candidate_000",
-        "candidate_kind": "same_color_two_rectangle_split",
+        "candidate_kind": candidate_kind,
         "status": "verified_report_only",
         "export_policy": "visible_union_until_gated",
-        "primitive_fit": "two_axis_aligned_rectangles",
-        "rectangles": candidate.rects.iter().map(|rect| rect_bbox(*rect)).collect::<Vec<_>>(),
+        "primitive_fit": primitive_fit,
+        "primitives": primitives,
         "overlap_area": candidate.overlap_area,
         "render_mismatch_ratio": candidate.render_mismatch_ratio,
         "confidence": candidate.confidence,
@@ -1261,6 +1299,26 @@ fn same_color_split_candidate_metadata(candidate: &SameColorSplitCandidate) -> s
             "render_equivalent_candidate",
         ],
     })
+}
+
+fn same_color_split_primitive_metadata(primitive: &SameColorSplitPrimitive) -> serde_json::Value {
+    match primitive {
+        SameColorSplitPrimitive::Rect(rect) => {
+            serde_json::json!({
+                "kind": "rectangle",
+                "bbox": rect_bbox(*rect),
+            })
+        }
+        SameColorSplitPrimitive::Ellipse(ellipse) => {
+            serde_json::json!({
+                "kind": if (ellipse.rx - ellipse.ry).abs() <= 0.001 { "circle" } else { "ellipse" },
+                "cx": ellipse.cx,
+                "cy": ellipse.cy,
+                "rx": ellipse.rx,
+                "ry": ellipse.ry,
+            })
+        }
+    }
 }
 
 fn same_color_two_rectangle_split_candidate(
@@ -1277,18 +1335,100 @@ fn same_color_two_rectangle_split_candidate(
     if overlap_area == 0 {
         return None;
     }
-    let rects = vec![horizontal, vertical];
-    let render_mismatch_ratio = rect_union_mismatch_ratio(mask, width, height, &rects)?;
+    let primitives = vec![
+        SameColorSplitPrimitive::Rect(horizontal),
+        SameColorSplitPrimitive::Rect(vertical),
+    ];
+    let render_mismatch_ratio = primitive_union_mismatch_ratio(mask, width, height, &primitives)?;
     if render_mismatch_ratio > 0.0 {
         return None;
     }
 
     Some(SameColorSplitCandidate {
-        rects,
+        primitives,
         overlap_area,
         render_mismatch_ratio,
         confidence: 1.0,
     })
+}
+
+fn same_color_two_ellipse_split_candidate(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<SameColorSplitCandidate> {
+    let (rect, _visible) = visible_bounding_rect(mask, width, height)?;
+    if rect.width < 48 || rect.height < 24 {
+        return None;
+    }
+
+    let ry = f64::from(rect.height) / 2.0;
+    let cy = f64::from(rect.y) + ry;
+    let (left, right, render_mismatch_ratio) =
+        best_two_horizontal_ellipse_fit(mask, width, height, rect, cy, ry)?;
+    let overlap_area = ellipse_overlap_pixel_count(width, height, left, right);
+    if overlap_area == 0 {
+        return None;
+    }
+
+    let primitives = vec![
+        SameColorSplitPrimitive::Ellipse(left),
+        SameColorSplitPrimitive::Ellipse(right),
+    ];
+    Some(SameColorSplitCandidate {
+        primitives,
+        overlap_area,
+        render_mismatch_ratio,
+        confidence: 1.0 - render_mismatch_ratio,
+    })
+}
+
+fn best_two_horizontal_ellipse_fit(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    rect: Rect,
+    cy: f64,
+    ry: f64,
+) -> Option<(Ellipse, Ellipse, f64)> {
+    let min_rx = (ry * 0.5).max(f64::from(rect.width) * 0.20).ceil() as u32;
+    let max_rx = (f64::from(rect.width) * 0.49).floor() as u32;
+    if min_rx > max_rx {
+        return None;
+    }
+
+    let mut best = None::<(Ellipse, Ellipse, f64)>;
+    for rx in min_rx..=max_rx {
+        let rx = f64::from(rx);
+        let left = Ellipse {
+            cx: f64::from(rect.x) + rx,
+            cy,
+            rx,
+            ry,
+        };
+        let right = Ellipse {
+            cx: f64::from(rect.x + rect.width) - rx,
+            cy,
+            rx,
+            ry,
+        };
+        if right.cx <= left.cx {
+            continue;
+        }
+        let primitives = [
+            SameColorSplitPrimitive::Ellipse(left),
+            SameColorSplitPrimitive::Ellipse(right),
+        ];
+        let mismatch = primitive_union_mismatch_ratio(mask, width, height, &primitives)?;
+        if mismatch <= 0.025
+            && best
+                .as_ref()
+                .is_none_or(|(_, _, best_mismatch)| mismatch < *best_mismatch)
+        {
+            best = Some((left, right, mismatch));
+        }
+    }
+    best
 }
 
 fn dominant_horizontal_rect(mask: &[u8], width: u32, height: u32) -> Option<Rect> {
@@ -1409,13 +1549,20 @@ fn column_span(mask: &[u8], width: u32, height: u32, x: u32) -> Option<(u32, u32
     (visible > 0).then_some((min_y, max_y, visible))
 }
 
-fn rect_union_mismatch_ratio(mask: &[u8], width: u32, height: u32, rects: &[Rect]) -> Option<f64> {
+fn primitive_union_mismatch_ratio(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    primitives: &[SameColorSplitPrimitive],
+) -> Option<f64> {
     let mut union = 0_u64;
     let mut mismatches = 0_u64;
     for y in 0..height {
         for x in 0..width {
             let actual = is_on(mask, width, height, x, y);
-            let expected = rects.iter().any(|rect| rect_contains_pixel(*rect, x, y));
+            let expected = primitives
+                .iter()
+                .any(|primitive| split_primitive_contains_pixel(*primitive, x, y));
             if actual || expected {
                 union += 1;
             }
@@ -1425,6 +1572,25 @@ fn rect_union_mismatch_ratio(mask: &[u8], width: u32, height: u32, rects: &[Rect
         }
     }
     (union > 0).then_some(mismatches as f64 / union as f64)
+}
+
+fn split_primitive_contains_pixel(primitive: SameColorSplitPrimitive, x: u32, y: u32) -> bool {
+    match primitive {
+        SameColorSplitPrimitive::Rect(rect) => rect_contains_pixel(rect, x, y),
+        SameColorSplitPrimitive::Ellipse(ellipse) => point_inside_ellipse(x, y, ellipse, 0.0),
+    }
+}
+
+fn ellipse_overlap_pixel_count(width: u32, height: u32, a: Ellipse, b: Ellipse) -> u64 {
+    let mut overlap = 0_u64;
+    for y in 0..height {
+        for x in 0..width {
+            if point_inside_ellipse(x, y, a, 0.06) && point_inside_ellipse(x, y, b, 0.06) {
+                overlap += 1;
+            }
+        }
+    }
+    overlap
 }
 
 fn rect_contains_pixel(rect: Rect, x: u32, y: u32) -> bool {
@@ -6429,7 +6595,8 @@ mod tests {
             "same_color_two_rectangle_split"
         );
         assert_eq!(candidates[0]["status"], "verified_report_only");
-        assert_eq!(candidates[0]["rectangles"].as_array().unwrap().len(), 2);
+        assert_eq!(candidates[0]["primitives"].as_array().unwrap().len(), 2);
+        assert_eq!(candidates[0]["primitives"][0]["kind"], "rectangle");
     }
 
     #[test]
@@ -6467,8 +6634,17 @@ mod tests {
         );
         assert_eq!(
             vectorization.scene_graph.metadata["same_color_verified_split_candidate_count"],
-            0
+            1
         );
+        let candidates = vectorization.scene_graph.metadata["same_color_split_candidates"]
+            .as_array()
+            .unwrap();
+        assert_eq!(
+            candidates[0]["candidate_kind"],
+            "same_color_two_ellipse_split"
+        );
+        assert_eq!(candidates[0]["primitive_fit"], "two_axis_aligned_circles");
+        assert_eq!(candidates[0]["primitives"][0]["kind"], "circle");
     }
 
     #[test]
@@ -6510,8 +6686,17 @@ mod tests {
         );
         assert_eq!(
             vectorization.scene_graph.metadata["same_color_verified_split_candidate_count"],
-            0
+            1
         );
+        let candidates = vectorization.scene_graph.metadata["same_color_split_candidates"]
+            .as_array()
+            .unwrap();
+        assert_eq!(
+            candidates[0]["candidate_kind"],
+            "same_color_two_ellipse_split"
+        );
+        assert_eq!(candidates[0]["primitive_fit"], "two_axis_aligned_ellipses");
+        assert_eq!(candidates[0]["primitives"][0]["kind"], "ellipse");
     }
 
     #[test]
