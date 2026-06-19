@@ -791,7 +791,7 @@ a:hover { text-decoration: underline; }
     );
     html.push_str("</section>\n");
     push_report_demo_family_chips(&mut html, demo_gallery_summary);
-    html.push_str("<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th>timing</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">families</th><th class=\"num\">failed cases</th><th class=\"num\">failed gates</th><th>compatibility</th><th>construction</th><th>reconstruction</th><th>same color</th><th>gate checks</th><th>artifacts</th></tr></thead>\n<tbody>\n");
+    html.push_str("<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th>timing</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">families</th><th class=\"num\">failed cases</th><th class=\"num\">failed gates</th><th>compatibility</th><th>construction</th><th>recovery</th><th>reconstruction</th><th>same color</th><th>gate checks</th><th>artifacts</th></tr></thead>\n<tbody>\n");
 
     if let Some(phases) = report.get("phases").and_then(serde_json::Value::as_array) {
         for phase in phases {
@@ -829,6 +829,7 @@ a:hover { text-decoration: underline; }
             );
             push_report_compatibility_summary(&mut html, summary);
             push_report_construction_summary(&mut html, summary);
+            push_report_metric_recovery_summaries(&mut html, summary);
             push_report_reconstruction_summaries(&mut html, summary);
             push_report_same_color_ambiguity_summary(&mut html, summary);
             push_report_gate_summary(&mut html, summary);
@@ -1140,6 +1141,53 @@ fn push_report_reconstruction_summaries(html: &mut String, summary: Option<&serd
     html.push_str("</ul></details></td>");
 }
 
+fn push_report_metric_recovery_summaries(html: &mut String, summary: Option<&serde_json::Value>) {
+    let Some(summary) = summary else {
+        html.push_str("<td>n/a</td>");
+        return;
+    };
+
+    let entries = [
+        ("primitive", "primitive_summary"),
+        ("group", "group_summary"),
+        ("instance", "instance_summary"),
+        ("stroke", "stroke_summary"),
+        ("cutout", "cutout_summary"),
+    ];
+    let available_count = entries
+        .iter()
+        .filter(|(_, key)| summary.get(*key).is_some())
+        .count();
+    if available_count == 0 {
+        html.push_str("<td>n/a</td>");
+        return;
+    }
+
+    html.push_str(&format!(
+        "<td><details><summary>{} recovery summaries</summary><ul class=\"detail-list\">",
+        available_count
+    ));
+    for (label, key) in entries {
+        let Some(recovery_summary) = summary.get(key) else {
+            continue;
+        };
+        let passed_count = deterministic_report_display_value(recovery_summary.get("passed_count"));
+        let measured_count =
+            deterministic_report_display_value(recovery_summary.get("measured_count"));
+        let failed_count = deterministic_report_display_value(recovery_summary.get("failed_count"));
+        let min_required = deterministic_report_display_value(recovery_summary.get("min_required"));
+        html.push_str(&format!(
+            "<li>{}: {} / {} cases, {} failed, min {}</li>",
+            escape_html(label),
+            escape_html(&passed_count),
+            escape_html(&measured_count),
+            escape_html(&failed_count),
+            escape_html(&min_required)
+        ));
+    }
+    html.push_str("</ul></details></td>");
+}
+
 fn push_report_same_color_ambiguity_summary(
     html: &mut String,
     summary: Option<&serde_json::Value>,
@@ -1384,6 +1432,11 @@ fn deterministic_smoke_phase_summary(report: &serde_json::Value) -> serde_json::
         );
     }
     for key in [
+        "primitive_summary",
+        "group_summary",
+        "instance_summary",
+        "stroke_summary",
+        "cutout_summary",
         "amodal_summary",
         "layer_order_summary",
         "lettering_summary",
@@ -2958,7 +3011,17 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     let demo_gallery = write_vectorize_demo_gallery(&args.output, args.profile, &demo_samples)?;
     let demo_gallery_summary =
         vectorize_demo_gallery_summary(&demo_gallery, args.profile, &demo_samples);
-    let summary = serde_json::json!({
+    let primitive_summary =
+        smoke_recovery_metric_summary(&results, "primitive_recovery", min_primitive_recovery);
+    let group_summary =
+        smoke_recovery_metric_summary(&results, "group_recovery", min_group_recovery);
+    let instance_summary =
+        smoke_recovery_metric_summary(&results, "instance_recovery", min_instance_recovery);
+    let stroke_summary =
+        smoke_recovery_metric_summary(&results, "stroke_recovery", min_stroke_recovery);
+    let cutout_summary =
+        smoke_recovery_metric_summary(&results, "cutout_recovery", min_cutout_recovery);
+    let mut summary = serde_json::json!({
         "schema_version": SCHEMA_VERSION,
         "kind": SMOKE_BATCH_REPORT_KIND,
         "command": "vectorize smoke",
@@ -3001,6 +3064,11 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
         "failed": failed,
         "fixtures": results,
     });
+    summary["primitive_summary"] = primitive_summary;
+    summary["group_summary"] = group_summary;
+    summary["instance_summary"] = instance_summary;
+    summary["stroke_summary"] = stroke_summary;
+    summary["cutout_summary"] = cutout_summary;
     write_smoke_batch_report(&batch_report, &summary)?;
     println!("{}", serde_json::to_string_pretty(&summary)?);
 
@@ -3203,6 +3271,71 @@ fn smoke_timing_summary(records: &[SmokeTimingRecord]) -> serde_json::Value {
         "max_elapsed_ms": max_elapsed_ms,
         "average_elapsed_ms": average_elapsed_ms,
         "render_calls_total": render_calls_total,
+    })
+}
+
+fn smoke_recovery_metric_summary(
+    results: &[serde_json::Value],
+    metric_key: &str,
+    min_required: f64,
+) -> serde_json::Value {
+    let mut skipped_count = 0;
+    let mut missing_count = 0;
+    let mut measured_count = 0;
+    let mut passed_count = 0;
+    let mut total_recovery = 0.0;
+    let mut min_recovery: Option<f64> = None;
+    let mut max_recovery: Option<f64> = None;
+
+    for result in results {
+        if result
+            .get("skipped")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+        {
+            skipped_count += 1;
+            continue;
+        }
+        let Some(recovery) = result.get(metric_key).and_then(serde_json::Value::as_f64) else {
+            missing_count += 1;
+            continue;
+        };
+
+        measured_count += 1;
+        total_recovery += recovery;
+        if recovery >= min_required {
+            passed_count += 1;
+        }
+        min_recovery = Some(
+            min_recovery
+                .map(|current| current.min(recovery))
+                .unwrap_or(recovery),
+        );
+        max_recovery = Some(
+            max_recovery
+                .map(|current| current.max(recovery))
+                .unwrap_or(recovery),
+        );
+    }
+
+    let average_recovery = if measured_count == 0 {
+        None
+    } else {
+        Some(total_recovery / measured_count as f64)
+    };
+
+    serde_json::json!({
+        "metric": metric_key,
+        "case_count": results.len(),
+        "measured_count": measured_count,
+        "skipped_count": skipped_count,
+        "missing_count": missing_count,
+        "passed_count": passed_count,
+        "failed_count": measured_count - passed_count,
+        "min_required": min_required,
+        "min_recovery": min_recovery,
+        "max_recovery": max_recovery,
+        "average_recovery": average_recovery,
     })
 }
 
@@ -6363,6 +6496,27 @@ mod tests {
         }
     }
 
+    fn recovery_summary_fixture(
+        metric: &str,
+        measured_count: u64,
+        passed_count: u64,
+        min_required: f64,
+    ) -> serde_json::Value {
+        serde_json::json!({
+            "metric": metric,
+            "case_count": measured_count,
+            "measured_count": measured_count,
+            "skipped_count": 0,
+            "missing_count": 0,
+            "passed_count": passed_count,
+            "failed_count": measured_count - passed_count,
+            "min_required": min_required,
+            "min_recovery": min_required,
+            "max_recovery": 1.0,
+            "average_recovery": 1.0,
+        })
+    }
+
     #[test]
     fn writes_smoke_batch_report_to_stable_path() {
         let dir = std::env::temp_dir().join(format!(
@@ -6567,6 +6721,11 @@ mod tests {
             "max_centerline_distance": 0.25,
             "average_centerline_distance": 0.125,
         });
+        report["primitive_summary"] = recovery_summary_fixture("primitive_recovery", 217, 217, 1.0);
+        report["group_summary"] = recovery_summary_fixture("group_recovery", 217, 217, 1.0);
+        report["instance_summary"] = recovery_summary_fixture("instance_recovery", 217, 217, 1.0);
+        report["stroke_summary"] = recovery_summary_fixture("stroke_recovery", 217, 217, 1.0);
+        report["cutout_summary"] = recovery_summary_fixture("cutout_recovery", 217, 217, 1.0);
 
         let summary = deterministic_smoke_phase_summary(&report);
 
@@ -6580,6 +6739,12 @@ mod tests {
         assert_eq!(summary["timing_summary"]["case_count"], 227);
         assert_eq!(summary["timing_summary"]["render_calls_total"], 227);
         assert_eq!(summary["timing_summary"]["max_elapsed_ms"], 88);
+        assert_eq!(summary["primitive_summary"]["metric"], "primitive_recovery");
+        assert_eq!(summary["primitive_summary"]["passed_count"], 217);
+        assert_eq!(summary["group_summary"]["metric"], "group_recovery");
+        assert_eq!(summary["instance_summary"]["metric"], "instance_recovery");
+        assert_eq!(summary["stroke_summary"]["metric"], "stroke_recovery");
+        assert_eq!(summary["cutout_summary"]["metric"], "cutout_recovery");
         assert_eq!(
             summary["compatibility_summary"]["profile"],
             "editable_conservative"
@@ -6723,6 +6888,11 @@ mod tests {
                             {"name": "visible_remainder", "count": 2},
                         ],
                     },
+                    "primitive_summary": recovery_summary_fixture("primitive_recovery", 217, 217, 1.0),
+                    "group_summary": recovery_summary_fixture("group_recovery", 217, 217, 1.0),
+                    "instance_summary": recovery_summary_fixture("instance_recovery", 217, 217, 1.0),
+                    "stroke_summary": recovery_summary_fixture("stroke_recovery", 217, 217, 1.0),
+                    "cutout_summary": recovery_summary_fixture("cutout_recovery", 217, 217, 1.0),
                     "amodal_summary": {
                         "case_count": 227,
                         "skipped_count": 10,
@@ -6884,6 +7054,14 @@ mod tests {
             "amodal_full_rectangle"
         );
         assert_eq!(
+            phases[4]["summary"]["primitive_summary"]["passed_count"],
+            217
+        );
+        assert_eq!(
+            phases[4]["summary"]["cutout_summary"]["metric"],
+            "cutout_recovery"
+        );
+        assert_eq!(
             phases[4]["summary"]["amodal_summary"]["passed_case_count"],
             52
         );
@@ -6990,7 +7168,7 @@ mod tests {
                 {"family": "primitive", "sample_count": 3},
             ],
         });
-        let vectorize_summary = serde_json::json!({
+        let mut vectorize_summary = serde_json::json!({
             "fixture_count": 111,
             "input_count": 227,
             "family_count": 2,
@@ -7138,6 +7316,16 @@ mod tests {
                 ],
             },
         });
+        vectorize_summary["primitive_summary"] =
+            recovery_summary_fixture("primitive_recovery", 217, 217, 1.0);
+        vectorize_summary["group_summary"] =
+            recovery_summary_fixture("group_recovery", 217, 217, 1.0);
+        vectorize_summary["instance_summary"] =
+            recovery_summary_fixture("instance_recovery", 217, 217, 1.0);
+        vectorize_summary["stroke_summary"] =
+            recovery_summary_fixture("stroke_recovery", 217, 217, 1.0);
+        vectorize_summary["cutout_summary"] =
+            recovery_summary_fixture("cutout_recovery", 217, 217, 1.0);
         let report = serde_json::json!({
             "passed": false,
             "fixtures": "fixtures/golden",
@@ -7199,6 +7387,13 @@ mod tests {
         assert!(html.contains("<summary>168 decisions, 82 rejected</summary>"));
         assert!(html.contains("<li>selected: amodal_full_rectangle (48)</li>"));
         assert!(html.contains("<li>rejected: compound_cutout_base_region (12)</li>"));
+        assert!(html.contains("<th>recovery</th>"));
+        assert!(html.contains("<summary>5 recovery summaries</summary>"));
+        assert!(html.contains("<li>primitive: 217 / 217 cases, 0 failed, min 1.0</li>"));
+        assert!(html.contains("<li>group: 217 / 217 cases, 0 failed, min 1.0</li>"));
+        assert!(html.contains("<li>instance: 217 / 217 cases, 0 failed, min 1.0</li>"));
+        assert!(html.contains("<li>stroke: 217 / 217 cases, 0 failed, min 1.0</li>"));
+        assert!(html.contains("<li>cutout: 217 / 217 cases, 0 failed, min 1.0</li>"));
         assert!(html.contains("<th>reconstruction</th>"));
         assert!(html.contains("<summary>5 reconstruction summaries</summary>"));
         assert!(html.contains("<li>amodal: 52 / 52 cases, 0 missed</li>"));
@@ -7392,6 +7587,38 @@ mod tests {
         assert_eq!(summary["max_elapsed_ms"], 30);
         assert_eq!(summary["average_elapsed_ms"], 20.0);
         assert_eq!(summary["render_calls_total"], 3);
+    }
+
+    #[test]
+    fn smoke_recovery_metric_summary_counts_pass_fail_skip_and_missing() {
+        let results = serde_json::json!([
+            {
+                "primitive_recovery": 1.0,
+            },
+            {
+                "primitive_recovery": 0.5,
+            },
+            {
+                "skipped": true,
+            },
+            {
+                "fixture_id": "missing-metric",
+            },
+        ]);
+        let summary =
+            smoke_recovery_metric_summary(results.as_array().unwrap(), "primitive_recovery", 1.0);
+
+        assert_eq!(summary["metric"], "primitive_recovery");
+        assert_eq!(summary["case_count"], 4);
+        assert_eq!(summary["measured_count"], 2);
+        assert_eq!(summary["skipped_count"], 1);
+        assert_eq!(summary["missing_count"], 1);
+        assert_eq!(summary["passed_count"], 1);
+        assert_eq!(summary["failed_count"], 1);
+        assert_eq!(summary["min_required"], 1.0);
+        assert_eq!(summary["min_recovery"], 0.5);
+        assert_eq!(summary["max_recovery"], 1.0);
+        assert_eq!(summary["average_recovery"], 0.75);
     }
 
     #[test]

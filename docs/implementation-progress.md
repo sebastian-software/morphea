@@ -1116,6 +1116,12 @@ report includes their recovered-vs-expected case totals in the reconstruction
 section, so lettering-group and stroke-detail drift is visible from the linked
 product-through entry point.
 
+Current status update: `vectorize smoke` batch reports now include compact
+primitive, group, instance, stroke, and cutout recovery summaries derived from
+the existing per-case metrics. Deterministic smoke phase summaries mirror those
+objects, and the deterministic HTML report exposes them as a recovery section
+before the deeper reconstruction summaries.
+
 Current status update: Smoke `batch_report.json` artifacts now include
 `engine_version` plus a `producer` block naming the CLI producer and version.
 This keeps CI/API consumers from having to infer which executable produced a
