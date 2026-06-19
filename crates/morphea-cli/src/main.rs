@@ -1984,6 +1984,7 @@ struct SmokeCompatibilityRecord {
 struct SmokeCompatibilityCheckRecord {
     name: String,
     passed: bool,
+    issue_count: usize,
 }
 
 struct SmokeAmodalRecord {
@@ -2128,6 +2129,7 @@ impl SmokeExportEquivalenceRecord {
 struct SmokeCompatibilityAccumulator {
     passed_count: usize,
     failed_count: usize,
+    issue_count: usize,
 }
 
 fn smoke_compatibility_record(report: &serde_json::Value) -> SmokeCompatibilityRecord {
@@ -2145,6 +2147,10 @@ fn smoke_compatibility_record(report: &serde_json::Value) -> SmokeCompatibilityR
                     Some(SmokeCompatibilityCheckRecord {
                         name: check.get("name")?.as_str()?.to_owned(),
                         passed: check.get("passed")?.as_bool()?,
+                        issue_count: check
+                            .get("issue_count")
+                            .and_then(|value| value.as_u64())
+                            .unwrap_or(0) as usize,
                     })
                 })
                 .collect()
@@ -2184,6 +2190,7 @@ fn smoke_compatibility_summary(
             } else {
                 accumulator.failed_count += 1;
             }
+            accumulator.issue_count += check.issue_count;
         }
     }
 
@@ -2194,6 +2201,7 @@ fn smoke_compatibility_summary(
                 "name": name,
                 "passed_count": accumulator.passed_count,
                 "failed_count": accumulator.failed_count,
+                "issue_count": accumulator.issue_count,
             })
         })
         .collect::<Vec<_>>();
@@ -3035,44 +3043,56 @@ fn construction_decision_count(decisions: &serde_json::Value) -> usize {
 }
 
 fn svg_compatibility_report(svg: &str, profile: VectorizeProfile) -> serde_json::Value {
+    let lower = svg.to_ascii_lowercase();
+    let svg_root_present = lower.contains("<svg") && lower.contains("</svg>");
+    let embedded_raster_count = lower.matches("<image").count();
+    let script_count = lower.matches("<script").count();
+    let foreign_object_count = lower.matches("<foreignobject").count();
     let external_references = svg_external_reference_values(svg);
     let external_url_references = svg_external_url_reference_values(svg);
     let inline_event_handlers = svg_inline_event_handler_attributes(svg);
     let checks = vec![
-        compatibility_check(
+        compatibility_check_with_issue_count(
             "svg_root",
-            svg.contains("<svg") && svg.contains("</svg>"),
+            svg_root_present,
             "export includes an svg root element",
+            usize::from(!svg_root_present),
         ),
-        compatibility_check(
+        compatibility_check_with_issue_count(
             "no_embedded_raster",
-            !svg.contains("<image"),
+            embedded_raster_count == 0,
             "export does not embed raster image elements",
+            embedded_raster_count,
         ),
-        compatibility_check(
+        compatibility_check_with_issue_count(
             "no_script",
-            !svg.contains("<script"),
+            script_count == 0,
             "export does not include script elements",
+            script_count,
         ),
-        compatibility_check(
+        compatibility_check_with_values(
             "no_inline_event_handlers",
-            inline_event_handlers.is_empty(),
             "export does not include inline SVG event handler attributes",
+            "inline_event_handlers",
+            &inline_event_handlers,
         ),
-        compatibility_check(
+        compatibility_check_with_issue_count(
             "no_foreign_object",
-            !svg.contains("<foreignObject") && !svg.contains("<foreignobject"),
+            foreign_object_count == 0,
             "export does not include foreignObject elements",
+            foreign_object_count,
         ),
-        compatibility_check(
+        compatibility_check_with_values(
             "no_external_references",
-            external_references.is_empty(),
             "export does not reference external files or URLs",
+            "external_references",
+            &external_references,
         ),
-        compatibility_check(
+        compatibility_check_with_values(
             "no_external_url_references",
-            external_url_references.is_empty(),
             "export does not reference external files or URLs through url(...) values",
+            "external_url_references",
+            &external_url_references,
         ),
     ];
     let passed = checks
@@ -3189,12 +3209,32 @@ fn skip_ascii_whitespace(value: &str, mut cursor: usize) -> usize {
     cursor
 }
 
-fn compatibility_check(name: &str, passed: bool, message: &str) -> serde_json::Value {
+fn compatibility_check_with_issue_count(
+    name: &str,
+    passed: bool,
+    message: &str,
+    issue_count: usize,
+) -> serde_json::Value {
     serde_json::json!({
         "name": name,
         "passed": passed,
         "message": message,
+        "issue_count": issue_count,
     })
+}
+
+fn compatibility_check_with_values(
+    name: &str,
+    message: &str,
+    values_key: &str,
+    values: &[String],
+) -> serde_json::Value {
+    let mut check =
+        compatibility_check_with_issue_count(name, values.is_empty(), message, values.len());
+    if let serde_json::Value::Object(fields) = &mut check {
+        fields.insert(values_key.to_owned(), serde_json::json!(values));
+    }
+    check
 }
 
 fn primitive_recovery(expected: &[String], recovered: &[String]) -> f64 {
@@ -6087,6 +6127,12 @@ mod tests {
             Vec::<String>::new()
         );
         assert_eq!(report["passed"].as_bool(), Some(true));
+        let checks = report["checks"].as_array().unwrap();
+        assert!(
+            checks
+                .iter()
+                .all(|check| check["issue_count"].as_u64() == Some(0))
+        );
     }
 
     #[test]
@@ -6125,6 +6171,11 @@ mod tests {
             .find(|check| check["name"] == "no_external_references")
             .unwrap();
         assert_eq!(external_check["passed"].as_bool(), Some(false));
+        assert_eq!(external_check["issue_count"].as_u64(), Some(2));
+        assert_eq!(
+            external_check["external_references"],
+            serde_json::json!(["https://example.test/icon.svg#dot", "sprites.svg#dot"])
+        );
     }
 
     #[test]
@@ -6146,6 +6197,11 @@ mod tests {
             .find(|check| check["name"] == "no_external_url_references")
             .unwrap();
         assert_eq!(url_check["passed"].as_bool(), Some(false));
+        assert_eq!(url_check["issue_count"].as_u64(), Some(2));
+        assert_eq!(
+            url_check["external_url_references"],
+            serde_json::json!(["filters.svg#blur", "https://example.test/pattern.svg#p"])
+        );
     }
 
     #[test]
@@ -6164,6 +6220,29 @@ mod tests {
             .find(|check| check["name"] == "no_inline_event_handlers")
             .unwrap();
         assert_eq!(event_check["passed"].as_bool(), Some(false));
+        assert_eq!(event_check["issue_count"].as_u64(), Some(2));
+        assert_eq!(
+            event_check["inline_event_handlers"],
+            serde_json::json!(["onclick", "onload"])
+        );
+    }
+
+    #[test]
+    fn svg_compatibility_rejects_elements_case_insensitively() {
+        let svg = r##"<SVG xmlns="http://www.w3.org/2000/svg"><IMAGE href="fallback.png"/><SCRIPT></SCRIPT><FOREIGNOBJECT></FOREIGNOBJECT></SVG>"##;
+        let report = svg_compatibility_report(svg, VectorizeProfile::Faithful);
+
+        assert_eq!(report["passed"].as_bool(), Some(false));
+        let checks = report["checks"].as_array().unwrap();
+        for (name, issue_count) in [
+            ("no_embedded_raster", 1),
+            ("no_script", 1),
+            ("no_foreign_object", 1),
+        ] {
+            let check = checks.iter().find(|check| check["name"] == name).unwrap();
+            assert_eq!(check["passed"].as_bool(), Some(false));
+            assert_eq!(check["issue_count"].as_u64(), Some(issue_count));
+        }
     }
 
     #[test]
@@ -6178,10 +6257,12 @@ mod tests {
                         SmokeCompatibilityCheckRecord {
                             name: "svg_root".to_owned(),
                             passed: true,
+                            issue_count: 0,
                         },
                         SmokeCompatibilityCheckRecord {
                             name: "no_script".to_owned(),
                             passed: true,
+                            issue_count: 0,
                         },
                     ],
                 },
@@ -6192,10 +6273,12 @@ mod tests {
                         SmokeCompatibilityCheckRecord {
                             name: "svg_root".to_owned(),
                             passed: true,
+                            issue_count: 0,
                         },
                         SmokeCompatibilityCheckRecord {
                             name: "no_script".to_owned(),
                             passed: false,
+                            issue_count: 2,
                         },
                     ],
                 },
@@ -6215,9 +6298,11 @@ mod tests {
         assert_eq!(summary["checks"][0]["name"], "no_script");
         assert_eq!(summary["checks"][0]["passed_count"], 1);
         assert_eq!(summary["checks"][0]["failed_count"], 1);
+        assert_eq!(summary["checks"][0]["issue_count"], 2);
         assert_eq!(summary["checks"][1]["name"], "svg_root");
         assert_eq!(summary["checks"][1]["passed_count"], 2);
         assert_eq!(summary["checks"][1]["failed_count"], 0);
+        assert_eq!(summary["checks"][1]["issue_count"], 0);
     }
 
     #[test]
