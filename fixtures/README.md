@@ -1,13 +1,16 @@
 # Fixtures
 
-Date: 2026-06-18
+Date: 2026-06-19
 Status: Active
 
 Fixture bundles live under `fixtures/golden/<fixture_id>/`.
 
-The current committed Golden seed contains 15 fixtures. It includes primitive
-solids, strokes, two-color and same-color repeated marks, ring/cutout topology,
-and the first `region_graph_basic` cutout fixture.
+The current committed Golden seed contains 76 fixtures. It includes primitives,
+strokes, same-color repetition and ambiguity, export-equivalence cases,
+lettering/grouping cases, configured-background cases, material-defer cases,
+region-graph cutouts, foreground/layer cases, degradation inputs, and narrow
+occlusion fixtures. The detailed family breakdown is tracked in
+`docs/implementation-progress.md`.
 
 Golden fixtures follow:
 
