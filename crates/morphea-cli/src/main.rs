@@ -473,6 +473,15 @@ fn deterministic_test(args: DeterministicTestArgs) -> anyhow::Result<()> {
         baseline_vectorize: true,
     })
     .with_context(|| "deterministic baseline evaluation smoke failed")?;
+    let eval_batch_report = smoke_batch_report_path(&eval_output);
+    let eval_report_value: serde_json::Value =
+        read_json(&eval_batch_report).with_context(|| {
+            format!(
+                "failed to read eval batch report {}",
+                eval_batch_report.display()
+            )
+        })?;
+    let eval_phase_summary = deterministic_smoke_phase_summary(&eval_report_value);
     phase_timings.eval_baseline_smoke = eval_started.elapsed().as_millis();
 
     let analyze_started = Instant::now();
@@ -484,6 +493,15 @@ fn deterministic_test(args: DeterministicTestArgs) -> anyhow::Result<()> {
         max_palette_entries: 16,
     })
     .with_context(|| "deterministic raster analysis smoke failed")?;
+    let analyze_batch_report = smoke_batch_report_path(&analyze_output);
+    let analyze_report_value: serde_json::Value =
+        read_json(&analyze_batch_report).with_context(|| {
+            format!(
+                "failed to read analyze batch report {}",
+                analyze_batch_report.display()
+            )
+        })?;
+    let analyze_phase_summary = deterministic_smoke_phase_summary(&analyze_report_value);
     phase_timings.analyze_smoke = analyze_started.elapsed().as_millis();
 
     let vectorize_started = Instant::now();
@@ -519,6 +537,7 @@ fn deterministic_test(args: DeterministicTestArgs) -> anyhow::Result<()> {
         .get("demo_gallery_summary")
         .cloned()
         .ok_or_else(|| anyhow::anyhow!("vectorize batch report missing demo_gallery_summary"))?;
+    let vectorize_phase_summary = deterministic_smoke_phase_summary(&vectorize_report_value);
     phase_timings.vectorize_editable_smoke = vectorize_started.elapsed().as_millis();
 
     let report_path = args.output.join("deterministic_test_report.json");
@@ -534,6 +553,11 @@ fn deterministic_test(args: DeterministicTestArgs) -> anyhow::Result<()> {
         &args,
         report_paths,
         qualitative_release_gate,
+        DeterministicSmokePhaseSummaries {
+            eval: eval_phase_summary,
+            analyze: analyze_phase_summary,
+            vectorize: vectorize_phase_summary,
+        },
         vectorize_demo_gallery_summary,
         started.elapsed().as_millis(),
         phase_timings,
@@ -562,10 +586,17 @@ struct DeterministicTestReportPaths<'a> {
     report_path: &'a Path,
 }
 
+struct DeterministicSmokePhaseSummaries {
+    eval: serde_json::Value,
+    analyze: serde_json::Value,
+    vectorize: serde_json::Value,
+}
+
 fn deterministic_test_report(
     args: &DeterministicTestArgs,
     paths: DeterministicTestReportPaths<'_>,
     qualitative_release_gate: serde_json::Value,
+    phase_summaries: DeterministicSmokePhaseSummaries,
     vectorize_demo_gallery_summary: serde_json::Value,
     elapsed_ms: u128,
     phase_timings: DeterministicTestPhaseTimings,
@@ -603,24 +634,60 @@ fn deterministic_test_report(
                 "passed": true,
                 "elapsed_ms": phase_timings.eval_baseline_smoke,
                 "batch_report": eval_report,
+                "summary": phase_summaries.eval,
             },
             {
                 "name": "analyze_smoke",
                 "passed": true,
                 "elapsed_ms": phase_timings.analyze_smoke,
                 "batch_report": analyze_report,
+                "summary": phase_summaries.analyze,
             },
             {
                 "name": "vectorize_editable_smoke",
                 "passed": true,
                 "elapsed_ms": phase_timings.vectorize_editable_smoke,
                 "batch_report": vectorize_report,
+                "summary": phase_summaries.vectorize,
                 "compatibility_sample": paths.vectorize_output.join("compatibility_sample.html"),
                 "demo_gallery": paths.vectorize_output.join("demo_gallery.html"),
                 "demo_gallery_summary": vectorize_demo_gallery_summary,
             },
         ],
     })
+}
+
+fn deterministic_smoke_phase_summary(report: &serde_json::Value) -> serde_json::Value {
+    let mut summary = serde_json::Map::new();
+    summary.insert(
+        "passed".to_owned(),
+        report
+            .get("passed")
+            .cloned()
+            .unwrap_or(serde_json::Value::Bool(false)),
+    );
+    if let Some(fixture_count) = report.get("fixture_count") {
+        summary.insert("fixture_count".to_owned(), fixture_count.clone());
+    }
+    if let Some(input_count) = report.get("input_count") {
+        summary.insert("input_count".to_owned(), input_count.clone());
+    }
+    let failed_case_count = report
+        .get("failed")
+        .and_then(serde_json::Value::as_array)
+        .map_or(0, Vec::len);
+    summary.insert(
+        "failed_case_count".to_owned(),
+        serde_json::json!(failed_case_count),
+    );
+    if let Some(gate_summary) = report.get("gate_summary") {
+        for key in ["failed_gate_count", "gate_count", "record_count"] {
+            if let Some(value) = gate_summary.get(key) {
+                summary.insert(key.to_owned(), value.clone());
+            }
+        }
+    }
+    serde_json::Value::Object(summary)
 }
 
 fn qualitative_release_gate_summary(report: &serde_json::Value) -> serde_json::Value {
@@ -5539,6 +5606,29 @@ mod tests {
     }
 
     #[test]
+    fn deterministic_smoke_phase_summary_copies_core_counts() {
+        let summary = deterministic_smoke_phase_summary(&serde_json::json!({
+            "passed": true,
+            "fixture_count": 105,
+            "input_count": 215,
+            "failed": ["fixture-a"],
+            "gate_summary": {
+                "failed_gate_count": 2,
+                "gate_count": 18,
+                "record_count": 3870,
+            },
+        }));
+
+        assert_eq!(summary["passed"], true);
+        assert_eq!(summary["fixture_count"], 105);
+        assert_eq!(summary["input_count"], 215);
+        assert_eq!(summary["failed_case_count"], 1);
+        assert_eq!(summary["failed_gate_count"], 2);
+        assert_eq!(summary["gate_count"], 18);
+        assert_eq!(summary["record_count"], 3870);
+    }
+
+    #[test]
     fn deterministic_test_report_lists_authoritative_phases() {
         let args = DeterministicTestArgs {
             fixtures: PathBuf::from("fixtures/golden"),
@@ -5583,6 +5673,26 @@ mod tests {
             &args,
             report_paths,
             qualitative_release_gate,
+            DeterministicSmokePhaseSummaries {
+                eval: serde_json::json!({
+                    "passed": true,
+                    "fixture_count": 105,
+                    "failed_case_count": 0,
+                }),
+                analyze: serde_json::json!({
+                    "passed": true,
+                    "fixture_count": 105,
+                    "input_count": 215,
+                    "failed_case_count": 0,
+                }),
+                vectorize: serde_json::json!({
+                    "passed": true,
+                    "fixture_count": 105,
+                    "input_count": 215,
+                    "failed_case_count": 0,
+                    "failed_gate_count": 0,
+                }),
+            },
             vectorize_demo_gallery_summary,
             42,
             DeterministicTestPhaseTimings {
@@ -5629,7 +5739,11 @@ mod tests {
             phases[2]["batch_report"],
             "target/test/deterministic/eval-baseline-smoke/batch_report.json"
         );
+        assert_eq!(phases[2]["summary"]["fixture_count"], 105);
         assert_eq!(phases[3]["elapsed_ms"], 4);
+        assert_eq!(phases[3]["summary"]["input_count"], 215);
+        assert_eq!(phases[3]["summary"]["failed_case_count"], 0);
+        assert_eq!(phases[4]["summary"]["failed_gate_count"], 0);
         assert_eq!(
             phases[4]["compatibility_sample"],
             "target/test/deterministic/vectorize-editable-smoke/compatibility_sample.html"
