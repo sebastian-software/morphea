@@ -4082,6 +4082,45 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "mark-same-color-u-polygon-overlap-ambiguity",
+            title: "Same-Color U-Polygon Overlap Ambiguity",
+            primitive_kind: "same_color_polygon_overlap_ambiguity",
+            family: "mark",
+            svg_body: r##"  <polygon id="shape_000" points="104,160 344,160 344,336 288,336 288,224 160,224 160,336 104,336" fill="#0969da"/>
+  <polygon id="shape_001" points="184,128 408,128 408,288 352,288 352,192 240,192 240,384 184,384" fill="#0969da"/>"##,
+            palette: &["#0969da", "#0969da"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "mark-same-color-c-polygon-overlap-ambiguity",
+            title: "Same-Color C-Polygon Overlap Ambiguity",
+            primitive_kind: "same_color_polygon_overlap_ambiguity",
+            family: "mark",
+            svg_body: r##"  <polygon id="shape_000" points="96,152 336,152 336,208 168,208 168,304 336,304 336,360 96,360" fill="#0969da"/>
+  <polygon id="shape_001" points="216,104 416,104 416,160 288,160 288,232 416,232 416,288 216,288" fill="#0969da"/>"##,
+            palette: &["#0969da", "#0969da"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "mark-same-color-stair-polygon-overlap-ambiguity",
+            title: "Same-Color Stair-Polygon Overlap Ambiguity",
+            primitive_kind: "same_color_polygon_overlap_ambiguity",
+            family: "mark",
+            svg_body: r##"  <polygon id="shape_000" points="96,176 224,176 224,224 272,224 272,272 320,272 320,352 96,352" fill="#0969da"/>
+  <polygon id="shape_001" points="192,128 416,128 416,304 368,304 368,256 304,256 304,208 240,208 240,176 192,176" fill="#0969da"/>"##,
+            palette: &["#0969da", "#0969da"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "mark-same-color-repeat-dots",
             title: "Same-Color Repeated Dots",
             primitive_kind: "multi_shape_circle_mark",
@@ -5130,7 +5169,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 111);
+        assert_eq!(summary.fixture_count, 114);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
