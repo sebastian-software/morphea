@@ -1649,7 +1649,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                     "family": bundle.manifest.family.clone(),
                     "input": input.path,
                     "skipped": true,
-                    "skip_reason": "deferred material fixture is analysis-gated until material export exists",
+                    "skip_reason": "deferred material fixture is analysis-gated until material reconstruction gates exist",
                     "failed_gates": Vec::<&str>::new(),
                     "passed": true,
                 }));

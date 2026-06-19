@@ -691,7 +691,7 @@ fn mask_iou(a: &[u8], b: &[u8]) -> f64 {
     }
 }
 
-fn detect_deferred_material_regions(
+pub(crate) fn detect_deferred_material_regions(
     raw: &[u8],
     width: u32,
     height: u32,

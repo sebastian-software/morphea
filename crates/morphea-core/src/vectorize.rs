@@ -1,4 +1,7 @@
-use crate::schema::{Metadata, SceneGraph, SceneGroup, SceneNode, default_schema_version};
+use crate::raster::detect_deferred_material_regions;
+use crate::schema::{
+    BoundingBox, Metadata, SceneGraph, SceneGroup, SceneNode, default_schema_version,
+};
 use std::{collections::BTreeMap, path::Path};
 use thiserror::Error;
 
@@ -295,6 +298,9 @@ pub fn vectorize_visible_alpha_editable_with_options(
     {
         return Ok(vectorization.with_editability_metadata());
     }
+    if let Some(vectorization) = deferred_material_placeholder_from_rgba(&raw, width, height) {
+        return Ok(vectorization.with_editability_metadata());
+    }
     if color_seed_count > 1 {
         return Ok(
             color_segment_editable_from_rgba(&raw, width, height, options.color_tolerance)
@@ -431,6 +437,169 @@ fn degraded_alpha_primitive_from_rgba(
         serde_json::json!(color_seed_count),
     );
     Some(vectorization)
+}
+
+fn deferred_material_placeholder_from_rgba(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<BaselineVectorization> {
+    let visible_pixels = count_visible_pixels(raw);
+    let regions = detect_deferred_material_regions(raw, width, height, visible_pixels);
+    let region = regions.first()?;
+    if region.kind == "shadow" {
+        return None;
+    }
+    if ratio_u64(region.pixel_count, visible_pixels) < 0.90 {
+        return None;
+    }
+
+    let fill = average_visible_rgba(raw)?;
+    let (mask, _) = alpha_mask_and_dominant_fill(raw);
+    let (element, node_count, shape_hint, bbox) =
+        if let Some(rounded_rect) = detect_solid_axis_aligned_rounded_rect(&mask, width, height) {
+            (
+                material_rounded_rect_element(fill, rounded_rect),
+                8,
+                "rounded_rectangle",
+                rect_bbox(rounded_rect.rect),
+            )
+        } else {
+            let rect = detect_solid_axis_aligned_rectangle(&mask, width, height)
+                .unwrap_or_else(|| rect_from_bbox(region.bbox));
+            (
+                material_rect_element(fill, rect),
+                4,
+                "rectangle",
+                rect_bbox(rect),
+            )
+        };
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">{element}</svg>
+"#
+    );
+    let mut node = scene_node_with_metadata(
+        "node_000",
+        "deferred_material",
+        [
+            ("material_kind", serde_json::json!(region.kind)),
+            ("strategy", serde_json::json!(region.strategy)),
+            ("confidence", serde_json::json!(region.confidence)),
+            ("pixel_count", serde_json::json!(region.pixel_count)),
+            ("shape_hint", serde_json::json!(shape_hint)),
+            ("fallback", serde_json::json!("single_shape_placeholder")),
+            ("avg_fill", serde_json::json!(rgba_to_css(fill))),
+            ("bbox", serde_json::json!(bbox)),
+        ],
+    );
+    node.metadata.extend(
+        region
+            .metadata
+            .clone()
+            .into_iter()
+            .map(|(key, value)| (format!("material_{key}"), value)),
+    );
+    let mut scene_graph = scene_graph("editable_deferred_material_placeholder", vec![node]);
+    scene_graph.metadata.insert(
+        "material_export".to_owned(),
+        serde_json::json!("deferred_placeholder"),
+    );
+    scene_graph.metadata.insert(
+        "material_region_count".to_owned(),
+        serde_json::json!(regions.len()),
+    );
+
+    Some(BaselineVectorization {
+        svg,
+        path_count: 1,
+        node_count,
+        scene_graph,
+    })
+}
+
+fn count_visible_pixels(raw: &[u8]) -> u64 {
+    raw.chunks_exact(4).filter(|pixel| pixel[3] != 0).count() as u64
+}
+
+fn ratio_u64(part: u64, total: u64) -> f64 {
+    if total == 0 {
+        0.0
+    } else {
+        part as f64 / total as f64
+    }
+}
+
+fn average_visible_rgba(raw: &[u8]) -> Option<[u8; 4]> {
+    let mut sums = [0_u64; 4];
+    let mut count = 0_u64;
+    for pixel in raw.chunks_exact(4).filter(|pixel| pixel[3] != 0) {
+        for channel in 0..4 {
+            sums[channel] += u64::from(pixel[channel]);
+        }
+        count += 1;
+    }
+    (count != 0).then(|| {
+        [
+            (sums[0] / count) as u8,
+            (sums[1] / count) as u8,
+            (sums[2] / count) as u8,
+            (sums[3] / count) as u8,
+        ]
+    })
+}
+
+fn material_rect_element(fill: [u8; 4], rect: Rect) -> String {
+    format!(
+        r#"<rect x="{}" y="{}" width="{}" height="{}" {}/>"#,
+        rect.x,
+        rect.y,
+        rect.width,
+        rect.height,
+        svg_fill_attributes(fill),
+    )
+}
+
+fn material_rounded_rect_element(fill: [u8; 4], rounded_rect: RoundedRect) -> String {
+    format!(
+        r#"<rect x="{}" y="{}" width="{}" height="{}" rx="{}" ry="{}" {}/>"#,
+        rounded_rect.rect.x,
+        rounded_rect.rect.y,
+        rounded_rect.rect.width,
+        rounded_rect.rect.height,
+        format_number(rounded_rect.rx),
+        format_number(rounded_rect.ry),
+        svg_fill_attributes(fill),
+    )
+}
+
+fn svg_fill_attributes(fill: [u8; 4]) -> String {
+    let color = format!("#{:02x}{:02x}{:02x}", fill[0], fill[1], fill[2]);
+    if fill[3] == 255 {
+        format!(r#"fill="{color}""#)
+    } else {
+        format!(
+            r#"fill="{color}" fill-opacity="{}""#,
+            format_number(f64::from(fill[3]) / 255.0)
+        )
+    }
+}
+
+fn rect_from_bbox(bbox: BoundingBox) -> Rect {
+    Rect {
+        x: bbox.x,
+        y: bbox.y,
+        width: bbox.width,
+        height: bbox.height,
+    }
+}
+
+fn rect_bbox(rect: Rect) -> serde_json::Value {
+    serde_json::json!({
+        "x": rect.x,
+        "y": rect.y,
+        "width": rect.width,
+        "height": rect.height,
+    })
 }
 
 fn alpha_mask_and_dominant_fill(raw: &[u8]) -> (Vec<u8>, [u8; 4]) {
@@ -5511,6 +5680,54 @@ mod tests {
             vectorization.scene_graph.metadata["degradation_fallback"],
             "alpha_geometry_from_fragmented_color"
         );
+    }
+
+    #[test]
+    fn deferred_material_gradient_uses_single_placeholder_shape() {
+        let width = 128;
+        let height = 96;
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                if (16..112).contains(&x) && (16..80).contains(&y) {
+                    let t = (x - 16) as f64 / 95.0;
+                    let red = (31.0 + (191.0 - 31.0) * t).round() as u8;
+                    let green = (111.0 + (57.0 - 111.0) * t).round() as u8;
+                    let blue = (235.0 + (137.0 - 235.0) * t).round() as u8;
+                    raw.extend_from_slice(&[red, green, blue, 255]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+
+        let vectorization = deferred_material_placeholder_from_rgba(&raw, width, height).unwrap();
+
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_deferred_material_placeholder"
+        );
+        assert_eq!(vectorization.path_count, 1);
+        assert_eq!(vectorization.node_count, 4);
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "deferred_material");
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["material_kind"],
+            "gradient"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["strategy"],
+            "defer_material"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["shape_hint"],
+            "rectangle"
+        );
+        assert_eq!(
+            vectorization.scene_graph.metadata["material_export"],
+            "deferred_placeholder"
+        );
+        assert!(vectorization.svg.contains("<rect"));
+        assert!(!vectorization.svg.contains("<path"));
     }
 
     #[test]
