@@ -10,6 +10,7 @@ Run from the repository root. Checks:
    existing file.
 3. ADR template shape: ADRs must use inline ``Status`` and ``Date`` metadata and
    include the required section headings in template order.
+4. Current Golden fixture count references must match ``fixtures/golden``.
 
 Exits non-zero if any problem is found so it can gate CI. This exists because a
 manual audit goes stale as soon as the docs grow; these invariants are the ones
@@ -32,6 +33,13 @@ ADR_STATUS_RE = re.compile(
     r"^Status: (Proposed|Accepted|Superseded|Rejected)$", re.MULTILINE
 )
 ADR_DATE_RE = re.compile(r"^Date: \d{4}-\d{2}-\d{2}$", re.MULTILINE)
+CURRENT_GOLDEN_COUNT_PATTERNS = [
+    re.compile(r"\bcurrent committed seed contains (?P<count>\d+) Golden fixtures\b"),
+    re.compile(r"\bcurrent (?P<count>\d+)-fixture Golden corpus\b"),
+    re.compile(r"\bwith (?P<count>\d+)\s+Golden\s+fixtures\b"),
+    re.compile(r"\ba (?P<count>\d+)-fixture Golden set\b"),
+    re.compile(r"\bcreates (?P<count>\d+) Golden fixture bundles\b"),
+]
 ADR_REQUIRED_HEADINGS = [
     "## Context",
     "## Decision Drivers",
@@ -123,8 +131,36 @@ def check_links() -> list[str]:
     return problems
 
 
+def golden_fixture_count() -> int:
+    golden_dir = REPO_ROOT / "fixtures" / "golden"
+    return sum(1 for path in golden_dir.iterdir() if path.is_dir())
+
+
+def check_current_golden_fixture_counts() -> list[str]:
+    expected_count = golden_fixture_count()
+    problems = []
+    for md in markdown_files():
+        text = md.read_text(encoding="utf-8")
+        for pattern in CURRENT_GOLDEN_COUNT_PATTERNS:
+            for match in pattern.finditer(text):
+                documented_count = int(match.group("count"))
+                if documented_count != expected_count:
+                    rel = md.relative_to(REPO_ROOT)
+                    snippet = " ".join(match.group(0).split())
+                    problems.append(
+                        f"stale Golden fixture count in {rel}: "
+                        f"{documented_count} != {expected_count} ({snippet!r})"
+                    )
+    return problems
+
+
 def main() -> int:
-    problems = check_adr_index() + check_adr_template() + check_links()
+    problems = (
+        check_adr_index()
+        + check_adr_template()
+        + check_links()
+        + check_current_golden_fixture_counts()
+    )
     if problems:
         print("Documentation consistency check FAILED:")
         for problem in problems:
