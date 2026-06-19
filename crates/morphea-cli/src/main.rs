@@ -2991,6 +2991,7 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
                 fixture_id: fixture.fixture_id.clone(),
                 input: input.path.clone(),
                 svg_path: format!("{relative_case_path}/output.svg"),
+                report_path: format!("{relative_case_path}/report.json"),
                 passed,
             });
             demo_samples.push(VectorizeDemoSample {
@@ -4445,6 +4446,7 @@ struct VectorizeCompatibilitySample {
     fixture_id: String,
     input: String,
     svg_path: String,
+    report_path: String,
     passed: bool,
 }
 
@@ -4534,11 +4536,12 @@ a:hover { text-decoration: underline; }
             escape_html(&sample.svg_path)
         ));
         html.push_str(&format!(
-            "<div class=\"meta\"><strong>{}</strong><br>{}<br>passed: {}<br><a href=\"{}\">output.svg</a></div>\n",
+            "<div class=\"meta\"><strong>{}</strong><br>{}<br>passed: {}<br><a href=\"{}\">output.svg</a> <a href=\"{}\">report.json</a></div>\n",
             escape_html(&sample.fixture_id),
             escape_html(&sample.input),
             sample.passed,
-            escape_html(&sample.svg_path)
+            escape_html(&sample.svg_path),
+            escape_html(&sample.report_path)
         ));
         html.push_str("</section>\n");
     }
@@ -7911,12 +7914,14 @@ mod tests {
                 fixture_id: "fixture<&>".to_owned(),
                 input: "input-512.png".to_owned(),
                 svg_path: "fixture/input-512/output.svg".to_owned(),
+                report_path: "fixture/input-512/report.json".to_owned(),
                 passed: true,
             },
             VectorizeCompatibilitySample {
                 fixture_id: "fixture-failed".to_owned(),
                 input: "input-512.png".to_owned(),
                 svg_path: "fixture-failed/input-512/output.svg".to_owned(),
+                report_path: "fixture-failed/input-512/report.json".to_owned(),
                 passed: false,
             },
         ];
@@ -7931,6 +7936,7 @@ mod tests {
         assert!(html.contains("<dt>failed</dt><dd>1</dd>"));
         assert!(html.contains("fixture/input-512/output.svg"));
         assert!(html.contains("<a href=\"fixture/input-512/output.svg\">output.svg</a>"));
+        assert!(html.contains("<a href=\"fixture/input-512/report.json\">report.json</a>"));
         assert!(html.contains("fixture&lt;&amp;&gt;"));
         assert!(html.contains(&format!("engine: {}", env!("CARGO_PKG_VERSION"))));
         assert!(html.contains(&format!(

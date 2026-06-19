@@ -944,8 +944,9 @@ export policy.
 Yes, narrowly. Static compatibility checks catch obvious invalid export
 features, but product review also needs a quick visual artifact. `vectorize
 smoke` now writes `compatibility_sample.html` beside the batch report, embedding
-up to the first 24 generated SVG outputs with relative paths. This is still a
-manual early-warning sample, not a browser matrix or editor import automation.
+up to the first 24 generated SVG outputs with relative paths and direct
+`report.json` links. This is still a manual early-warning sample, not a browser
+matrix or editor import automation.
 It also writes `demo_gallery.html`, a curated product-through gallery that copies
 each selected input raster into the smoke output, shows it beside the generated
 SVG, and links the per-input raster, generated SVG, and `report.json`. The
@@ -978,6 +979,11 @@ Current status update: the vectorize compatibility sample now shows shown,
 passed, and failed counts above the SVG embed grid and links each embedded SVG
 directly. That keeps the manual browser/editor early-warning artifact reviewable
 without opening the smoke batch report first.
+
+Current status update: the vectorize compatibility sample now links each
+embedded SVG to its paired `report.json`, so compatibility failures can be
+inspected from the HTML artifact without manually reconstructing the per-case
+path.
 
 ### Should vectorize reports summarize construction choices now?
 
