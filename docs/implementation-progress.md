@@ -1042,10 +1042,14 @@ deterministic gate bundle in one product-facing command: fixture drift checking,
 qualitative review manifest checking, baseline `eval smoke`, `analyze smoke`,
 and editable `vectorize smoke`. It writes `deterministic_test_report.json` with
 phase `elapsed_ms` timings, phase report paths, per-smoke phase summaries for
-pass status, fixture/input counts, failed cases, and gate counts, plus the
-compatibility sample path, the demo-gallery path, and the vectorize
+pass status, fixture/input counts, family summaries, failed cases, and gate
+counts, plus the compatibility sample path, the demo-gallery path, and the vectorize
 `demo_gallery_summary`. This gives API/CI consumers a single deterministic
 test-mode entrypoint without replacing the lower-level smoke commands.
+
+Current status update: deterministic smoke phase summaries now mirror each
+smoke batch `family_summary` plus a `family_count`, so bundled report consumers
+can inspect family coverage without opening the nested batch reports.
 
 Current status update: `deterministic_test_report.json` now mirrors a
 top-level `qualitative_release_gate` summary from `fixtures qualitative-check`,

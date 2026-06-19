@@ -786,7 +786,7 @@ a:hover { text-decoration: underline; }
     );
     html.push_str("</section>\n");
     push_report_demo_family_chips(&mut html, demo_gallery_summary);
-    html.push_str("<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">failed cases</th><th class=\"num\">failed gates</th><th>artifacts</th></tr></thead>\n<tbody>\n");
+    html.push_str("<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">families</th><th class=\"num\">failed cases</th><th class=\"num\">failed gates</th><th>artifacts</th></tr></thead>\n<tbody>\n");
 
     if let Some(phases) = report.get("phases").and_then(serde_json::Value::as_array) {
         for phase in phases {
@@ -808,6 +808,10 @@ a:hover { text-decoration: underline; }
             push_report_table_number(
                 &mut html,
                 summary.and_then(|value| value.get("input_count")),
+            );
+            push_report_table_number(
+                &mut html,
+                summary.and_then(|value| value.get("family_count")),
             );
             push_report_table_number(
                 &mut html,
@@ -960,6 +964,19 @@ fn deterministic_smoke_phase_summary(report: &serde_json::Value) -> serde_json::
     }
     if let Some(input_count) = report.get("input_count") {
         summary.insert("input_count".to_owned(), input_count.clone());
+    }
+    if let Some(family_summary) = report
+        .get("family_summary")
+        .and_then(serde_json::Value::as_array)
+    {
+        summary.insert(
+            "family_count".to_owned(),
+            serde_json::json!(family_summary.len()),
+        );
+        summary.insert(
+            "family_summary".to_owned(),
+            serde_json::Value::Array(family_summary.clone()),
+        );
     }
     let failed_case_count = report
         .get("failed")
@@ -5955,11 +5972,32 @@ mod tests {
                 "gate_count": 18,
                 "record_count": 3870,
             },
+            "family_summary": [
+                {
+                    "family": "mark",
+                    "fixture_count": 32,
+                    "case_count": 64,
+                    "passed_count": 64,
+                    "failed_count": 0,
+                    "skipped_count": 0,
+                },
+                {
+                    "family": "stroke",
+                    "fixture_count": 24,
+                    "case_count": 48,
+                    "passed_count": 48,
+                    "failed_count": 0,
+                    "skipped_count": 0,
+                },
+            ],
         }));
 
         assert_eq!(summary["passed"], true);
         assert_eq!(summary["fixture_count"], 111);
         assert_eq!(summary["input_count"], 227);
+        assert_eq!(summary["family_count"], 2);
+        assert_eq!(summary["family_summary"][0]["family"], "mark");
+        assert_eq!(summary["family_summary"][0]["fixture_count"], 32);
         assert_eq!(summary["failed_case_count"], 1);
         assert_eq!(summary["failed_gate_count"], 2);
         assert_eq!(summary["gate_count"], 18);
@@ -6034,6 +6072,11 @@ mod tests {
                     "passed": true,
                     "fixture_count": 111,
                     "input_count": 227,
+                    "family_count": 2,
+                    "family_summary": [
+                        {"family": "mark", "fixture_count": 32, "case_count": 64, "passed_count": 64, "failed_count": 0, "skipped_count": 0},
+                        {"family": "stroke", "fixture_count": 24, "case_count": 48, "passed_count": 48, "failed_count": 0, "skipped_count": 0},
+                    ],
                     "failed_case_count": 0,
                     "failed_gate_count": 0,
                 }),
@@ -6092,6 +6135,8 @@ mod tests {
         assert_eq!(phases[3]["elapsed_ms"], 4);
         assert_eq!(phases[3]["summary"]["input_count"], 227);
         assert_eq!(phases[3]["summary"]["failed_case_count"], 0);
+        assert_eq!(phases[4]["summary"]["family_count"], 2);
+        assert_eq!(phases[4]["summary"]["family_summary"][0]["family"], "mark");
         assert_eq!(phases[4]["summary"]["failed_gate_count"], 0);
         assert_eq!(
             phases[4]["compatibility_sample"],
@@ -6168,6 +6213,7 @@ mod tests {
                     "summary": {
                         "fixture_count": 111,
                         "input_count": 227,
+                        "family_count": 2,
                         "failed_case_count": 0,
                         "failed_gate_count": 0,
                     },
@@ -6183,6 +6229,8 @@ mod tests {
         assert!(html.contains("eval_baseline_smoke"));
         assert!(html.contains("<td class=\"num\">111</td>"));
         assert!(html.contains("<td class=\"num\">227</td>"));
+        assert!(html.contains("<th class=\"num\">families</th>"));
+        assert!(html.contains("<td class=\"num\">2</td>"));
         assert!(html.contains("<dt>demo samples</dt><dd>30 / 217</dd>"));
         assert!(html.contains("<dt>demo passed</dt><dd>30</dd>"));
         assert!(html.contains("<dt>demo failed</dt><dd>0</dd>"));
