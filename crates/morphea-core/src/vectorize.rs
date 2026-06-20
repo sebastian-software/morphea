@@ -124,6 +124,24 @@ struct RectangleBehindEllipseOverlay {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+struct EllipseBehindEllipseOverlay {
+    base_ellipse: Ellipse,
+    base_fill: [u8; 4],
+    foreground_ellipse: Ellipse,
+    foreground_fill: [u8; 4],
+    confidence: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct EllipseBehindRectangleOverlay {
+    base_ellipse: Ellipse,
+    base_fill: [u8; 4],
+    foreground_rect: Rect,
+    foreground_fill: [u8; 4],
+    confidence: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct RectangleBehindRectangleOverlay {
     base_rect: Rect,
     base_fill: [u8; 4],
@@ -1021,6 +1039,16 @@ fn color_segment_editable_from_rgba(
         detect_rectangle_behind_ellipse_overlay(raw, width, height, color_tolerance)
     {
         return rectangle_behind_ellipse_overlay_vectorization(width, height, overlay);
+    }
+    if let Some(overlay) =
+        detect_ellipse_behind_ellipse_overlay(raw, width, height, color_tolerance)
+    {
+        return ellipse_behind_ellipse_overlay_vectorization(width, height, overlay);
+    }
+    if let Some(overlay) =
+        detect_ellipse_behind_rectangle_overlay(raw, width, height, color_tolerance)
+    {
+        return ellipse_behind_rectangle_overlay_vectorization(width, height, overlay);
     }
     if let Some(overlay) =
         detect_rectangle_behind_polygon_overlay(raw, width, height, color_tolerance)
@@ -3731,6 +3759,196 @@ fn rectangle_behind_rectangle_overlay_vectorization(
     }
 }
 
+fn ellipse_behind_ellipse_overlay_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    overlay: EllipseBehindEllipseOverlay,
+) -> BaselineVectorization {
+    let base = overlay.base_ellipse;
+    let foreground = overlay.foreground_ellipse;
+    let base_element = ellipse_element(overlay.base_fill, base);
+    let foreground_element = ellipse_element(overlay.foreground_fill, foreground);
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{base_element}{foreground_element}</svg>
+"#,
+    );
+    let base_is_circle = circle_axis_mismatch(base) <= 0.001;
+    let foreground_is_circle = circle_axis_mismatch(foreground) <= 0.001;
+    let scene_id = match (base_is_circle, foreground_is_circle) {
+        (true, true) => "editable_circle_with_foreground_circle_layer",
+        (true, false) => "editable_circle_with_foreground_ellipse_layer",
+        (false, true) => "editable_ellipse_with_foreground_circle_layer",
+        (false, false) => "editable_ellipse_with_foreground_ellipse_layer",
+    };
+    let base_node = if base_is_circle {
+        scene_node_with_metadata(
+            "node_000",
+            "circle",
+            [
+                ("cx", serde_json::json!(base.cx)),
+                ("cy", serde_json::json!(base.cy)),
+                ("r", serde_json::json!(base.rx)),
+                ("amodal", serde_json::json!(true)),
+                ("amodal_confidence", serde_json::json!(overlay.confidence)),
+                ("occluded_by", serde_json::json!("node_001")),
+                ("layer_index", serde_json::json!(0)),
+                ("z_order", serde_json::json!(0)),
+                ("construction", serde_json::json!("amodal_full_circle")),
+                (
+                    "rejected_alternative",
+                    serde_json::json!("compound_ellipse_cutout_base_region"),
+                ),
+            ],
+        )
+    } else {
+        scene_node_with_metadata(
+            "node_000",
+            "ellipse",
+            [
+                ("cx", serde_json::json!(base.cx)),
+                ("cy", serde_json::json!(base.cy)),
+                ("rx", serde_json::json!(base.rx)),
+                ("ry", serde_json::json!(base.ry)),
+                ("amodal", serde_json::json!(true)),
+                ("amodal_confidence", serde_json::json!(overlay.confidence)),
+                ("occluded_by", serde_json::json!("node_001")),
+                ("layer_index", serde_json::json!(0)),
+                ("z_order", serde_json::json!(0)),
+                ("construction", serde_json::json!("amodal_full_ellipse")),
+                (
+                    "rejected_alternative",
+                    serde_json::json!("compound_ellipse_cutout_base_region"),
+                ),
+            ],
+        )
+    };
+    let foreground_node = if foreground_is_circle {
+        scene_node_with_metadata(
+            "node_001",
+            "circle",
+            [
+                ("cx", serde_json::json!(foreground.cx)),
+                ("cy", serde_json::json!(foreground.cy)),
+                ("r", serde_json::json!(foreground.rx)),
+                ("occludes", serde_json::json!(["node_000"])),
+                ("layer_index", serde_json::json!(1)),
+                ("z_order", serde_json::json!(1)),
+                ("construction", serde_json::json!("foreground_circle")),
+            ],
+        )
+    } else {
+        scene_node_with_metadata(
+            "node_001",
+            "ellipse",
+            [
+                ("cx", serde_json::json!(foreground.cx)),
+                ("cy", serde_json::json!(foreground.cy)),
+                ("rx", serde_json::json!(foreground.rx)),
+                ("ry", serde_json::json!(foreground.ry)),
+                ("occludes", serde_json::json!(["node_000"])),
+                ("layer_index", serde_json::json!(1)),
+                ("z_order", serde_json::json!(1)),
+                ("construction", serde_json::json!("foreground_ellipse")),
+            ],
+        )
+    };
+    BaselineVectorization {
+        svg,
+        path_count: 2,
+        node_count: 8,
+        scene_graph: scene_graph(scene_id, vec![base_node, foreground_node]),
+    }
+}
+
+fn ellipse_behind_rectangle_overlay_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    overlay: EllipseBehindRectangleOverlay,
+) -> BaselineVectorization {
+    let base = overlay.base_ellipse;
+    let foreground = overlay.foreground_rect;
+    let base_element = ellipse_element(overlay.base_fill, base);
+    let foreground_element = rect_element(overlay.foreground_fill, foreground);
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{base_element}{foreground_element}</svg>
+"#,
+    );
+    let base_is_circle = circle_axis_mismatch(base) <= 0.001;
+    let base_node = if base_is_circle {
+        scene_node_with_metadata(
+            "node_000",
+            "circle",
+            [
+                ("cx", serde_json::json!(base.cx)),
+                ("cy", serde_json::json!(base.cy)),
+                ("r", serde_json::json!(base.rx)),
+                ("amodal", serde_json::json!(true)),
+                ("amodal_confidence", serde_json::json!(overlay.confidence)),
+                ("occluded_by", serde_json::json!("node_001")),
+                ("layer_index", serde_json::json!(0)),
+                ("z_order", serde_json::json!(0)),
+                ("construction", serde_json::json!("amodal_full_circle")),
+                (
+                    "rejected_alternative",
+                    serde_json::json!("compound_ellipse_cutout_base_region"),
+                ),
+            ],
+        )
+    } else {
+        scene_node_with_metadata(
+            "node_000",
+            "ellipse",
+            [
+                ("cx", serde_json::json!(base.cx)),
+                ("cy", serde_json::json!(base.cy)),
+                ("rx", serde_json::json!(base.rx)),
+                ("ry", serde_json::json!(base.ry)),
+                ("amodal", serde_json::json!(true)),
+                ("amodal_confidence", serde_json::json!(overlay.confidence)),
+                ("occluded_by", serde_json::json!("node_001")),
+                ("layer_index", serde_json::json!(0)),
+                ("z_order", serde_json::json!(0)),
+                ("construction", serde_json::json!("amodal_full_ellipse")),
+                (
+                    "rejected_alternative",
+                    serde_json::json!("compound_ellipse_cutout_base_region"),
+                ),
+            ],
+        )
+    };
+    let scene_id = if base_is_circle {
+        "editable_circle_with_foreground_rectangle_layer"
+    } else {
+        "editable_ellipse_with_foreground_rectangle_layer"
+    };
+    let scene_graph = scene_graph(
+        scene_id,
+        vec![
+            base_node,
+            scene_node_with_metadata(
+                "node_001",
+                "rectangle",
+                [
+                    ("x", serde_json::json!(foreground.x)),
+                    ("y", serde_json::json!(foreground.y)),
+                    ("width", serde_json::json!(foreground.width)),
+                    ("height", serde_json::json!(foreground.height)),
+                    ("occludes", serde_json::json!(["node_000"])),
+                    ("layer_index", serde_json::json!(1)),
+                    ("z_order", serde_json::json!(1)),
+                    ("construction", serde_json::json!("foreground_rectangle")),
+                ],
+            ),
+        ],
+    );
+    BaselineVectorization {
+        svg,
+        path_count: 2,
+        node_count: 8,
+        scene_graph,
+    }
+}
+
 fn rectangle_behind_polygon_overlay_vectorization(
     canvas_width: u32,
     canvas_height: u32,
@@ -6274,6 +6492,221 @@ fn detect_rectangle_behind_rectangle_overlay(
     }
 
     best
+}
+
+fn detect_ellipse_behind_ellipse_overlay(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    color_tolerance: u8,
+) -> Option<EllipseBehindEllipseOverlay> {
+    let seeds = dominant_opaque_color_seeds(raw)
+        .into_iter()
+        .take(2)
+        .collect::<Vec<_>>();
+    if seeds.len() < 2 {
+        return None;
+    }
+
+    let masks = seeds
+        .iter()
+        .map(|seed| color_family_mask(raw, *seed, color_tolerance))
+        .collect::<Vec<_>>();
+    let mut best: Option<EllipseBehindEllipseOverlay> = None;
+
+    for base_index in 0..seeds.len() {
+        let Some(base_ellipse) =
+            infer_ellipse_from_visible_overlay_mask(&masks[base_index], width, height)
+        else {
+            continue;
+        };
+        for foreground_index in 0..seeds.len() {
+            if foreground_index == base_index {
+                continue;
+            }
+            let Some(foreground_ellipse) =
+                detect_solid_axis_aligned_ellipse(&masks[foreground_index], width, height)
+            else {
+                continue;
+            };
+            let Some(confidence) = overlay_base_ellipse_ellipse_match_confidence(
+                &masks[base_index],
+                width,
+                height,
+                base_ellipse,
+                foreground_ellipse,
+            ) else {
+                continue;
+            };
+            let candidate = EllipseBehindEllipseOverlay {
+                base_ellipse,
+                base_fill: seeds[base_index],
+                foreground_ellipse,
+                foreground_fill: seeds[foreground_index],
+                confidence,
+            };
+            if best
+                .as_ref()
+                .map(|current| candidate.confidence > current.confidence)
+                .unwrap_or(true)
+            {
+                best = Some(candidate);
+            }
+        }
+    }
+
+    best
+}
+
+fn detect_ellipse_behind_rectangle_overlay(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    color_tolerance: u8,
+) -> Option<EllipseBehindRectangleOverlay> {
+    let seeds = dominant_opaque_color_seeds(raw)
+        .into_iter()
+        .take(2)
+        .collect::<Vec<_>>();
+    if seeds.len() < 2 {
+        return None;
+    }
+
+    let masks = seeds
+        .iter()
+        .map(|seed| color_family_mask(raw, *seed, color_tolerance))
+        .collect::<Vec<_>>();
+    let mut best: Option<EllipseBehindRectangleOverlay> = None;
+
+    for base_index in 0..seeds.len() {
+        let Some(base_ellipse) =
+            infer_ellipse_from_visible_overlay_mask(&masks[base_index], width, height)
+        else {
+            continue;
+        };
+        for foreground_index in 0..seeds.len() {
+            if foreground_index == base_index {
+                continue;
+            }
+            let Some(foreground_rect) =
+                detect_solid_axis_aligned_rectangle(&masks[foreground_index], width, height)
+            else {
+                continue;
+            };
+            let Some(confidence) = overlay_base_ellipse_rectangle_match_confidence(
+                &masks[base_index],
+                width,
+                height,
+                base_ellipse,
+                foreground_rect,
+            ) else {
+                continue;
+            };
+            let candidate = EllipseBehindRectangleOverlay {
+                base_ellipse,
+                base_fill: seeds[base_index],
+                foreground_rect,
+                foreground_fill: seeds[foreground_index],
+                confidence,
+            };
+            if best
+                .as_ref()
+                .map(|current| candidate.confidence > current.confidence)
+                .unwrap_or(true)
+            {
+                best = Some(candidate);
+            }
+        }
+    }
+
+    best
+}
+
+fn infer_ellipse_from_visible_overlay_mask(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<Ellipse> {
+    let (rect, visible) = visible_bounding_rect(mask, width, height)?;
+    if rect.width < 16 || rect.height < 16 {
+        return None;
+    }
+    let ellipse = Ellipse {
+        cx: f64::from(rect.x) + f64::from(rect.width) / 2.0,
+        cy: f64::from(rect.y) + f64::from(rect.height) / 2.0,
+        rx: f64::from(rect.width) / 2.0,
+        ry: f64::from(rect.height) / 2.0,
+    };
+    let visible_ratio = visible as f64 / (std::f64::consts::PI * ellipse.rx * ellipse.ry);
+    (0.45..=0.96).contains(&visible_ratio).then_some(ellipse)
+}
+
+fn overlay_base_ellipse_ellipse_match_confidence(
+    base_mask: &[u8],
+    width: u32,
+    height: u32,
+    base_ellipse: Ellipse,
+    foreground_ellipse: Ellipse,
+) -> Option<f64> {
+    overlay_base_ellipse_match_confidence(base_mask, width, height, base_ellipse, |x, y| {
+        point_inside_ellipse(x, y, foreground_ellipse, 0.06)
+    })
+}
+
+fn overlay_base_ellipse_rectangle_match_confidence(
+    base_mask: &[u8],
+    width: u32,
+    height: u32,
+    base_ellipse: Ellipse,
+    foreground_rect: Rect,
+) -> Option<f64> {
+    overlay_base_ellipse_match_confidence(base_mask, width, height, base_ellipse, |x, y| {
+        point_in_rect(x, y, foreground_rect)
+    })
+}
+
+fn overlay_base_ellipse_match_confidence(
+    base_mask: &[u8],
+    width: u32,
+    height: u32,
+    base_ellipse: Ellipse,
+    foreground_contains: impl Fn(u32, u32) -> bool,
+) -> Option<f64> {
+    let left = (base_ellipse.cx - base_ellipse.rx).floor().max(0.0) as u32;
+    let top = (base_ellipse.cy - base_ellipse.ry).floor().max(0.0) as u32;
+    let right = (base_ellipse.cx + base_ellipse.rx)
+        .ceil()
+        .min(f64::from(width)) as u32;
+    let bottom = (base_ellipse.cy + base_ellipse.ry)
+        .ceil()
+        .min(f64::from(height)) as u32;
+    let mut mismatches = 0_u64;
+    let mut union = 0_u64;
+    let mut occluded_area = 0_u64;
+
+    for y in top..bottom {
+        for x in left..right {
+            let inside_base = point_inside_ellipse(x, y, base_ellipse, 0.06);
+            let inside_foreground = foreground_contains(x, y);
+            if inside_base && inside_foreground {
+                occluded_area += 1;
+            }
+            let actual = is_on(base_mask, width, height, x, y);
+            let expected = inside_base && !inside_foreground;
+            if actual || expected {
+                union += 1;
+            }
+            if actual != expected {
+                mismatches += 1;
+            }
+        }
+    }
+
+    if union == 0 || occluded_area < 64 {
+        return None;
+    }
+    let mismatch_ratio = mismatches as f64 / union as f64;
+    (mismatch_ratio <= 0.09).then_some(1.0 - mismatch_ratio)
 }
 
 fn detect_rectangle_behind_polygon_overlay(
@@ -9989,6 +10422,128 @@ mod tests {
     }
 
     #[test]
+    fn detects_ellipse_behind_foreground_circle_as_layers() {
+        let width = 128;
+        let height = 112;
+        let base_ellipse = Ellipse {
+            cx: 64.0,
+            cy: 56.0,
+            rx: 48.0,
+            ry: 34.0,
+        };
+        let foreground_circle = Ellipse {
+            cx: 72.0,
+            cy: 54.0,
+            rx: 14.0,
+            ry: 14.0,
+        };
+        let base_fill = [29, 78, 216, 255];
+        let foreground_fill = [249, 115, 22, 255];
+        let raw = ellipse_ellipse_overlay_rgba(
+            width,
+            height,
+            base_ellipse,
+            foreground_circle,
+            base_fill,
+            foreground_fill,
+        );
+
+        let overlay = detect_ellipse_behind_ellipse_overlay(&raw, width, height, 0).unwrap();
+        assert_eq!(overlay.base_fill, base_fill);
+        assert_eq!(overlay.foreground_fill, foreground_fill);
+        assert!((overlay.base_ellipse.rx - base_ellipse.rx).abs() <= 1.0);
+        assert!((overlay.base_ellipse.ry - base_ellipse.ry).abs() <= 1.0);
+        assert!((overlay.foreground_ellipse.rx - foreground_circle.rx).abs() <= 1.0);
+        assert!(overlay.confidence > 0.9);
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_ellipse_with_foreground_circle_layer"
+        );
+        assert_eq!(vectorization.path_count, 2);
+        assert_eq!(vectorization.node_count, 8);
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "ellipse");
+        assert_eq!(vectorization.scene_graph.nodes[1].kind, "circle");
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["construction"],
+            "amodal_full_ellipse"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[1].metadata["construction"],
+            "foreground_circle"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["z_order"],
+            serde_json::json!(0)
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[1].metadata["z_order"],
+            serde_json::json!(1)
+        );
+        assert!(vectorization.svg.contains("<ellipse"));
+        assert!(vectorization.svg.contains("<circle"));
+        assert!(!vectorization.svg.contains("fill-rule=\"evenodd\""));
+    }
+
+    #[test]
+    fn detects_ellipse_behind_foreground_rectangle_as_layers() {
+        let width = 128;
+        let height = 112;
+        let base_ellipse = Ellipse {
+            cx: 64.0,
+            cy: 56.0,
+            rx: 48.0,
+            ry: 34.0,
+        };
+        let foreground_rect = Rect {
+            x: 68,
+            y: 40,
+            width: 24,
+            height: 28,
+        };
+        let base_fill = [29, 78, 216, 255];
+        let foreground_fill = [249, 115, 22, 255];
+        let raw = ellipse_rectangle_overlay_rgba(
+            width,
+            height,
+            base_ellipse,
+            foreground_rect,
+            base_fill,
+            foreground_fill,
+        );
+
+        let overlay = detect_ellipse_behind_rectangle_overlay(&raw, width, height, 0).unwrap();
+        assert_eq!(overlay.base_fill, base_fill);
+        assert_eq!(overlay.foreground_fill, foreground_fill);
+        assert_eq!(overlay.foreground_rect, foreground_rect);
+        assert!((overlay.base_ellipse.rx - base_ellipse.rx).abs() <= 1.0);
+        assert!((overlay.base_ellipse.ry - base_ellipse.ry).abs() <= 1.0);
+        assert!(overlay.confidence > 0.9);
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_ellipse_with_foreground_rectangle_layer"
+        );
+        assert_eq!(vectorization.path_count, 2);
+        assert_eq!(vectorization.node_count, 8);
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "ellipse");
+        assert_eq!(vectorization.scene_graph.nodes[1].kind, "rectangle");
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["construction"],
+            "amodal_full_ellipse"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[1].metadata["construction"],
+            "foreground_rectangle"
+        );
+        assert!(vectorization.svg.contains("<ellipse"));
+        assert!(vectorization.svg.contains("<rect"));
+        assert!(!vectorization.svg.contains("fill-rule=\"evenodd\""));
+    }
+
+    #[test]
     fn detects_rectangle_behind_foreground_rectangle_as_layers() {
         let width = 128;
         let height = 112;
@@ -10533,6 +11088,52 @@ mod tests {
                     && x < rect.x + rect.width
                     && y < rect.y + rect.height
                 {
+                    raw.extend_from_slice(&base_fill);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+        raw
+    }
+
+    fn ellipse_ellipse_overlay_rgba(
+        width: u32,
+        height: u32,
+        base_ellipse: Ellipse,
+        foreground_ellipse: Ellipse,
+        base_fill: [u8; 4],
+        foreground_fill: [u8; 4],
+    ) -> Vec<u8> {
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                if point_inside_ellipse(x, y, foreground_ellipse, 0.0) {
+                    raw.extend_from_slice(&foreground_fill);
+                } else if point_inside_ellipse(x, y, base_ellipse, 0.0) {
+                    raw.extend_from_slice(&base_fill);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+        raw
+    }
+
+    fn ellipse_rectangle_overlay_rgba(
+        width: u32,
+        height: u32,
+        base_ellipse: Ellipse,
+        foreground_rect: Rect,
+        base_fill: [u8; 4],
+        foreground_fill: [u8; 4],
+    ) -> Vec<u8> {
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                if point_in_rect(x, y, foreground_rect) {
+                    raw.extend_from_slice(&foreground_fill);
+                } else if point_inside_ellipse(x, y, base_ellipse, 0.0) {
                     raw.extend_from_slice(&base_fill);
                 } else {
                     raw.extend_from_slice(&[0, 0, 0, 0]);
