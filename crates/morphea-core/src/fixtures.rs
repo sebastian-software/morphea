@@ -2913,6 +2913,38 @@ impl PrimitiveFixtureSpec {
                 ]),
             );
             params
+        } else if self.fixture_id == "layer-cutout-ellipse-and-rectangle-in-rectangle" {
+            let mut params: Metadata = [
+                ("outer_kind".to_owned(), serde_json::json!("rectangle")),
+                ("x".to_owned(), serde_json::json!(96.0)),
+                ("y".to_owned(), serde_json::json!(112.0)),
+                ("width".to_owned(), serde_json::json!(320.0)),
+                ("height".to_owned(), serde_json::json!(288.0)),
+                ("cutout_kind".to_owned(), serde_json::json!("mixed")),
+                ("cutout_count".to_owned(), serde_json::json!(2)),
+            ]
+            .into_iter()
+            .collect();
+            params.insert(
+                "cutouts".to_owned(),
+                serde_json::json!([
+                    {
+                        "kind": "ellipse",
+                        "cx": 256.0,
+                        "cy": 192.0,
+                        "rx": 88.0,
+                        "ry": 48.0
+                    },
+                    {
+                        "kind": "rectangle",
+                        "x": 184.0,
+                        "y": 288.0,
+                        "width": 144.0,
+                        "height": 48.0
+                    }
+                ]),
+            );
+            params
         } else {
             Metadata::new()
         };
@@ -3562,6 +3594,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             primitive_kind: "compound_path",
             family: "region_graph_basic",
             svg_body: r##"  <path id="shape_000" fill="#1d4ed8" fill-rule="evenodd" d="M96 112 H416 V400 H96 Z M184 176 H328 V224 H184 Z M184 288 H328 V336 H184 Z"/>"##,
+            palette: &["#1d4ed8"],
+            fill: Some("#1d4ed8"),
+            stroke: None,
+            connected_components: 1,
+            holes: 2,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-cutout-ellipse-and-rectangle-in-rectangle",
+            title: "Ellipse and Rectangle Cutouts in Rectangle",
+            primitive_kind: "compound_path",
+            family: "region_graph_basic",
+            svg_body: r##"  <path id="shape_000" fill="#1d4ed8" fill-rule="evenodd" d="M96 112 H416 V400 H96 Z M344 192 A88 48 0 1 0 168 192 A88 48 0 1 0 344 192 Z M184 288 H328 V336 H184 Z"/>"##,
             palette: &["#1d4ed8"],
             fill: Some("#1d4ed8"),
             stroke: None,
@@ -5546,7 +5590,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 138);
+        assert_eq!(summary.fixture_count, 139);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());

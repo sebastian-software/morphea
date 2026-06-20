@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "layer-cutout-ellipse-and-rectangle-in-rectangle",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#1d4ed8"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "compound_path",
+      "expected_strategy": "region-graph-compound-path",
+      "params": {
+        "cutout_count": 2,
+        "cutout_kind": "mixed",
+        "cutouts": [
+          {
+            "cx": 256.0,
+            "cy": 192.0,
+            "kind": "ellipse",
+            "rx": 88.0,
+            "ry": 48.0
+          },
+          {
+            "height": 48.0,
+            "kind": "rectangle",
+            "width": 144.0,
+            "x": 184.0,
+            "y": 288.0
+          }
+        ],
+        "height": 288.0,
+        "outer_kind": "rectangle",
+        "width": 320.0,
+        "x": 96.0,
+        "y": 112.0
+      },
+      "fill": "#1d4ed8",
+      "visible_mask": "masks/visible_shape_000.png"
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 2
+  },
+  "metadata": {}
+}

@@ -52,6 +52,32 @@ struct RectRectCutout {
     cutouts: Vec<Rect>,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+struct RectMixedCutout {
+    rect: Rect,
+    cutouts: Vec<CutoutShape>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum CutoutShape {
+    Rectangle(Rect),
+    Ellipse(Ellipse),
+}
+
+impl CutoutShape {
+    fn bounds(self) -> Rect {
+        match self {
+            CutoutShape::Rectangle(rect) => rect,
+            CutoutShape::Ellipse(ellipse) => Rect {
+                x: (ellipse.cx - ellipse.rx).round() as u32,
+                y: (ellipse.cy - ellipse.ry).round() as u32,
+                width: (ellipse.rx * 2.0).round() as u32,
+                height: (ellipse.ry * 2.0).round() as u32,
+            },
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum ComponentPrimitive {
     Rectangle(Rect),
@@ -477,6 +503,10 @@ pub fn vectorize_visible_alpha_editable_with_options(
         return Ok(
             rect_rect_cutout_vectorization(width, height, fill, cutout).with_editability_metadata()
         );
+    }
+    if let Some(cutout) = detect_rect_with_mixed_cutouts(&mask, width, height) {
+        return Ok(rect_mixed_cutout_vectorization(width, height, fill, cutout)
+            .with_editability_metadata());
     }
     if let Some(ring) = detect_concentric_circle_ring(&mask, width, height) {
         return Ok(circle_ring_vectorization(width, height, fill, ring).with_editability_metadata());
@@ -2992,6 +3022,137 @@ fn rect_rect_cutout_scene_node(
     node
 }
 
+fn rect_mixed_cutout_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    fill: [u8; 4],
+    cutout: RectMixedCutout,
+) -> BaselineVectorization {
+    let element = rect_mixed_cutout_element(fill, &cutout);
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{element}</svg>
+"#,
+    );
+    BaselineVectorization {
+        svg,
+        path_count: 1,
+        node_count: 4 + (cutout.cutouts.len() as u32 * 4),
+        scene_graph: scene_graph(
+            "editable_rect_mixed_cutout",
+            vec![rect_mixed_cutout_scene_node("node_000", &cutout, None)],
+        ),
+    }
+}
+
+fn rect_mixed_cutout_element(fill: [u8; 4], cutout: &RectMixedCutout) -> String {
+    format!(
+        r#"<path d="{}" fill="{}" fill-rule="evenodd"/>"#,
+        rect_mixed_cutout_path_data(cutout),
+        rgba_to_css(fill),
+    )
+}
+
+fn rect_mixed_cutout_path_data(cutout: &RectMixedCutout) -> String {
+    let rect = cutout.rect;
+    let mut path = format!(
+        "M {} {} H {} V {} H {} Z",
+        format_number(f64::from(rect.x)),
+        format_number(f64::from(rect.y)),
+        format_number(f64::from(rect.x + rect.width)),
+        format_number(f64::from(rect.y + rect.height)),
+        format_number(f64::from(rect.x)),
+    );
+    for hole in &cutout.cutouts {
+        match hole {
+            CutoutShape::Rectangle(rect) => {
+                path.push_str(&format!(
+                    " M {} {} H {} V {} H {} Z",
+                    format_number(f64::from(rect.x)),
+                    format_number(f64::from(rect.y)),
+                    format_number(f64::from(rect.x + rect.width)),
+                    format_number(f64::from(rect.y + rect.height)),
+                    format_number(f64::from(rect.x)),
+                ));
+            }
+            CutoutShape::Ellipse(ellipse) => {
+                path.push_str(&format!(
+                    " M {} {} A {} {} 0 1 0 {} {} A {} {} 0 1 0 {} {} Z",
+                    format_number(ellipse.cx + ellipse.rx),
+                    format_number(ellipse.cy),
+                    format_number(ellipse.rx),
+                    format_number(ellipse.ry),
+                    format_number(ellipse.cx - ellipse.rx),
+                    format_number(ellipse.cy),
+                    format_number(ellipse.rx),
+                    format_number(ellipse.ry),
+                    format_number(ellipse.cx + ellipse.rx),
+                    format_number(ellipse.cy),
+                ));
+            }
+        }
+    }
+    path
+}
+
+fn rect_mixed_cutout_scene_node(
+    node_id: &str,
+    cutout: &RectMixedCutout,
+    parent_group: Option<&str>,
+) -> SceneNode {
+    let rect = cutout.rect;
+    let mut node = scene_node(node_id, "compound_path");
+    node.metadata
+        .insert("outer_shape".to_owned(), serde_json::json!("rectangle"));
+    node.metadata
+        .insert("negative_shape_hint".to_owned(), serde_json::json!("mixed"));
+    node.metadata.insert(
+        "cutout_count".to_owned(),
+        serde_json::json!(cutout.cutouts.len()),
+    );
+    node.metadata.insert(
+        "construction".to_owned(),
+        serde_json::json!("compound_path_evenodd"),
+    );
+    node.metadata
+        .insert("x".to_owned(), serde_json::json!(rect.x));
+    node.metadata
+        .insert("y".to_owned(), serde_json::json!(rect.y));
+    node.metadata
+        .insert("width".to_owned(), serde_json::json!(rect.width));
+    node.metadata
+        .insert("height".to_owned(), serde_json::json!(rect.height));
+    let cutouts = cutout
+        .cutouts
+        .iter()
+        .map(|hole| match hole {
+            CutoutShape::Rectangle(rect) => serde_json::json!({
+                "kind": "rectangle",
+                "x": rect.x,
+                "y": rect.y,
+                "width": rect.width,
+                "height": rect.height,
+            }),
+            CutoutShape::Ellipse(ellipse) => serde_json::json!({
+                "kind": "ellipse",
+                "cx": ellipse.cx,
+                "cy": ellipse.cy,
+                "rx": ellipse.rx,
+                "ry": ellipse.ry,
+            }),
+        })
+        .collect::<Vec<_>>();
+    node.metadata
+        .insert("cutouts".to_owned(), serde_json::json!(cutouts));
+    node.metadata.insert(
+        "rejected_alternative".to_owned(),
+        serde_json::json!(BACKGROUND_OVERLAY_CUTOUT_ALTERNATIVE),
+    );
+    if let Some(parent_group) = parent_group {
+        node.parent_group = Some(parent_group.to_owned());
+    }
+    node
+}
+
 fn ellipse_behind_rectangle_occlusion_vectorization(
     canvas_width: u32,
     canvas_height: u32,
@@ -4749,6 +4910,48 @@ fn detect_rect_with_rect_cutout(mask: &[u8], width: u32, height: u32) -> Option<
     rect_rect_cutout_matches_mask(mask, width, height, &cutout).then_some(cutout)
 }
 
+fn detect_rect_with_mixed_cutouts(mask: &[u8], width: u32, height: u32) -> Option<RectMixedCutout> {
+    let (rect, visible) = visible_bounding_rect(mask, width, height)?;
+    if rect.width < 16 || rect.height < 16 {
+        return None;
+    }
+    let rect_area = u64::from(rect.width) * u64::from(rect.height);
+    if visible >= rect_area {
+        return None;
+    }
+    let visible_ratio = visible as f64 / rect_area as f64;
+    if visible_ratio < 0.55 {
+        return None;
+    }
+
+    let holes = off_components_in_rect(mask, width, height, rect)
+        .into_iter()
+        .filter(|component| !component.touches_rect_border)
+        .collect::<Vec<_>>();
+    if holes.len() < 2 || holes.len() > 4 {
+        return None;
+    }
+    let mut cutouts = holes
+        .iter()
+        .map(cutout_shape_from_off_component)
+        .collect::<Option<Vec<_>>>()?;
+    let has_rectangle = cutouts
+        .iter()
+        .any(|shape| matches!(shape, CutoutShape::Rectangle(_)));
+    let has_ellipse = cutouts
+        .iter()
+        .any(|shape| matches!(shape, CutoutShape::Ellipse(_)));
+    if !has_rectangle || !has_ellipse {
+        return None;
+    }
+    cutouts.sort_by_key(|shape| {
+        let rect = shape.bounds();
+        (rect.y, rect.x)
+    });
+    let cutout = RectMixedCutout { rect, cutouts };
+    rect_mixed_cutout_matches_mask(mask, width, height, &cutout).then_some(cutout)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct OffComponent {
     rect: Rect,
@@ -4871,6 +5074,12 @@ fn rect_from_off_component(component: &OffComponent) -> Option<Rect> {
     (fill_ratio >= 0.96).then_some(rect)
 }
 
+fn cutout_shape_from_off_component(component: &OffComponent) -> Option<CutoutShape> {
+    rect_from_off_component(component)
+        .map(CutoutShape::Rectangle)
+        .or_else(|| ellipse_from_off_component(component).map(CutoutShape::Ellipse))
+}
+
 fn rect_circle_cutout_matches_mask(
     mask: &[u8],
     width: u32,
@@ -4929,6 +5138,43 @@ fn rect_rect_cutout_matches_mask(
     }
 
     union > 0 && mismatches as f64 / union as f64 <= 0.01
+}
+
+fn rect_mixed_cutout_matches_mask(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    cutout: &RectMixedCutout,
+) -> bool {
+    let mut mismatches = 0_u64;
+    let mut union = 0_u64;
+    for y in 0..height {
+        for x in 0..width {
+            let actual = is_on(mask, width, height, x, y);
+            let inside_rect = x >= cutout.rect.x
+                && y >= cutout.rect.y
+                && x < cutout.rect.x + cutout.rect.width
+                && y < cutout.rect.y + cutout.rect.height;
+            let inside_cutout = cutout.cutouts.iter().any(|hole| match hole {
+                CutoutShape::Rectangle(rect) => {
+                    x >= rect.x
+                        && y >= rect.y
+                        && x < rect.x + rect.width
+                        && y < rect.y + rect.height
+                }
+                CutoutShape::Ellipse(ellipse) => point_inside_ellipse(x, y, *ellipse, 0.08),
+            });
+            let expected = inside_rect && !inside_cutout;
+            if actual || expected {
+                union += 1;
+            }
+            if actual != expected {
+                mismatches += 1;
+            }
+        }
+    }
+
+    union > 0 && mismatches as f64 / union as f64 <= 0.09
 }
 
 fn detect_rectangle_behind_ellipse_overlay(
@@ -8337,6 +8583,80 @@ mod tests {
         );
         assert!(vectorization.svg.contains("M 46 34 H 98 V 56 H 46 Z"));
         assert!(vectorization.svg.contains("M 46 70 H 98 V 90 H 46 Z"));
+    }
+
+    #[test]
+    fn detects_rectangle_with_mixed_cutouts_as_compound_path() {
+        let width = 160;
+        let height = 144;
+        let rect = Rect {
+            x: 20,
+            y: 18,
+            width: 120,
+            height: 104,
+        };
+        let ellipse = Ellipse {
+            cx: 80.0,
+            cy: 52.0,
+            rx: 34.0,
+            ry: 18.0,
+        };
+        let hole = Rect {
+            x: 52,
+            y: 82,
+            width: 56,
+            height: 22,
+        };
+        let mask: Vec<u8> = (0..height)
+            .flat_map(|y| {
+                (0..width).map(move |x| {
+                    let inside_rect = x >= rect.x
+                        && y >= rect.y
+                        && x < rect.x + rect.width
+                        && y < rect.y + rect.height;
+                    let inside_ellipse = point_inside_ellipse(x, y, ellipse, 0.0);
+                    let inside_hole = x >= hole.x
+                        && y >= hole.y
+                        && x < hole.x + hole.width
+                        && y < hole.y + hole.height;
+                    if inside_rect && !inside_ellipse && !inside_hole {
+                        255
+                    } else {
+                        0
+                    }
+                })
+            })
+            .collect();
+
+        let detected = detect_rect_with_mixed_cutouts(&mask, width, height).unwrap();
+        assert_eq!(detected.rect, rect);
+        assert!(matches!(detected.cutouts[0], CutoutShape::Ellipse(_)));
+        assert_eq!(detected.cutouts[1], CutoutShape::Rectangle(hole));
+
+        let vectorization =
+            rect_mixed_cutout_vectorization(width, height, [29, 78, 216, 255], detected);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_rect_mixed_cutout"
+        );
+        assert_eq!(vectorization.node_count, 12);
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["negative_shape_hint"],
+            "mixed"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["cutout_count"],
+            serde_json::json!(2)
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["cutouts"][0]["kind"],
+            "ellipse"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["cutouts"][1]["kind"],
+            "rectangle"
+        );
+        assert!(vectorization.svg.contains("fill-rule=\"evenodd\""));
     }
 
     #[test]
