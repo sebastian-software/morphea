@@ -52,6 +52,12 @@ struct RectRectCutout {
     cutouts: Vec<Rect>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct RectRoundedRectCutout {
+    rect: Rect,
+    cutout: RoundedRect,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 struct RectMixedCutout {
     rect: Rect,
@@ -502,6 +508,12 @@ pub fn vectorize_visible_alpha_editable_with_options(
     if let Some(cutout) = detect_rect_with_rect_cutout(&mask, width, height) {
         return Ok(
             rect_rect_cutout_vectorization(width, height, fill, cutout).with_editability_metadata()
+        );
+    }
+    if let Some(cutout) = detect_rect_with_rounded_rect_cutout(&mask, &raw, width, height) {
+        return Ok(
+            rect_rounded_rect_cutout_vectorization(width, height, fill, cutout)
+                .with_editability_metadata(),
         );
     }
     if let Some(cutout) = detect_rect_with_mixed_cutouts(&mask, width, height) {
@@ -3022,6 +3034,140 @@ fn rect_rect_cutout_scene_node(
     node
 }
 
+fn rect_rounded_rect_cutout_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    fill: [u8; 4],
+    cutout: RectRoundedRectCutout,
+) -> BaselineVectorization {
+    let element = rect_rounded_rect_cutout_element(fill, cutout);
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{element}</svg>
+"#,
+    );
+    BaselineVectorization {
+        svg,
+        path_count: 1,
+        node_count: 12,
+        scene_graph: scene_graph(
+            "editable_rect_rounded_rect_cutout",
+            vec![rect_rounded_rect_cutout_scene_node(
+                "node_000", cutout, None,
+            )],
+        ),
+    }
+}
+
+fn rect_rounded_rect_cutout_element(fill: [u8; 4], cutout: RectRoundedRectCutout) -> String {
+    format!(
+        r#"<path d="{}" fill="{}" fill-rule="evenodd"/>"#,
+        rect_rounded_rect_cutout_path_data(cutout),
+        rgba_to_css(fill),
+    )
+}
+
+fn rect_rounded_rect_cutout_path_data(cutout: RectRoundedRectCutout) -> String {
+    let rect = cutout.rect;
+    format!(
+        "M {} {} H {} V {} H {} Z {}",
+        format_number(f64::from(rect.x)),
+        format_number(f64::from(rect.y)),
+        format_number(f64::from(rect.x + rect.width)),
+        format_number(f64::from(rect.y + rect.height)),
+        format_number(f64::from(rect.x)),
+        rounded_rect_path_data(cutout.cutout),
+    )
+}
+
+fn rounded_rect_path_data(rounded_rect: RoundedRect) -> String {
+    let rect = rounded_rect.rect;
+    let rx = rounded_rect.rx.min(f64::from(rect.width) / 2.0);
+    let ry = rounded_rect.ry.min(f64::from(rect.height) / 2.0);
+    let x = f64::from(rect.x);
+    let y = f64::from(rect.y);
+    let right = f64::from(rect.x + rect.width);
+    let bottom = f64::from(rect.y + rect.height);
+    format!(
+        "M {} {} H {} A {} {} 0 0 1 {} {} V {} A {} {} 0 0 1 {} {} H {} A {} {} 0 0 1 {} {} V {} A {} {} 0 0 1 {} {} Z",
+        format_number(x + rx),
+        format_number(y),
+        format_number(right - rx),
+        format_number(rx),
+        format_number(ry),
+        format_number(right),
+        format_number(y + ry),
+        format_number(bottom - ry),
+        format_number(rx),
+        format_number(ry),
+        format_number(right - rx),
+        format_number(bottom),
+        format_number(x + rx),
+        format_number(rx),
+        format_number(ry),
+        format_number(x),
+        format_number(bottom - ry),
+        format_number(y + ry),
+        format_number(rx),
+        format_number(ry),
+        format_number(x + rx),
+        format_number(y),
+    )
+}
+
+fn rect_rounded_rect_cutout_scene_node(
+    node_id: &str,
+    cutout: RectRoundedRectCutout,
+    parent_group: Option<&str>,
+) -> SceneNode {
+    let rect = cutout.rect;
+    let hole = cutout.cutout;
+    let mut node = scene_node(node_id, "compound_path");
+    node.metadata
+        .insert("outer_shape".to_owned(), serde_json::json!("rectangle"));
+    node.metadata.insert(
+        "negative_shape_hint".to_owned(),
+        serde_json::json!("rounded_rectangle"),
+    );
+    node.metadata
+        .insert("cutout_count".to_owned(), serde_json::json!(1));
+    node.metadata.insert(
+        "construction".to_owned(),
+        serde_json::json!("compound_path_evenodd"),
+    );
+    node.metadata
+        .insert("x".to_owned(), serde_json::json!(rect.x));
+    node.metadata
+        .insert("y".to_owned(), serde_json::json!(rect.y));
+    node.metadata
+        .insert("width".to_owned(), serde_json::json!(rect.width));
+    node.metadata
+        .insert("height".to_owned(), serde_json::json!(rect.height));
+    node.metadata
+        .insert("cutout_x".to_owned(), serde_json::json!(hole.rect.x));
+    node.metadata
+        .insert("cutout_y".to_owned(), serde_json::json!(hole.rect.y));
+    node.metadata.insert(
+        "cutout_width".to_owned(),
+        serde_json::json!(hole.rect.width),
+    );
+    node.metadata.insert(
+        "cutout_height".to_owned(),
+        serde_json::json!(hole.rect.height),
+    );
+    node.metadata
+        .insert("cutout_rx".to_owned(), serde_json::json!(hole.rx));
+    node.metadata
+        .insert("cutout_ry".to_owned(), serde_json::json!(hole.ry));
+    node.metadata.insert(
+        "rejected_alternative".to_owned(),
+        serde_json::json!(BACKGROUND_OVERLAY_CUTOUT_ALTERNATIVE),
+    );
+    if let Some(parent_group) = parent_group {
+        node.parent_group = Some(parent_group.to_owned());
+    }
+    node
+}
+
 fn rect_mixed_cutout_vectorization(
     canvas_width: u32,
     canvas_height: u32,
@@ -4910,6 +5056,37 @@ fn detect_rect_with_rect_cutout(mask: &[u8], width: u32, height: u32) -> Option<
     rect_rect_cutout_matches_mask(mask, width, height, &cutout).then_some(cutout)
 }
 
+fn detect_rect_with_rounded_rect_cutout(
+    mask: &[u8],
+    raw: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<RectRoundedRectCutout> {
+    let (rect, visible) = visible_bounding_rect(mask, width, height)?;
+    if rect.width < 16 || rect.height < 16 {
+        return None;
+    }
+    let rect_area = u64::from(rect.width) * u64::from(rect.height);
+    if visible >= rect_area {
+        return None;
+    }
+    let visible_ratio = visible as f64 / rect_area as f64;
+    if visible_ratio < 0.65 {
+        return None;
+    }
+
+    let holes = off_components_in_rect(mask, width, height, rect)
+        .into_iter()
+        .filter(|component| !component.touches_rect_border)
+        .collect::<Vec<_>>();
+    let [hole] = holes.as_slice() else {
+        return None;
+    };
+    let cutout = rounded_rect_from_off_component(mask, raw, width, height, hole)?;
+    let cutout = RectRoundedRectCutout { rect, cutout };
+    rect_rounded_rect_cutout_matches_mask(mask, width, height, cutout).then_some(cutout)
+}
+
 fn detect_rect_with_mixed_cutouts(mask: &[u8], width: u32, height: u32) -> Option<RectMixedCutout> {
     let (rect, visible) = visible_bounding_rect(mask, width, height)?;
     if rect.width < 16 || rect.height < 16 {
@@ -5074,6 +5251,93 @@ fn rect_from_off_component(component: &OffComponent) -> Option<Rect> {
     (fill_ratio >= 0.96).then_some(rect)
 }
 
+fn rounded_rect_from_off_component(
+    mask: &[u8],
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    component: &OffComponent,
+) -> Option<RoundedRect> {
+    let rect = component.rect;
+    if rect.width < 8 || rect.height < 8 {
+        return None;
+    }
+
+    let full_area = f64::from(rect.width) * f64::from(rect.height);
+    let fill_ratio = component.pixel_count as f64 / full_area;
+    if !(0.85..0.965).contains(&fill_ratio) {
+        return None;
+    }
+    let missing_area = full_area - component.pixel_count as f64;
+    if missing_area <= 0.0 {
+        return None;
+    }
+    let mut radius = (missing_area / (4.0 - std::f64::consts::PI)).sqrt();
+    if off_component_has_partial_alpha(raw, width, height, component) {
+        radius = (radius - 2.0).max(3.0);
+    }
+    let radius = radius.min(f64::from(rect.width.min(rect.height)) / 2.0);
+    if radius < 3.0 {
+        return None;
+    }
+    let rounded_rect = RoundedRect {
+        rect,
+        rx: radius,
+        ry: radius,
+    };
+
+    off_component_matches_rounded_rect(mask, width, height, component, rounded_rect)
+        .then_some(rounded_rect)
+}
+
+fn off_component_matches_rounded_rect(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    component: &OffComponent,
+    rounded_rect: RoundedRect,
+) -> bool {
+    let mut mismatches = 0_u64;
+    let mut union = 0_u64;
+    let rect = component.rect;
+    for y in rect.y..(rect.y + rect.height) {
+        for x in rect.x..(rect.x + rect.width) {
+            let actual = !is_on(mask, width, height, x, y);
+            let expected = point_inside_rounded_rect(x, y, rounded_rect, 0.08);
+            if actual || expected {
+                union += 1;
+            }
+            if actual != expected {
+                mismatches += 1;
+            }
+        }
+    }
+
+    union > 0 && mismatches as f64 / union as f64 <= 0.045
+}
+
+fn off_component_has_partial_alpha(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    component: &OffComponent,
+) -> bool {
+    let rect = component.rect;
+    let start_x = rect.x.saturating_sub(1);
+    let start_y = rect.y.saturating_sub(1);
+    let end_x = (rect.x + rect.width + 1).min(width);
+    let end_y = (rect.y + rect.height + 1).min(height);
+    for y in start_y..end_y {
+        for x in start_x..end_x {
+            let alpha = raw[((y * width + x) as usize * 4) + 3];
+            if alpha > 0 && alpha < 255 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn cutout_shape_from_off_component(component: &OffComponent) -> Option<CutoutShape> {
     rect_from_off_component(component)
         .map(CutoutShape::Rectangle)
@@ -5138,6 +5402,35 @@ fn rect_rect_cutout_matches_mask(
     }
 
     union > 0 && mismatches as f64 / union as f64 <= 0.01
+}
+
+fn rect_rounded_rect_cutout_matches_mask(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    cutout: RectRoundedRectCutout,
+) -> bool {
+    let mut mismatches = 0_u64;
+    let mut union = 0_u64;
+    for y in 0..height {
+        for x in 0..width {
+            let actual = is_on(mask, width, height, x, y);
+            let inside_rect = x >= cutout.rect.x
+                && y >= cutout.rect.y
+                && x < cutout.rect.x + cutout.rect.width
+                && y < cutout.rect.y + cutout.rect.height;
+            let inside_cutout = point_inside_rounded_rect(x, y, cutout.cutout, 0.08);
+            let expected = inside_rect && !inside_cutout;
+            if actual || expected {
+                union += 1;
+            }
+            if actual != expected {
+                mismatches += 1;
+            }
+        }
+    }
+
+    union > 0 && mismatches as f64 / union as f64 <= 0.045
 }
 
 fn rect_mixed_cutout_matches_mask(
@@ -8511,6 +8804,67 @@ mod tests {
             BACKGROUND_OVERLAY_CUTOUT_ALTERNATIVE
         );
         assert!(vectorization.svg.contains("fill-rule=\"evenodd\""));
+    }
+
+    #[test]
+    fn detects_rectangle_with_rounded_rectangle_cutout_as_compound_path() {
+        let width = 160;
+        let height = 144;
+        let rect = Rect {
+            x: 20,
+            y: 18,
+            width: 120,
+            height: 104,
+        };
+        let hole = RoundedRect {
+            rect: Rect {
+                x: 48,
+                y: 76,
+                width: 64,
+                height: 36,
+            },
+            rx: 12.0,
+            ry: 12.0,
+        };
+        let mask: Vec<u8> = (0..height)
+            .flat_map(|y| {
+                (0..width).map(move |x| {
+                    let inside_rect = x >= rect.x
+                        && y >= rect.y
+                        && x < rect.x + rect.width
+                        && y < rect.y + rect.height;
+                    let inside_hole = point_inside_rounded_rect(x, y, hole, 0.0);
+                    if inside_rect && !inside_hole { 255 } else { 0 }
+                })
+            })
+            .collect();
+        let raw = mask
+            .iter()
+            .flat_map(|alpha| [29, 78, 216, *alpha])
+            .collect::<Vec<_>>();
+
+        let detected = detect_rect_with_rounded_rect_cutout(&mask, &raw, width, height).unwrap();
+        assert_eq!(detected.rect, rect);
+        assert_eq!(detected.cutout.rect, hole.rect);
+        assert!((detected.cutout.rx - hole.rx).abs() <= 1.5);
+
+        let vectorization =
+            rect_rounded_rect_cutout_vectorization(width, height, [29, 78, 216, 255], detected);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_rect_rounded_rect_cutout"
+        );
+        assert_eq!(vectorization.node_count, 12);
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["negative_shape_hint"],
+            "rounded_rectangle"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["cutout_count"],
+            serde_json::json!(1)
+        );
+        assert!(vectorization.svg.contains("fill-rule=\"evenodd\""));
+        assert!(vectorization.svg.contains(" A "));
     }
 
     #[test]

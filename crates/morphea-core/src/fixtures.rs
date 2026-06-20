@@ -2883,6 +2883,26 @@ impl PrimitiveFixtureSpec {
             ]
             .into_iter()
             .collect()
+        } else if self.fixture_id == "layer-cutout-rounded-rectangle-in-rectangle" {
+            [
+                ("outer_kind".to_owned(), serde_json::json!("rectangle")),
+                ("x".to_owned(), serde_json::json!(96.0)),
+                ("y".to_owned(), serde_json::json!(128.0)),
+                ("width".to_owned(), serde_json::json!(320.0)),
+                ("height".to_owned(), serde_json::json!(256.0)),
+                (
+                    "cutout_kind".to_owned(),
+                    serde_json::json!("rounded_rectangle"),
+                ),
+                ("cutout_x".to_owned(), serde_json::json!(176.0)),
+                ("cutout_y".to_owned(), serde_json::json!(200.0)),
+                ("cutout_width".to_owned(), serde_json::json!(160.0)),
+                ("cutout_height".to_owned(), serde_json::json!(96.0)),
+                ("cutout_rx".to_owned(), serde_json::json!(32.0)),
+                ("cutout_ry".to_owned(), serde_json::json!(32.0)),
+            ]
+            .into_iter()
+            .collect()
         } else if self.fixture_id == "layer-cutout-double-rectangles-in-rectangle" {
             let mut params: Metadata = [
                 ("outer_kind".to_owned(), serde_json::json!("rectangle")),
@@ -3582,6 +3602,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             primitive_kind: "compound_path",
             family: "region_graph_basic",
             svg_body: r##"  <path id="shape_000" fill="#1d4ed8" fill-rule="evenodd" d="M96 128 H416 V384 H96 Z M184 200 H328 V296 H184 Z"/>"##,
+            palette: &["#1d4ed8"],
+            fill: Some("#1d4ed8"),
+            stroke: None,
+            connected_components: 1,
+            holes: 1,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-cutout-rounded-rectangle-in-rectangle",
+            title: "Rounded Rectangle Cutout in Rectangle",
+            primitive_kind: "compound_path",
+            family: "region_graph_basic",
+            svg_body: r##"  <path id="shape_000" fill="#1d4ed8" fill-rule="evenodd" d="M96 128 H416 V384 H96 Z M208 200 H304 A32 32 0 0 1 336 232 V264 A32 32 0 0 1 304 296 H208 A32 32 0 0 1 176 264 V232 A32 32 0 0 1 208 200 Z"/>"##,
             palette: &["#1d4ed8"],
             fill: Some("#1d4ed8"),
             stroke: None,
@@ -5590,7 +5622,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 139);
+        assert_eq!(summary.fixture_count, 140);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
