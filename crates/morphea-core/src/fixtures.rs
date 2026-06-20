@@ -5152,6 +5152,42 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             connected_components: 1,
             holes: 0,
         },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-polyline-u-round-join",
+            title: "U-Shaped Round-Join Stroke Polyline",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M144 160 L144 352 L368 352 L368 160" fill="none" stroke="#1f883d" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>"##,
+            palette: &["#1f883d"],
+            fill: None,
+            stroke: Some("#1f883d"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-polyline-c-round-join",
+            title: "C-Shaped Round-Join Stroke Polyline",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M368 160 L144 160 L144 352 L368 352" fill="none" stroke="#8250df" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>"##,
+            palette: &["#8250df"],
+            fill: None,
+            stroke: Some("#8250df"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-polyline-inverted-u-round-join",
+            title: "Inverted U-Shaped Round-Join Stroke Polyline",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M144 352 L144 160 L368 160 L368 352" fill="none" stroke="#d1242f" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>"##,
+            palette: &["#d1242f"],
+            fill: None,
+            stroke: Some("#d1242f"),
+            connected_components: 1,
+            holes: 0,
+        },
     ]
 }
 
@@ -5429,7 +5465,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 132);
+        assert_eq!(summary.fixture_count, 135);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());

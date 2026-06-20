@@ -4327,6 +4327,9 @@ fn round_join_polyline_template_points(rect: Rect, radius: f64) -> Vec<Vec<(f64,
             (right, middle),
             (center, bottom),
         ],
+        vec![(left, top), (left, bottom), (right, bottom), (right, top)],
+        vec![(left, bottom), (left, top), (right, top), (right, bottom)],
+        vec![(right, top), (left, top), (left, bottom), (right, bottom)],
     ]
 }
 
@@ -7730,15 +7733,49 @@ mod tests {
             ],
             width: 36.0,
         };
+        let u_stroke = PolylineStroke {
+            points: vec![
+                (144.0, 160.0),
+                (144.0, 352.0),
+                (368.0, 352.0),
+                (368.0, 160.0),
+            ],
+            width: 36.0,
+        };
+        let c_stroke = PolylineStroke {
+            points: vec![
+                (368.0, 160.0),
+                (144.0, 160.0),
+                (144.0, 352.0),
+                (368.0, 352.0),
+            ],
+            width: 36.0,
+        };
+        let inverted_u_stroke = PolylineStroke {
+            points: vec![
+                (144.0, 352.0),
+                (144.0, 160.0),
+                (368.0, 160.0),
+                (368.0, 352.0),
+            ],
+            width: 36.0,
+        };
 
-        for stroke in [&l_stroke, &step_stroke] {
+        for (name, stroke) in [
+            ("l", &l_stroke),
+            ("step", &step_stroke),
+            ("u", &u_stroke),
+            ("c", &c_stroke),
+            ("inverted-u", &inverted_u_stroke),
+        ] {
             let mask = polyline_stroke_mask(width, height, stroke);
-            let detected = detect_round_join_polyline_stroke(&mask, width, height).unwrap();
+            let detected = detect_round_join_polyline_stroke(&mask, width, height)
+                .unwrap_or_else(|| panic!("{name} stroke was not detected"));
             assert_eq!(detected.points.len(), stroke.points.len());
             assert!((detected.width - stroke.width).abs() < 3.0);
             assert!(
                 point_sequence_distance(&detected.points, &stroke.points) <= 2.0,
-                "detected points: {:?}",
+                "{name} detected points: {:?}",
                 detected.points
             );
         }
