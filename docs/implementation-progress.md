@@ -950,6 +950,12 @@ fields (`passed`, `checked_count`, `check_count`, `failed_check_count`, and
 This lets CI/API consumers and reviewers detect compatibility health without
 parsing every individual static check row.
 
+Current status update: per-output SVG compatibility reports now also include
+compact `check_count`, `failed_check_count`, and `total_issue_count` fields
+beside `passed` and the detailed check rows. Normal `vectorize` reports and
+per-case smoke reports can now expose compatibility health without consumers
+recomputing it from every row.
+
 Current status update: SVG compatibility checks now reject SVG `clipPath` and
 `mask` elements while still allowing local fragment URLs for supported
 primitives and paints. This keeps the current editable MVP export on explicit

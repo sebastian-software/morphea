@@ -6882,9 +6882,21 @@ fn svg_compatibility_report(svg: &str, profile: VectorizeProfile) -> serde_json:
     let passed = checks
         .iter()
         .all(|check| check["passed"].as_bool().unwrap_or(false));
+    let check_count = checks.len();
+    let failed_check_count = checks
+        .iter()
+        .filter(|check| !check["passed"].as_bool().unwrap_or(false))
+        .count();
+    let total_issue_count: u64 = checks
+        .iter()
+        .map(|check| check["issue_count"].as_u64().unwrap_or(0))
+        .sum();
     serde_json::json!({
         "profile": vectorize_profile_name(profile),
         "passed": passed,
+        "check_count": check_count,
+        "failed_check_count": failed_check_count,
+        "total_issue_count": total_issue_count,
         "checks": checks,
     })
 }
@@ -12801,6 +12813,9 @@ mod tests {
             Vec::<String>::new()
         );
         assert_eq!(report["passed"].as_bool(), Some(true));
+        assert_eq!(report["check_count"].as_u64(), Some(13));
+        assert_eq!(report["failed_check_count"].as_u64(), Some(0));
+        assert_eq!(report["total_issue_count"].as_u64(), Some(0));
         let checks = report["checks"].as_array().unwrap();
         assert!(
             checks
@@ -12839,6 +12854,9 @@ mod tests {
             ]
         );
         assert_eq!(report["passed"].as_bool(), Some(false));
+        assert_eq!(report["check_count"].as_u64(), Some(13));
+        assert_eq!(report["failed_check_count"].as_u64(), Some(1));
+        assert_eq!(report["total_issue_count"].as_u64(), Some(2));
         let checks = report["checks"].as_array().unwrap();
         let external_check = checks
             .iter()
@@ -12985,6 +13003,9 @@ mod tests {
         let report = svg_compatibility_report(svg, VectorizeProfile::Faithful);
 
         assert_eq!(report["passed"].as_bool(), Some(false));
+        assert_eq!(report["check_count"].as_u64(), Some(13));
+        assert_eq!(report["failed_check_count"].as_u64(), Some(8));
+        assert_eq!(report["total_issue_count"].as_u64(), Some(9));
         let checks = report["checks"].as_array().unwrap();
         for (name, issue_count) in [
             ("no_embedded_raster", 1),
