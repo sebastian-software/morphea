@@ -6286,38 +6286,63 @@ fn summary_fraction(
     }
 }
 
-const DEMO_GALLERY_FIXTURE_PRIORITY: &[&str] = &[
-    "primitive-circle-solid",
-    "primitive-rotated-rectangle-solid",
-    "primitive-ring-cutout",
-    "layer-cutout-circle-in-square",
-    "layer-cutout-ellipse-in-rectangle",
-    "layer-foreground-circle-on-rectangle",
-    "layer-foreground-scalene-triangle-on-rectangle",
-    "layer-foreground-irregular-pentagon-on-rectangle",
-    "layer-occlusion-circle-behind-rectangle",
-    "layer-occlusion-ellipse-behind-rectangle",
-    "stroke-line-round-cap",
-    "stroke-polyline-round-join",
-    "mark-same-color-repeat-blocks",
-    "mark-same-color-repeat-blocks-vertical",
-    "mark-same-color-repeat-dots",
-    "mark-same-color-repeat-dots-vertical",
-    "mark-same-color-repeat-ellipses",
-    "mark-same-color-repeat-ellipses-vertical",
-    "mark-same-color-repeat-triangles",
-    "mark-same-color-repeat-triangles-vertical",
-    "mark-same-color-repeat-stars",
-    "mark-same-color-overlap-ambiguity",
-    "mark-same-color-circle-overlap-ambiguity",
-    "mark-abutting-grid-rectangles-export-equivalence",
-    "lettering-pseudo-word-bars",
-    "lettering-counter-bars",
-    "lettering-icon-wordmark-bars",
-    "background-ignore-white-circle",
-    "background-real-white-rectangle-layer",
-    "degradation-lowres-circle",
+struct DemoGalleryPriority {
+    fixture_id: &'static str,
+    input: Option<&'static str>,
+}
+
+const DEMO_GALLERY_FIXTURE_PRIORITY: &[DemoGalleryPriority] = &[
+    demo_gallery_priority("primitive-circle-solid"),
+    demo_gallery_priority("primitive-rotated-rectangle-solid"),
+    demo_gallery_priority("primitive-ring-cutout"),
+    demo_gallery_priority("layer-cutout-circle-in-square"),
+    demo_gallery_priority("layer-cutout-ellipse-in-rectangle"),
+    demo_gallery_priority("layer-foreground-circle-on-rectangle"),
+    demo_gallery_priority("layer-foreground-scalene-triangle-on-rectangle"),
+    demo_gallery_priority("layer-foreground-irregular-pentagon-on-rectangle"),
+    demo_gallery_priority("layer-occlusion-circle-behind-rectangle"),
+    demo_gallery_priority("layer-occlusion-ellipse-behind-rectangle"),
+    demo_gallery_priority("stroke-line-round-cap"),
+    demo_gallery_priority("stroke-polyline-round-join"),
+    demo_gallery_priority("mark-same-color-repeat-blocks"),
+    demo_gallery_priority("mark-same-color-repeat-blocks-vertical"),
+    demo_gallery_priority("mark-same-color-repeat-dots"),
+    demo_gallery_priority("mark-same-color-repeat-ellipses"),
+    demo_gallery_priority("mark-same-color-repeat-triangles"),
+    demo_gallery_priority("mark-same-color-repeat-stars"),
+    demo_gallery_priority("mark-same-color-overlap-ambiguity"),
+    demo_gallery_priority("mark-same-color-circle-overlap-ambiguity"),
+    demo_gallery_priority("mark-abutting-grid-rectangles-export-equivalence"),
+    demo_gallery_priority("lettering-pseudo-word-bars"),
+    demo_gallery_priority("lettering-counter-bars"),
+    demo_gallery_priority("lettering-icon-wordmark-bars"),
+    demo_gallery_priority("background-ignore-white-circle"),
+    demo_gallery_priority("background-real-white-rectangle-layer"),
+    demo_gallery_priority_input("degradation-lowres-polygon", "input-64.png"),
+    demo_gallery_priority_input("degradation-noise-polygon", "input-noise-128.png"),
+    demo_gallery_priority_input(
+        "degradation-compression-polygon",
+        "input-compressed-128.png",
+    ),
+    demo_gallery_priority_input("degradation-palette-polygon", "input-palette-128.png"),
 ];
+
+const fn demo_gallery_priority(fixture_id: &'static str) -> DemoGalleryPriority {
+    DemoGalleryPriority {
+        fixture_id,
+        input: None,
+    }
+}
+
+const fn demo_gallery_priority_input(
+    fixture_id: &'static str,
+    input: &'static str,
+) -> DemoGalleryPriority {
+    DemoGalleryPriority {
+        fixture_id,
+        input: Some(input),
+    }
+}
 
 const DEMO_GALLERY_SAMPLE_LIMIT: usize = 30;
 
@@ -6575,18 +6600,26 @@ fn selected_vectorize_demo_samples(
 ) -> Vec<&VectorizeDemoSample> {
     let mut selected = Vec::new();
     let mut selected_keys = std::collections::BTreeSet::new();
-    for fixture_id in DEMO_GALLERY_FIXTURE_PRIORITY {
+    for priority in DEMO_GALLERY_FIXTURE_PRIORITY {
         if selected.len() >= limit {
             break;
         }
-        let sample = samples
-            .iter()
-            .find(|sample| sample.fixture_id == *fixture_id && sample.input == "input-512.png")
-            .or_else(|| {
-                samples
-                    .iter()
-                    .find(|sample| sample.fixture_id == *fixture_id)
-            });
+        let sample = if let Some(input) = priority.input {
+            samples
+                .iter()
+                .find(|sample| sample.fixture_id == priority.fixture_id && sample.input == input)
+        } else {
+            samples
+                .iter()
+                .find(|sample| {
+                    sample.fixture_id == priority.fixture_id && sample.input == "input-512.png"
+                })
+                .or_else(|| {
+                    samples
+                        .iter()
+                        .find(|sample| sample.fixture_id == priority.fixture_id)
+                })
+        };
         if let Some(sample) = sample {
             let key = (sample.fixture_id.clone(), sample.input.clone());
             if selected_keys.insert(key) {
@@ -11172,8 +11205,70 @@ mod tests {
             vec![
                 "mark-same-color-repeat-blocks-vertical",
                 "mark-same-color-repeat-dots",
-                "mark-same-color-repeat-dots-vertical",
                 "ad-hoc-non-priority",
+                "mark-same-color-repeat-dots-vertical",
+            ]
+        );
+    }
+
+    #[test]
+    fn vectorize_demo_gallery_prioritizes_degraded_inputs() {
+        let samples = vec![
+            demo_sample(
+                "degradation-compression-polygon",
+                "degradation",
+                "input-512.png",
+                true,
+            ),
+            demo_sample(
+                "degradation-compression-polygon",
+                "degradation",
+                "input-compressed-128.png",
+                true,
+            ),
+            demo_sample(
+                "degradation-lowres-polygon",
+                "degradation",
+                "input-512.png",
+                true,
+            ),
+            demo_sample(
+                "degradation-lowres-polygon",
+                "degradation",
+                "input-64.png",
+                true,
+            ),
+            demo_sample(
+                "degradation-noise-polygon",
+                "degradation",
+                "input-noise-128.png",
+                true,
+            ),
+            demo_sample(
+                "degradation-palette-polygon",
+                "degradation",
+                "input-palette-128.png",
+                true,
+            ),
+        ];
+        let selected = selected_vectorize_demo_samples(&samples, 10);
+        let selected_keys = selected
+            .iter()
+            .map(|sample| (sample.fixture_id.as_str(), sample.input.as_str()))
+            .collect::<Vec<_>>();
+
+        assert_eq!(
+            selected_keys,
+            vec![
+                ("degradation-lowres-polygon", "input-64.png"),
+                ("degradation-noise-polygon", "input-noise-128.png"),
+                (
+                    "degradation-compression-polygon",
+                    "input-compressed-128.png"
+                ),
+                ("degradation-palette-polygon", "input-palette-128.png"),
+                ("degradation-compression-polygon", "input-512.png"),
+                ("degradation-lowres-polygon", "input-512.png"),
             ]
         );
     }

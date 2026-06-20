@@ -1028,9 +1028,17 @@ while letting CI/API consumers inspect the curated demo slice without scraping
 the page.
 
 Current status update: the demo gallery now selects up to 30 samples and
-prioritizes same-color repetition coverage across horizontal and vertical block,
-dot, ellipse, and triangle variants, keeping the current M5 instance-recovery
-surface visible in the product-through HTML artifact.
+prioritizes representative same-color repetition coverage across block, dot,
+ellipse, triangle, and star variants, including the vertical block case, keeping
+the current M5 instance-recovery surface visible in the product-through HTML
+artifact.
+
+Current status update: the demo gallery selection now supports explicit
+fixture/input priorities and uses them for real degraded polygon inputs
+(`input-64.png`, `input-noise-128.png`, `input-compressed-128.png`, and
+`input-palette-128.png`). This keeps the product-through gallery from showing
+only clean `input-512.png` variants when the selected family is meant to
+represent M7a robustness behavior.
 
 Current status update: the vectorize compatibility sample and demo gallery now
 show the same engine/producer provenance as their paired smoke batch report, so

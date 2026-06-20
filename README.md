@@ -200,8 +200,9 @@ with a small pass/fail summary plus direct SVG/report links for manual SVG
 compatibility inspection, writes `demo_gallery.html`, a curated input-raster
 versus generated-SVG gallery with selected/pass/family context, a
 selected-sample index, core smoke metrics, per-sample failed gates, selected
-construction names, input/SVG/report links, and visible engine/producer
-provenance, and writes `index.html` as the linked review entry point for the
+construction names, input/SVG/report links, visible engine/producer provenance,
+and selected real degraded 64/128px robustness inputs, and writes `index.html`
+as the linked review entry point for the
 vectorize smoke artifacts with status, family-coverage details, gate-summary
 details, SVG compatibility check details, reconstruction/policy health details,
 timing details, failed-case report links, and pass/fail counts. After running
