@@ -1014,6 +1014,11 @@ reports, and `batch_report.json` under `target/demo/html` by default, so the
 demo surface stays tied to the existing smoke gates instead of becoming a
 separate acceptance path.
 
+Current status update: the `morphea demo html` review index now uses
+product-through demo title, heading, subhead, and artifact-label copy while
+`vectorize smoke` keeps the smoke-review wording. The artifact set and gates
+remain shared; only the human-facing entry-point framing changes.
+
 Current status update: `morphea demo html` now prints a compact stdout summary
 with artifact links, fixture/input counts, failed gate count, demo-gallery
 counts plus family mix, and timing summary instead of dumping the full per-case

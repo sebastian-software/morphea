@@ -419,12 +419,66 @@ struct VectorizeSmokeArgs {
     /// Minimum expected export-equivalence recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
     #[arg(long)]
     min_export_equivalence_recovery: Option<f64>,
+    #[arg(skip = VectorizeSmokeIndexContext::SmokeReview)]
+    index_context: VectorizeSmokeIndexContext,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum VectorizeProfile {
     Faithful,
     Editable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum VectorizeSmokeIndexContext {
+    SmokeReview,
+    ProductDemo,
+}
+
+impl VectorizeSmokeIndexContext {
+    fn title(self) -> &'static str {
+        match self {
+            Self::SmokeReview => "Morphea Vectorize Smoke Review",
+            Self::ProductDemo => "Morphea HTML Demo",
+        }
+    }
+
+    fn heading(self, profile: VectorizeProfile) -> String {
+        match self {
+            Self::SmokeReview => {
+                format!(
+                    "Morphea {} Vectorize Smoke Review",
+                    vectorize_profile_name(profile)
+                )
+            }
+            Self::ProductDemo => {
+                format!("Morphea {} HTML Demo", vectorize_profile_name(profile))
+            }
+        }
+    }
+
+    fn subhead(self) -> &'static str {
+        match self {
+            Self::SmokeReview => "Review entry point for the editable smoke batch artifacts.",
+            Self::ProductDemo => {
+                "Product-through demo entry point for the smoke-gated editable HTML artifact set."
+            }
+        }
+    }
+
+    fn links_label(self) -> &'static str {
+        match self {
+            Self::SmokeReview => "Smoke artifacts",
+            Self::ProductDemo => "Demo artifacts",
+        }
+    }
+
+    fn overview_label(self) -> &'static str {
+        match self {
+            Self::SmokeReview => "Smoke review summary",
+            Self::ProductDemo => "Demo summary",
+        }
+    }
 }
 
 fn main() -> anyhow::Result<()> {
@@ -847,6 +901,7 @@ fn editable_vectorize_smoke_args(
         min_amodal_recovery: None,
         min_layer_order_recovery: None,
         min_export_equivalence_recovery: None,
+        index_context: VectorizeSmokeIndexContext::ProductDemo,
     }
 }
 
@@ -3673,6 +3728,7 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
             same_color_ambiguity_summary: &same_color_ambiguity_summary,
             timing_summary: &timing_summary,
             failed_cases: &failed_index_cases,
+            index_context: args.index_context,
         },
     )?;
     let mut summary = serde_json::json!({
@@ -5216,6 +5272,7 @@ struct VectorizeSmokeIndexArtifacts<'a> {
     same_color_ambiguity_summary: &'a serde_json::Value,
     timing_summary: &'a serde_json::Value,
     failed_cases: &'a [VectorizeSmokeFailedCase],
+    index_context: VectorizeSmokeIndexContext,
 }
 
 struct VectorizeSmokeFailedCase {
@@ -5251,7 +5308,11 @@ fn write_vectorize_smoke_index(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Morphea Vectorize Smoke Review</title>
+<title>"#,
+    );
+    html.push_str(&escape_html(artifacts.index_context.title()));
+    html.push_str(
+        r#"</title>
 <style>
 body { font-family: system-ui, sans-serif; margin: 24px; color: #172033; background: #f7f9fc; }
 header, main { max-width: 920px; margin: 0 auto; }
@@ -5313,11 +5374,15 @@ h1 { font-size: 24px; margin: 0 0 6px; }
 "#,
     );
     html.push_str(&format!(
-        "<header><h1>Morphea {} Vectorize Smoke Review</h1><p class=\"subhead\">Review entry point for the editable smoke batch artifacts.</p><p class=\"provenance\">{}</p></header>\n",
-        escape_html(vectorize_profile_name(profile)),
+        "<header><h1>{}</h1><p class=\"subhead\">{}</p><p class=\"provenance\">{}</p></header>\n",
+        escape_html(&artifacts.index_context.heading(profile)),
+        escape_html(artifacts.index_context.subhead()),
         escape_html(&cli_report_provenance_label())
     ));
-    html.push_str("<main>\n<section class=\"overview\" aria-label=\"Smoke review summary\">\n");
+    html.push_str(&format!(
+        "<main>\n<section class=\"overview\" aria-label=\"{}\">\n",
+        escape_html(artifacts.index_context.overview_label())
+    ));
     push_demo_stat(&mut html, "status", status.to_owned());
     push_demo_stat(&mut html, "compat shown", compatibility_sample_count);
     push_demo_stat(
@@ -5421,7 +5486,10 @@ h1 { font-size: 24px; margin: 0 0 6px; }
     push_vectorize_compatibility_summary(&mut html, artifacts.compatibility_summary);
     push_vectorize_reconstruction_summary(&mut html, &artifacts);
     push_vectorize_timing_summary(&mut html, artifacts.timing_summary);
-    html.push_str("<section class=\"links\" aria-label=\"Smoke artifacts\">\n");
+    html.push_str(&format!(
+        "<section class=\"links\" aria-label=\"{}\">\n",
+        escape_html(artifacts.index_context.links_label())
+    ));
     html.push_str(&format!(
         "<a class=\"link-card\" href=\"{}\"><strong>Batch report</strong><span>Machine-readable smoke summary and per-fixture results.</span></a>\n",
         escape_html(&batch_report_href)
@@ -8009,6 +8077,7 @@ mod tests {
         assert_eq!(args.min_amodal_recovery, None);
         assert_eq!(args.min_layer_order_recovery, None);
         assert_eq!(args.min_export_equivalence_recovery, None);
+        assert_eq!(args.index_context, VectorizeSmokeIndexContext::ProductDemo);
     }
 
     #[test]
@@ -9999,13 +10068,18 @@ mod tests {
                 same_color_ambiguity_summary: &same_color_ambiguity_summary,
                 timing_summary: &timing_summary,
                 failed_cases: &[],
+                index_context: VectorizeSmokeIndexContext::SmokeReview,
             },
         )
         .unwrap();
 
         assert_eq!(path, dir.join("index.html"));
         let html = fs::read_to_string(&path).unwrap();
+        assert!(html.contains("<title>Morphea Vectorize Smoke Review</title>"));
         assert!(html.contains("Morphea editable_conservative Vectorize Smoke Review"));
+        assert!(html.contains("Review entry point for the editable smoke batch artifacts."));
+        assert!(html.contains("aria-label=\"Smoke review summary\""));
+        assert!(html.contains("aria-label=\"Smoke artifacts\""));
         assert!(html.contains("<dt>status</dt><dd>passed</dd>"));
         assert!(html.contains("<dt>compat shown</dt><dd>24 / 217</dd>"));
         assert!(html.contains("<dt>compat passed</dt><dd>24</dd>"));
@@ -10206,11 +10280,19 @@ mod tests {
                 same_color_ambiguity_summary: &same_color_ambiguity_summary,
                 timing_summary: &timing_summary,
                 failed_cases: &failed_cases,
+                index_context: VectorizeSmokeIndexContext::ProductDemo,
             },
         )
         .unwrap();
 
         let html = fs::read_to_string(&path).unwrap();
+        assert!(html.contains("<title>Morphea HTML Demo</title>"));
+        assert!(html.contains("Morphea editable_conservative HTML Demo"));
+        assert!(html.contains(
+            "Product-through demo entry point for the smoke-gated editable HTML artifact set."
+        ));
+        assert!(html.contains("aria-label=\"Demo summary\""));
+        assert!(html.contains("aria-label=\"Demo artifacts\""));
         assert!(html.contains("<dt>status</dt><dd>failed</dd>"));
         assert!(html.contains("aria-label=\"Failed cases\""));
         assert!(html.contains(
