@@ -1174,6 +1174,12 @@ sample metrics such as pixel error, path count, node count, and construction
 decision totals stay in `batch_report.json`, so the product-through summary
 remains small while still revealing which demo samples were selected.
 
+Current status update: `demo_summary.json` now also mirrors compact
+compatibility-sample entries with fixture/input identity, pass/fail state, and
+SVG/report links. Compatibility issue details and any future per-check payloads
+stay in `batch_report.json`, while the small product-through summary is enough
+to discover which browser/editor early-warning SVGs were embedded.
+
 Current status update: the vectorize smoke `index.html` review entry point now
 also shows a compact reconstruction and policy-health table for primitive,
 group, instance, stroke, cutout, amodal, layer-order, lettering, stroke-detail,

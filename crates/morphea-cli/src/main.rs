@@ -878,6 +878,10 @@ fn compact_compatibility_sample_stdout_summary(
         "limit": report_value(summary, "limit"),
         "path": report_value(summary, "path"),
         "profile": report_value(summary, "profile"),
+        "samples": compact_sample_list(
+            summary.get("samples"),
+            &["fixture_id", "input", "svg_path", "report_path", "passed"],
+        ),
     })
 }
 
@@ -895,13 +899,24 @@ fn compact_demo_gallery_stdout_summary(summary: Option<&serde_json::Value>) -> s
         "path": report_value(summary, "path"),
         "profile": report_value(summary, "profile"),
         "families": report_value(summary, "families"),
-        "samples": compact_demo_gallery_sample_stdout_summary(summary.get("samples")),
+        "samples": compact_sample_list(
+            summary.get("samples"),
+            &[
+                "fixture_id",
+                "family",
+                "input",
+                "input_path",
+                "svg_path",
+                "report_path",
+                "passed",
+                "failed_gates",
+                "selected_constructions",
+            ],
+        ),
     })
 }
 
-fn compact_demo_gallery_sample_stdout_summary(
-    samples: Option<&serde_json::Value>,
-) -> serde_json::Value {
+fn compact_sample_list(samples: Option<&serde_json::Value>, fields: &[&str]) -> serde_json::Value {
     let Some(samples) = samples.and_then(|samples| samples.as_array()) else {
         return serde_json::Value::Null;
     };
@@ -909,22 +924,7 @@ fn compact_demo_gallery_sample_stdout_summary(
     serde_json::Value::Array(
         samples
             .iter()
-            .map(|sample| {
-                compact_summary_fields(
-                    Some(sample),
-                    &[
-                        "fixture_id",
-                        "family",
-                        "input",
-                        "input_path",
-                        "svg_path",
-                        "report_path",
-                        "passed",
-                        "failed_gates",
-                        "selected_constructions",
-                    ],
-                )
-            })
+            .map(|sample| compact_summary_fields(Some(sample), fields))
             .collect(),
     )
 }
@@ -8577,7 +8577,7 @@ mod tests {
     }
 
     #[test]
-    fn demo_html_stdout_summary_lists_entry_points_with_compact_demo_samples() {
+    fn demo_html_stdout_summary_lists_entry_points_with_compact_sample_lists() {
         let mut report = serde_json::json!({
             "command": "vectorize smoke",
             "passed": true,
@@ -8754,6 +8754,16 @@ mod tests {
                 "path_count": 1,
                 "node_count": 6,
                 "construction_decision_count": 1,
+            },
+        ]);
+        report["compatibility_sample_summary"]["samples"] = serde_json::json!([
+            {
+                "fixture_id": "primitive-circle-solid",
+                "input": "input-512.png",
+                "svg_path": "primitive-circle-solid/input-512/output.svg",
+                "report_path": "primitive-circle-solid/input-512/report.json",
+                "passed": true,
+                "compatibility_issues": [],
             },
         ]);
 
@@ -9082,9 +9092,29 @@ mod tests {
         );
         assert_eq!(summary["compatibility_sample_summary"]["passed_count"], 24);
         assert_eq!(summary["compatibility_sample_summary"]["failed_count"], 0);
+        assert_eq!(
+            summary["compatibility_sample_summary"]["samples"][0]["fixture_id"],
+            "primitive-circle-solid"
+        );
+        assert_eq!(
+            summary["compatibility_sample_summary"]["samples"][0]["input"],
+            "input-512.png"
+        );
+        assert_eq!(
+            summary["compatibility_sample_summary"]["samples"][0]["svg_path"],
+            "primitive-circle-solid/input-512/output.svg"
+        );
+        assert_eq!(
+            summary["compatibility_sample_summary"]["samples"][0]["report_path"],
+            "primitive-circle-solid/input-512/report.json"
+        );
+        assert_eq!(
+            summary["compatibility_sample_summary"]["samples"][0]["passed"],
+            true
+        );
         assert!(
-            summary["compatibility_sample_summary"]
-                .get("samples")
+            summary["compatibility_sample_summary"]["samples"][0]
+                .get("compatibility_issues")
                 .is_none()
         );
         assert_eq!(
