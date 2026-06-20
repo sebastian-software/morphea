@@ -46,10 +46,10 @@ struct RectCircleCutout {
     circle: Ellipse,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct RectRectCutout {
     rect: Rect,
-    cutout: Rect,
+    cutouts: Vec<Rect>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -2873,23 +2873,28 @@ fn rect_rect_cutout_vectorization(
     fill: [u8; 4],
     cutout: RectRectCutout,
 ) -> BaselineVectorization {
-    let element = rect_rect_cutout_element(fill, cutout);
+    let element = rect_rect_cutout_element(fill, &cutout);
     let svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{element}</svg>
 "#,
     );
+    let scene_id = if cutout.cutouts.len() == 1 {
+        "editable_rect_rect_cutout"
+    } else {
+        "editable_rect_multi_rect_cutout"
+    };
     BaselineVectorization {
         svg,
         path_count: 1,
-        node_count: 8,
+        node_count: 4 + (cutout.cutouts.len() as u32 * 4),
         scene_graph: scene_graph(
-            "editable_rect_rect_cutout",
-            vec![rect_rect_cutout_scene_node("node_000", cutout, None)],
+            scene_id,
+            vec![rect_rect_cutout_scene_node("node_000", &cutout, None)],
         ),
     }
 }
 
-fn rect_rect_cutout_element(fill: [u8; 4], cutout: RectRectCutout) -> String {
+fn rect_rect_cutout_element(fill: [u8; 4], cutout: &RectRectCutout) -> String {
     format!(
         r#"<path d="{}" fill="{}" fill-rule="evenodd"/>"#,
         rect_rect_cutout_path_data(cutout),
@@ -2897,52 +2902,89 @@ fn rect_rect_cutout_element(fill: [u8; 4], cutout: RectRectCutout) -> String {
     )
 }
 
-fn rect_rect_cutout_path_data(cutout: RectRectCutout) -> String {
+fn rect_rect_cutout_path_data(cutout: &RectRectCutout) -> String {
     let rect = cutout.rect;
-    let hole = cutout.cutout;
-    format!(
-        "M {} {} H {} V {} H {} Z M {} {} H {} V {} H {} Z",
+    let mut path = format!(
+        "M {} {} H {} V {} H {} Z",
         format_number(f64::from(rect.x)),
         format_number(f64::from(rect.y)),
         format_number(f64::from(rect.x + rect.width)),
         format_number(f64::from(rect.y + rect.height)),
         format_number(f64::from(rect.x)),
-        format_number(f64::from(hole.x)),
-        format_number(f64::from(hole.y)),
-        format_number(f64::from(hole.x + hole.width)),
-        format_number(f64::from(hole.y + hole.height)),
-        format_number(f64::from(hole.x)),
-    )
+    );
+    for hole in &cutout.cutouts {
+        path.push_str(&format!(
+            " M {} {} H {} V {} H {} Z",
+            format_number(f64::from(hole.x)),
+            format_number(f64::from(hole.y)),
+            format_number(f64::from(hole.x + hole.width)),
+            format_number(f64::from(hole.y + hole.height)),
+            format_number(f64::from(hole.x)),
+        ));
+    }
+    path
 }
 
 fn rect_rect_cutout_scene_node(
     node_id: &str,
-    cutout: RectRectCutout,
+    cutout: &RectRectCutout,
     parent_group: Option<&str>,
 ) -> SceneNode {
     let rect = cutout.rect;
-    let hole = cutout.cutout;
-    let mut node = scene_node_with_metadata(
-        node_id,
-        "compound_path",
-        [
-            ("outer_shape", serde_json::json!("rectangle")),
-            ("negative_shape_hint", serde_json::json!("rectangle")),
-            ("cutout_count", serde_json::json!(1)),
-            ("construction", serde_json::json!("compound_path_evenodd")),
-            ("x", serde_json::json!(rect.x)),
-            ("y", serde_json::json!(rect.y)),
-            ("width", serde_json::json!(rect.width)),
-            ("height", serde_json::json!(rect.height)),
-            ("cutout_x", serde_json::json!(hole.x)),
-            ("cutout_y", serde_json::json!(hole.y)),
-            ("cutout_width", serde_json::json!(hole.width)),
-            ("cutout_height", serde_json::json!(hole.height)),
-            (
-                "rejected_alternative",
-                serde_json::json!(BACKGROUND_OVERLAY_CUTOUT_ALTERNATIVE),
-            ),
-        ],
+    let mut node = scene_node(node_id, "compound_path");
+    node.metadata
+        .insert("outer_shape".to_owned(), serde_json::json!("rectangle"));
+    node.metadata.insert(
+        "negative_shape_hint".to_owned(),
+        serde_json::json!("rectangle"),
+    );
+    node.metadata.insert(
+        "cutout_count".to_owned(),
+        serde_json::json!(cutout.cutouts.len()),
+    );
+    node.metadata.insert(
+        "construction".to_owned(),
+        serde_json::json!("compound_path_evenodd"),
+    );
+    node.metadata
+        .insert("x".to_owned(), serde_json::json!(rect.x));
+    node.metadata
+        .insert("y".to_owned(), serde_json::json!(rect.y));
+    node.metadata
+        .insert("width".to_owned(), serde_json::json!(rect.width));
+    node.metadata
+        .insert("height".to_owned(), serde_json::json!(rect.height));
+    if let Some(first_cutout) = cutout.cutouts.first() {
+        node.metadata
+            .insert("cutout_x".to_owned(), serde_json::json!(first_cutout.x));
+        node.metadata
+            .insert("cutout_y".to_owned(), serde_json::json!(first_cutout.y));
+        node.metadata.insert(
+            "cutout_width".to_owned(),
+            serde_json::json!(first_cutout.width),
+        );
+        node.metadata.insert(
+            "cutout_height".to_owned(),
+            serde_json::json!(first_cutout.height),
+        );
+    }
+    let cutouts = cutout
+        .cutouts
+        .iter()
+        .map(|hole| {
+            serde_json::json!({
+                "x": hole.x,
+                "y": hole.y,
+                "width": hole.width,
+                "height": hole.height,
+            })
+        })
+        .collect::<Vec<_>>();
+    node.metadata
+        .insert("cutouts".to_owned(), serde_json::json!(cutouts));
+    node.metadata.insert(
+        "rejected_alternative".to_owned(),
+        serde_json::json!(BACKGROUND_OVERLAY_CUTOUT_ALTERNATIVE),
     );
     if let Some(parent_group) = parent_group {
         node.parent_group = Some(parent_group.to_owned());
@@ -4692,15 +4734,19 @@ fn detect_rect_with_rect_cutout(mask: &[u8], width: u32, height: u32) -> Option<
         .into_iter()
         .filter(|component| !component.touches_rect_border)
         .collect::<Vec<_>>();
-    let [hole] = holes.as_slice() else {
+    if holes.is_empty() || holes.len() > 4 {
         return None;
-    };
-    let cutout_rect = rect_from_off_component(hole)?;
+    }
+    let mut cutout_rects = holes
+        .iter()
+        .map(rect_from_off_component)
+        .collect::<Option<Vec<_>>>()?;
+    cutout_rects.sort_by_key(|hole| (hole.y, hole.x));
     let cutout = RectRectCutout {
         rect,
-        cutout: cutout_rect,
+        cutouts: cutout_rects,
     };
-    rect_rect_cutout_matches_mask(mask, width, height, cutout).then_some(cutout)
+    rect_rect_cutout_matches_mask(mask, width, height, &cutout).then_some(cutout)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -4858,7 +4904,7 @@ fn rect_rect_cutout_matches_mask(
     mask: &[u8],
     width: u32,
     height: u32,
-    cutout: RectRectCutout,
+    cutout: &RectRectCutout,
 ) -> bool {
     let mut mismatches = 0_u64;
     let mut union = 0_u64;
@@ -4869,10 +4915,9 @@ fn rect_rect_cutout_matches_mask(
                 && y >= cutout.rect.y
                 && x < cutout.rect.x + cutout.rect.width
                 && y < cutout.rect.y + cutout.rect.height;
-            let inside_cutout = x >= cutout.cutout.x
-                && y >= cutout.cutout.y
-                && x < cutout.cutout.x + cutout.cutout.width
-                && y < cutout.cutout.y + cutout.cutout.height;
+            let inside_cutout = cutout.cutouts.iter().any(|hole| {
+                x >= hole.x && y >= hole.y && x < hole.x + hole.width && y < hole.y + hole.height
+            });
             let expected = inside_rect && !inside_cutout;
             if actual || expected {
                 union += 1;
@@ -8194,7 +8239,7 @@ mod tests {
 
         let detected = detect_rect_with_rect_cutout(&mask, width, height).unwrap();
         assert_eq!(detected.rect, rect);
-        assert_eq!(detected.cutout, hole);
+        assert_eq!(detected.cutouts, vec![hole]);
 
         let vectorization =
             rect_rect_cutout_vectorization(width, height, [29, 78, 216, 255], detected);
@@ -8220,6 +8265,78 @@ mod tests {
             BACKGROUND_OVERLAY_CUTOUT_ALTERNATIVE
         );
         assert!(vectorization.svg.contains("fill-rule=\"evenodd\""));
+    }
+
+    #[test]
+    fn detects_rectangle_with_multiple_rectangle_cutouts_as_compound_path() {
+        let width = 144;
+        let height = 128;
+        let rect = Rect {
+            x: 18,
+            y: 16,
+            width: 108,
+            height: 92,
+        };
+        let top_hole = Rect {
+            x: 46,
+            y: 34,
+            width: 52,
+            height: 22,
+        };
+        let bottom_hole = Rect {
+            x: 46,
+            y: 70,
+            width: 52,
+            height: 20,
+        };
+        let mask: Vec<u8> = (0..height)
+            .flat_map(|y| {
+                (0..width).map(move |x| {
+                    let inside_rect = x >= rect.x
+                        && y >= rect.y
+                        && x < rect.x + rect.width
+                        && y < rect.y + rect.height;
+                    let inside_top_hole = x >= top_hole.x
+                        && y >= top_hole.y
+                        && x < top_hole.x + top_hole.width
+                        && y < top_hole.y + top_hole.height;
+                    let inside_bottom_hole = x >= bottom_hole.x
+                        && y >= bottom_hole.y
+                        && x < bottom_hole.x + bottom_hole.width
+                        && y < bottom_hole.y + bottom_hole.height;
+                    if inside_rect && !inside_top_hole && !inside_bottom_hole {
+                        255
+                    } else {
+                        0
+                    }
+                })
+            })
+            .collect();
+
+        let detected = detect_rect_with_rect_cutout(&mask, width, height).unwrap();
+        assert_eq!(detected.rect, rect);
+        assert_eq!(detected.cutouts, vec![top_hole, bottom_hole]);
+
+        let vectorization =
+            rect_rect_cutout_vectorization(width, height, [29, 78, 216, 255], detected);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_rect_multi_rect_cutout"
+        );
+        assert_eq!(vectorization.node_count, 12);
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["cutout_count"],
+            serde_json::json!(2)
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["cutouts"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(vectorization.svg.contains("M 46 34 H 98 V 56 H 46 Z"));
+        assert!(vectorization.svg.contains("M 46 70 H 98 V 90 H 46 Z"));
     }
 
     #[test]

@@ -2883,6 +2883,36 @@ impl PrimitiveFixtureSpec {
             ]
             .into_iter()
             .collect()
+        } else if self.fixture_id == "layer-cutout-double-rectangles-in-rectangle" {
+            let mut params: Metadata = [
+                ("outer_kind".to_owned(), serde_json::json!("rectangle")),
+                ("x".to_owned(), serde_json::json!(96.0)),
+                ("y".to_owned(), serde_json::json!(112.0)),
+                ("width".to_owned(), serde_json::json!(320.0)),
+                ("height".to_owned(), serde_json::json!(288.0)),
+                ("cutout_kind".to_owned(), serde_json::json!("rectangle")),
+                ("cutout_count".to_owned(), serde_json::json!(2)),
+            ]
+            .into_iter()
+            .collect();
+            params.insert(
+                "cutouts".to_owned(),
+                serde_json::json!([
+                    {
+                        "x": 184.0,
+                        "y": 176.0,
+                        "width": 144.0,
+                        "height": 48.0
+                    },
+                    {
+                        "x": 184.0,
+                        "y": 288.0,
+                        "width": 144.0,
+                        "height": 48.0
+                    }
+                ]),
+            );
+            params
         } else {
             Metadata::new()
         };
@@ -3525,6 +3555,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             stroke: None,
             connected_components: 1,
             holes: 1,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-cutout-double-rectangles-in-rectangle",
+            title: "Double Rectangle Cutouts in Rectangle",
+            primitive_kind: "compound_path",
+            family: "region_graph_basic",
+            svg_body: r##"  <path id="shape_000" fill="#1d4ed8" fill-rule="evenodd" d="M96 112 H416 V400 H96 Z M184 176 H328 V224 H184 Z M184 288 H328 V336 H184 Z"/>"##,
+            palette: &["#1d4ed8"],
+            fill: Some("#1d4ed8"),
+            stroke: None,
+            connected_components: 1,
+            holes: 2,
         },
         &PrimitiveFixtureSpec {
             fixture_id: "layer-cutout-offset-circle-in-rectangle",
@@ -5504,7 +5546,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 137);
+        assert_eq!(summary.fixture_count, 138);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
