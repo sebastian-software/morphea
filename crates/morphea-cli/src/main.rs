@@ -479,6 +479,13 @@ impl VectorizeSmokeIndexContext {
             Self::ProductDemo => "Demo summary",
         }
     }
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::SmokeReview => "smoke_review",
+            Self::ProductDemo => "product_demo",
+        }
+    }
 }
 
 fn main() -> anyhow::Result<()> {
@@ -553,6 +560,9 @@ fn demo_html_stdout_summary(
             .map(|path| serde_json::json!(path))
             .unwrap_or(serde_json::Value::Null),
         "review_index": report_value(report, "review_index"),
+        "review_index_summary": compact_review_index_stdout_summary(
+            report.get("review_index_summary")
+        ),
         "demo_gallery": report_value(report, "demo_gallery"),
         "compatibility_sample": report_value(report, "compatibility_sample"),
         "batch_report": report_value(report, "batch_report"),
@@ -857,6 +867,21 @@ fn compact_demo_gallery_stdout_summary(summary: Option<&serde_json::Value>) -> s
         "profile": report_value(summary, "profile"),
         "families": report_value(summary, "families"),
     })
+}
+
+fn compact_review_index_stdout_summary(summary: Option<&serde_json::Value>) -> serde_json::Value {
+    compact_summary_fields(
+        summary,
+        &[
+            "path",
+            "context",
+            "profile",
+            "title",
+            "heading",
+            "overview_label",
+            "links_label",
+        ],
+    )
 }
 
 fn report_value(report: &serde_json::Value, key: &str) -> serde_json::Value {
@@ -2040,6 +2065,12 @@ fn deterministic_smoke_phase_summary(report: &serde_json::Value) -> serde_json::
         summary.insert(
             "compatibility_sample_summary".to_owned(),
             compatibility_sample_summary.clone(),
+        );
+    }
+    if let Some(review_index_summary) = report.get("review_index_summary") {
+        summary.insert(
+            "review_index_summary".to_owned(),
+            review_index_summary.clone(),
         );
     }
     if let Some(construction_summary) = report.get("construction_summary") {
@@ -3731,6 +3762,8 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
             index_context: args.index_context,
         },
     )?;
+    let review_index_summary =
+        vectorize_review_index_summary(&review_index, args.profile, args.index_context);
     let mut summary = serde_json::json!({
         "schema_version": SCHEMA_VERSION,
         "kind": SMOKE_BATCH_REPORT_KIND,
@@ -3775,6 +3808,7 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
         "fixtures": results,
     });
     summary["review_index"] = serde_json::json!(&review_index);
+    summary["review_index_summary"] = review_index_summary;
     summary["compatibility_sample_summary"] = compatibility_sample_summary;
     summary["primitive_summary"] = primitive_summary;
     summary["group_summary"] = group_summary;
@@ -5514,6 +5548,22 @@ fn vectorize_summary_total(items: &[serde_json::Value], key: &str) -> String {
         .filter_map(|item| item.get(key).and_then(serde_json::Value::as_u64))
         .sum::<u64>()
         .to_string()
+}
+
+fn vectorize_review_index_summary(
+    path: &Path,
+    profile: VectorizeProfile,
+    context: VectorizeSmokeIndexContext,
+) -> serde_json::Value {
+    serde_json::json!({
+        "path": path,
+        "context": context.id(),
+        "profile": vectorize_profile_name(profile),
+        "title": context.title(),
+        "heading": context.heading(profile),
+        "overview_label": context.overview_label(),
+        "links_label": context.links_label(),
+    })
 }
 
 fn push_vectorize_family_summary(html: &mut String, family_summary: &[serde_json::Value]) {
@@ -8088,6 +8138,15 @@ mod tests {
             "profile": "editable_conservative",
             "output": "target/demo/html",
             "review_index": "target/demo/html/index.html",
+            "review_index_summary": {
+                "path": "target/demo/html/index.html",
+                "context": "product_demo",
+                "profile": "editable_conservative",
+                "title": "Morphea HTML Demo",
+                "heading": "Morphea editable_conservative HTML Demo",
+                "overview_label": "Demo summary",
+                "links_label": "Demo artifacts",
+            },
             "demo_gallery": "target/demo/html/demo_gallery.html",
             "compatibility_sample": "target/demo/html/compatibility_sample.html",
             "batch_report": "target/demo/html/batch_report.json",
@@ -8419,6 +8478,27 @@ mod tests {
         );
         assert_eq!(summary["review_index"], "target/demo/html/index.html");
         assert_eq!(
+            summary["review_index_summary"]["path"],
+            "target/demo/html/index.html"
+        );
+        assert_eq!(summary["review_index_summary"]["context"], "product_demo");
+        assert_eq!(
+            summary["review_index_summary"]["title"],
+            "Morphea HTML Demo"
+        );
+        assert_eq!(
+            summary["review_index_summary"]["heading"],
+            "Morphea editable_conservative HTML Demo"
+        );
+        assert_eq!(
+            summary["review_index_summary"]["overview_label"],
+            "Demo summary"
+        );
+        assert_eq!(
+            summary["review_index_summary"]["links_label"],
+            "Demo artifacts"
+        );
+        assert_eq!(
             summary["demo_gallery"],
             "target/demo/html/demo_gallery.html"
         );
@@ -8729,6 +8809,15 @@ mod tests {
                 },
             ],
         });
+        report["review_index_summary"] = serde_json::json!({
+            "path": "target/vectorize/editable-smoke/index.html",
+            "context": "smoke_review",
+            "profile": "editable_conservative",
+            "title": "Morphea Vectorize Smoke Review",
+            "heading": "Morphea editable_conservative Vectorize Smoke Review",
+            "overview_label": "Smoke review summary",
+            "links_label": "Smoke artifacts",
+        });
         report["lettering_summary"] = serde_json::json!({
             "case_count": 227,
             "skipped_count": 10,
@@ -8794,6 +8883,15 @@ mod tests {
         assert_eq!(
             summary["compatibility_sample_summary"]["samples"][0]["report_path"],
             "primitive-circle-solid/input-512/report.json"
+        );
+        assert_eq!(
+            summary["review_index_summary"]["path"],
+            "target/vectorize/editable-smoke/index.html"
+        );
+        assert_eq!(summary["review_index_summary"]["context"], "smoke_review");
+        assert_eq!(
+            summary["review_index_summary"]["heading"],
+            "Morphea editable_conservative Vectorize Smoke Review"
         );
         assert_eq!(summary["construction_summary"]["decision_count"], 3);
         assert_eq!(

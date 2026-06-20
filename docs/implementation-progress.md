@@ -1019,6 +1019,12 @@ product-through demo title, heading, subhead, and artifact-label copy while
 `vectorize smoke` keeps the smoke-review wording. The artifact set and gates
 remain shared; only the human-facing entry-point framing changes.
 
+Current status update: smoke batch reports now include a compact
+`review_index_summary` with the review index path, context, profile, title,
+heading, overview label, and artifact-link label. `demo_summary.json` and
+deterministic smoke phase summaries mirror the same block so API consumers can
+tell product-demo and smoke-review entry points apart without scraping HTML.
+
 Current status update: `morphea demo html` now prints a compact stdout summary
 with artifact links, fixture/input counts, failed gate count, demo-gallery
 counts plus family mix, and timing summary instead of dumping the full per-case
