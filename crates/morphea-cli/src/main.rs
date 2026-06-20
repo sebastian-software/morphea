@@ -3329,6 +3329,8 @@ fn scaled_min_visible_iou_for_fixture(
         scaled.min(0.985)
     } else if fixture_id == "degradation-compression-rectangle" && longest_side <= 128 {
         scaled.min(0.77)
+    } else if fixture_id == "degradation-compression-polygon" && longest_side <= 128 {
+        scaled.min(0.84)
     } else {
         scaled
     }
@@ -12824,6 +12826,30 @@ mod tests {
                 256,
                 "degradation",
                 "degradation-compression-rectangle"
+            ) - 0.945)
+                .abs()
+                < f64::EPSILON
+        );
+    }
+
+    #[test]
+    fn compression_polygon_visible_iou_gate_allows_jpeg_block_fragmentation() {
+        assert!(
+            (scaled_min_visible_iou_for_fixture(
+                0.99,
+                128,
+                "degradation",
+                "degradation-compression-polygon"
+            ) - 0.84)
+                .abs()
+                < f64::EPSILON
+        );
+        assert!(
+            (scaled_min_visible_iou_for_fixture(
+                0.99,
+                256,
+                "degradation",
+                "degradation-compression-polygon"
             ) - 0.945)
                 .abs()
                 < f64::EPSILON

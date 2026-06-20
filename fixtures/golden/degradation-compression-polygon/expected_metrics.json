@@ -1,0 +1,124 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "degradation-compression-polygon",
+  "gates": [
+    {
+      "metric": "pixel_error",
+      "direction": "max",
+      "value": 0.0,
+      "family": "visual",
+      "blocking": true
+    },
+    {
+      "metric": "edge_error",
+      "direction": "max",
+      "value": 0.0,
+      "family": "visual",
+      "blocking": true
+    },
+    {
+      "metric": "local_max_error",
+      "direction": "max",
+      "value": 0.0,
+      "family": "visual",
+      "blocking": true
+    },
+    {
+      "metric": "connected_components_actual",
+      "direction": "equal",
+      "value": 1.0,
+      "family": "topology",
+      "blocking": true
+    },
+    {
+      "metric": "holes_actual",
+      "direction": "equal",
+      "value": 0.0,
+      "family": "topology",
+      "blocking": true
+    },
+    {
+      "metric": "node_count",
+      "direction": "max",
+      "family": "editability",
+      "blocking": true
+    },
+    {
+      "metric": "primitive_recovery",
+      "direction": "min",
+      "family": "structure",
+      "blocking": true
+    },
+    {
+      "metric": "group_recovery",
+      "direction": "min",
+      "family": "structure",
+      "blocking": true
+    },
+    {
+      "metric": "stroke_recovery",
+      "direction": "min",
+      "family": "structure",
+      "blocking": true
+    },
+    {
+      "metric": "cutout_recovery",
+      "direction": "min",
+      "family": "structure",
+      "blocking": true
+    },
+    {
+      "metric": "pixel_error",
+      "direction": "max",
+      "value": 0.001,
+      "family": "baseline_vectorize",
+      "blocking": true
+    },
+    {
+      "metric": "edge_error",
+      "direction": "max",
+      "value": 0.04,
+      "family": "baseline_vectorize",
+      "blocking": true
+    },
+    {
+      "metric": "local_max_error",
+      "direction": "max",
+      "value": 0.27,
+      "family": "baseline_vectorize",
+      "blocking": true
+    },
+    {
+      "metric": "path_count",
+      "direction": "max",
+      "value": 1.0,
+      "family": "baseline_vectorize",
+      "blocking": true
+    },
+    {
+      "metric": "node_count",
+      "direction": "max",
+      "value": 1400.0,
+      "family": "baseline_vectorize",
+      "blocking": true
+    },
+    {
+      "metric": "connected_components_actual",
+      "direction": "equal",
+      "value": 1.0,
+      "family": "baseline_vectorize",
+      "blocking": true
+    },
+    {
+      "metric": "holes_actual",
+      "direction": "equal",
+      "value": 0.0,
+      "family": "baseline_vectorize",
+      "blocking": true
+    }
+  ],
+  "expected_primitives": [
+    "polygon"
+  ],
+  "metadata": {}
+}

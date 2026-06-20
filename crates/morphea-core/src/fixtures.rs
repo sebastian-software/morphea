@@ -3274,6 +3274,7 @@ impl PrimitiveFixtureSpec {
             "degradation-compression-circle"
                 | "degradation-compression-ellipse"
                 | "degradation-compression-rectangle"
+                | "degradation-compression-polygon"
         ) {
             vec![
                 FixtureRasterInput {
@@ -3327,6 +3328,7 @@ impl PrimitiveFixtureSpec {
             "degradation-palette-circle"
                 | "degradation-palette-ellipse"
                 | "degradation-palette-rectangle"
+                | "degradation-palette-polygon"
         ) {
             vec![
                 FixtureRasterInput {
@@ -4445,6 +4447,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "degradation-compression-polygon",
+            title: "JPEG-Compressed Polygon Degradation",
+            primitive_kind: "polygon",
+            family: "degradation",
+            svg_body: r##"  <polygon id="shape_000" points="256,104 388,180 388,332 256,408 124,332 124,180" fill="#6d28d9"/>"##,
+            palette: &["#6d28d9"],
+            fill: Some("#6d28d9"),
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "degradation-lowres-circle",
             title: "Low-Resolution Circle Degradation",
             primitive_kind: "circle",
@@ -4570,6 +4584,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             primitive_kind: "rectangle",
             family: "degradation",
             svg_body: r##"  <rect id="shape_000" x="132" y="160" width="248" height="192" fill="#15803d"/>"##,
+            palette: &["#15803d"],
+            fill: Some("#15803d"),
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "degradation-palette-polygon",
+            title: "Palette-Reduced Polygon Degradation",
+            primitive_kind: "polygon",
+            family: "degradation",
+            svg_body: r##"  <polygon id="shape_000" points="256,104 388,180 388,332 256,408 124,332 124,180" fill="#15803d"/>"##,
             palette: &["#15803d"],
             fill: Some("#15803d"),
             stroke: None,
@@ -5403,7 +5429,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 130);
+        assert_eq!(summary.fixture_count, 132);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
@@ -5425,6 +5451,10 @@ mod tests {
                 .exists()
         );
         assert!(
+            dir.join("degradation-compression-polygon/input-compressed-128.png")
+                .exists()
+        );
+        assert!(
             dir.join("degradation-blur-circle/input-blur-128.png")
                 .exists()
         );
@@ -5443,6 +5473,10 @@ mod tests {
         );
         assert!(
             dir.join("degradation-blur-polygon/input-blur-128.png")
+                .exists()
+        );
+        assert!(
+            dir.join("degradation-palette-polygon/input-palette-128.png")
                 .exists()
         );
         assert!(

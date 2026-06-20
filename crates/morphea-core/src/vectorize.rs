@@ -570,18 +570,26 @@ fn annotate_degraded_alpha_fallback(
 }
 
 fn compact_opaque_color_seed_cluster(color_seeds: &[[u8; 4]]) -> bool {
-    let Some(first) = color_seeds.first() else {
+    if color_seeds.is_empty() {
         return false;
-    };
-    let mut min = [first[0], first[1], first[2]];
-    let mut max = [first[0], first[1], first[2]];
-    for seed in color_seeds.iter().skip(1) {
-        for channel in 0..3 {
-            min[channel] = min[channel].min(seed[channel]);
-            max[channel] = max[channel].max(seed[channel]);
+    }
+
+    let considered = color_seeds.len().min(32);
+    let trim = (considered / 10).min(3);
+    for channel in 0..3 {
+        let mut values: Vec<u8> = color_seeds
+            .iter()
+            .take(considered)
+            .map(|seed| seed[channel])
+            .collect();
+        values.sort_unstable();
+        let low = values[trim];
+        let high = values[values.len() - 1 - trim];
+        if high - low > 64 {
+            return false;
         }
     }
-    (0..3).all(|channel| max[channel] - min[channel] <= 64)
+    true
 }
 
 fn deferred_material_placeholder_from_rgba(
@@ -6579,6 +6587,18 @@ mod tests {
             vectorization.scene_graph.metadata["degradation_fallback"],
             "alpha_geometry_from_fragmented_color"
         );
+    }
+
+    #[test]
+    fn degraded_color_seed_cluster_tolerates_sparse_outliers() {
+        let mut seeds = Vec::new();
+        for offset in 0..20 {
+            seeds.push([96 + offset, 48 + (offset / 2), 176 + (offset / 3), 255]);
+        }
+        seeds.push([8, 8, 8, 255]);
+        seeds.push([248, 244, 240, 255]);
+
+        assert!(compact_opaque_color_seed_cluster(&seeds));
     }
 
     #[test]
