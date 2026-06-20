@@ -529,7 +529,7 @@ fn demo_command(command: DemoCommand) -> anyhow::Result<()> {
 
 fn demo_html(args: DemoHtmlArgs) -> anyhow::Result<()> {
     let output = args.output.clone();
-    let run = run_vectorize_smoke(editable_vectorize_smoke_args(
+    let run = run_vectorize_smoke(demo_html_vectorize_smoke_args(
         args.fixtures,
         args.output,
         args.artifacts,
@@ -926,8 +926,18 @@ fn editable_vectorize_smoke_args(
         min_amodal_recovery: None,
         min_layer_order_recovery: None,
         min_export_equivalence_recovery: None,
-        index_context: VectorizeSmokeIndexContext::ProductDemo,
+        index_context: VectorizeSmokeIndexContext::SmokeReview,
     }
+}
+
+fn demo_html_vectorize_smoke_args(
+    fixtures: PathBuf,
+    output: PathBuf,
+    artifacts: bool,
+) -> VectorizeSmokeArgs {
+    let mut args = editable_vectorize_smoke_args(fixtures, output, artifacts);
+    args.index_context = VectorizeSmokeIndexContext::ProductDemo;
+    args
 }
 
 fn deterministic_test(args: DeterministicTestArgs) -> anyhow::Result<()> {
@@ -1361,7 +1371,9 @@ a:hover { text-decoration: underline; }
                 "compatibility sample",
             );
             push_report_link(&mut html, output, phase.get("demo_gallery"), "demo gallery");
-            html.push_str("</div></td></tr>\n");
+            html.push_str("</div>");
+            push_report_review_index_summary(&mut html, summary);
+            html.push_str("</td></tr>\n");
         }
     }
 
@@ -2012,6 +2024,40 @@ fn push_report_link(
         escape_html(&href),
         escape_html(label)
     ));
+}
+
+fn push_report_review_index_summary(html: &mut String, summary: Option<&serde_json::Value>) {
+    let Some(review_index_summary) =
+        summary.and_then(|summary| summary.get("review_index_summary"))
+    else {
+        return;
+    };
+
+    let context = deterministic_report_display_value(review_index_summary.get("context"));
+    let title = deterministic_report_display_value(review_index_summary.get("title"));
+    let heading = deterministic_report_display_value(review_index_summary.get("heading"));
+    let profile = deterministic_report_display_value(review_index_summary.get("profile"));
+    let overview_label =
+        deterministic_report_display_value(review_index_summary.get("overview_label"));
+    let links_label = deterministic_report_display_value(review_index_summary.get("links_label"));
+    html.push_str(&format!(
+        "<details><summary>review index: {}</summary><ul class=\"detail-list\">",
+        escape_html(&context)
+    ));
+    for (label, value) in [
+        ("title", title),
+        ("heading", heading),
+        ("profile", profile),
+        ("overview label", overview_label),
+        ("links label", links_label),
+    ] {
+        html.push_str(&format!(
+            "<li>{}: {}</li>",
+            escape_html(label),
+            escape_html(&value)
+        ));
+    }
+    html.push_str("</ul></details>");
 }
 
 fn deterministic_report_display_value(value: Option<&serde_json::Value>) -> String {
@@ -8103,15 +8149,18 @@ mod tests {
     }
 
     #[test]
-    fn editable_vectorize_smoke_args_use_product_demo_defaults() {
+    fn editable_vectorize_smoke_args_use_smoke_review_defaults() {
         let args = editable_vectorize_smoke_args(
             PathBuf::from("fixtures/golden"),
-            PathBuf::from("target/demo/html"),
+            PathBuf::from("target/vectorize/editable-smoke"),
             true,
         );
 
         assert_eq!(args.fixtures, PathBuf::from("fixtures/golden"));
-        assert_eq!(args.output, PathBuf::from("target/demo/html"));
+        assert_eq!(
+            args.output,
+            PathBuf::from("target/vectorize/editable-smoke")
+        );
         assert_eq!(args.profile, VectorizeProfile::Editable);
         assert!(args.artifacts);
         assert_eq!(args.max_pixel_error, 0.001);
@@ -8127,6 +8176,21 @@ mod tests {
         assert_eq!(args.min_amodal_recovery, None);
         assert_eq!(args.min_layer_order_recovery, None);
         assert_eq!(args.min_export_equivalence_recovery, None);
+        assert_eq!(args.index_context, VectorizeSmokeIndexContext::SmokeReview);
+    }
+
+    #[test]
+    fn demo_html_vectorize_smoke_args_use_product_demo_context() {
+        let args = demo_html_vectorize_smoke_args(
+            PathBuf::from("fixtures/golden"),
+            PathBuf::from("target/demo/html"),
+            true,
+        );
+
+        assert_eq!(args.fixtures, PathBuf::from("fixtures/golden"));
+        assert_eq!(args.output, PathBuf::from("target/demo/html"));
+        assert_eq!(args.profile, VectorizeProfile::Editable);
+        assert!(args.artifacts);
         assert_eq!(args.index_context, VectorizeSmokeIndexContext::ProductDemo);
     }
 
@@ -9487,6 +9551,15 @@ mod tests {
                 },
             ],
         });
+        vectorize_summary["review_index_summary"] = serde_json::json!({
+            "path": "target/test/deterministic/vectorize-editable-smoke/index.html",
+            "context": "smoke_review",
+            "profile": "editable_conservative",
+            "title": "Morphea Vectorize Smoke Review",
+            "heading": "Morphea editable_conservative Vectorize Smoke Review",
+            "overview_label": "Smoke review summary",
+            "links_label": "Smoke artifacts",
+        });
         vectorize_summary["primitive_summary"] =
             recovery_summary_fixture("primitive_recovery", 217, 217, 1.0);
         vectorize_summary["group_summary"] =
@@ -9614,6 +9687,13 @@ mod tests {
         assert!(html.contains("href=\"fixtures/check-report.json\""));
         assert!(html.contains("href=\"eval-baseline-smoke/batch_report.json\""));
         assert!(html.contains("href=\"vectorize-editable-smoke/index.html\""));
+        assert!(html.contains("<summary>review index: smoke_review</summary>"));
+        assert!(html.contains("<li>title: Morphea Vectorize Smoke Review</li>"));
+        assert!(
+            html.contains("<li>heading: Morphea editable_conservative Vectorize Smoke Review</li>")
+        );
+        assert!(html.contains("<li>overview label: Smoke review summary</li>"));
+        assert!(html.contains("<li>links label: Smoke artifacts</li>"));
         assert!(html.contains("href=\"vectorize-editable-smoke/compatibility_sample.html\""));
         assert!(html.contains("href=\"vectorize-editable-smoke/demo_gallery.html\""));
         fs::remove_dir_all(&dir).unwrap();

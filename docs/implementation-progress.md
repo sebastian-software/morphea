@@ -1025,6 +1025,11 @@ heading, overview label, and artifact-link label. `demo_summary.json` and
 deterministic smoke phase summaries mirror the same block so API consumers can
 tell product-demo and smoke-review entry points apart without scraping HTML.
 
+Current status update: the deterministic HTML report now also shows each
+mirrored `review_index_summary` in the phase artifact cell. Reviewers can see
+whether a linked index is a smoke-review or product-demo entry point, plus the
+human-facing title/heading/labels, without opening the nested batch JSON.
+
 Current status update: `morphea demo html` now prints a compact stdout summary
 with artifact links, fixture/input counts, failed gate count, demo-gallery
 counts plus family mix, and timing summary instead of dumping the full per-case
