@@ -1471,6 +1471,12 @@ compatibility-sample artifact path, so the bundled deterministic report can jump
 directly to the embedded SVGs and per-sample reports even though those sample
 paths are relative to the vectorize smoke output directory.
 
+Current status update: `deterministic_test_report.html` now also renders compact
+links for each mirrored demo-gallery sample when `demo_gallery_summary.samples`
+is present. The links resolve through the demo-gallery artifact path and expose
+the selected input raster, generated SVG, and per-sample report from the bundled
+deterministic entry point without opening `demo_gallery.html` first.
+
 ### Should the current CI path include clippy and generated fixtures?
 
 Yes. The GitHub Actions smoke workflow is now the authoritative cheap gate for

@@ -1496,6 +1496,7 @@ a:hover { text-decoration: underline; }
     push_report_artifact_summary(&mut html, output, artifact_summary);
     push_report_compatibility_sample_links(&mut html, output, compatibility_sample_summary);
     push_report_demo_family_chips(&mut html, demo_gallery_summary);
+    push_report_demo_sample_links(&mut html, output, demo_gallery_summary);
     push_report_demo_sample_decision_chips(&mut html, demo_gallery_summary);
     html.push_str("<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th>timing</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">families</th><th>failed cases</th><th class=\"num\">failed gates</th><th>compatibility</th><th>construction</th><th>recovery</th><th>reconstruction</th><th>same color</th><th>gate checks</th><th>artifacts</th></tr></thead>\n<tbody>\n");
 
@@ -1705,6 +1706,62 @@ fn push_report_demo_family_chips(html: &mut String, summary: Option<&serde_json:
             escape_html(&family),
             escape_html(&sample_count)
         ));
+    }
+    html.push_str("</section>\n");
+}
+
+fn push_report_demo_sample_links(
+    html: &mut String,
+    output: &str,
+    summary: Option<&serde_json::Value>,
+) {
+    let Some(samples) = summary
+        .and_then(|summary| summary.get("samples"))
+        .and_then(serde_json::Value::as_array)
+    else {
+        return;
+    };
+    if samples.is_empty() {
+        return;
+    }
+
+    let summary_path = summary
+        .and_then(|summary| summary.get("path"))
+        .and_then(serde_json::Value::as_str);
+    html.push_str("<section class=\"family-strip\" aria-label=\"Demo gallery sample links\">\n");
+    for sample in samples {
+        let fixture_id = deterministic_report_display_value(sample.get("fixture_id"));
+        let input = deterministic_report_display_value(sample.get("input"));
+        let passed = deterministic_report_display_value(sample.get("passed"));
+        let input_href = sample
+            .get("input_path")
+            .and_then(serde_json::Value::as_str)
+            .map(|target| deterministic_nested_artifact_link(output, summary_path, target));
+        let svg_href = sample
+            .get("svg_path")
+            .and_then(serde_json::Value::as_str)
+            .map(|target| deterministic_nested_artifact_link(output, summary_path, target));
+        let report_href = sample
+            .get("report_path")
+            .and_then(serde_json::Value::as_str)
+            .map(|target| deterministic_nested_artifact_link(output, summary_path, target));
+        let label = format!("{fixture_id} / {input}: {passed}");
+        html.push_str("<span class=\"family-chip\">");
+        match input_href {
+            Some(href) => html.push_str(&format!(
+                "<a href=\"{}\">{}</a>",
+                escape_html(&href),
+                escape_html(&label)
+            )),
+            None => html.push_str(&escape_html(&label)),
+        }
+        if let Some(href) = svg_href {
+            html.push_str(&format!(" <a href=\"{}\">svg</a>", escape_html(&href)));
+        }
+        if let Some(href) = report_href {
+            html.push_str(&format!(" <a href=\"{}\">report</a>", escape_html(&href)));
+        }
+        html.push_str("</span>\n");
     }
     html.push_str("</section>\n");
 }
@@ -10058,6 +10115,7 @@ mod tests {
             },
         });
         let vectorize_demo_gallery_summary = serde_json::json!({
+            "path": "target/test/deterministic/vectorize-editable-smoke/demo_gallery.html",
             "available_sample_count": 217,
             "selected_sample_count": 30,
             "passed_count": 29,
@@ -10069,11 +10127,21 @@ mod tests {
             "samples": [
                 {
                     "fixture_id": "layer-foreground-circle-on-rectangle",
+                    "input": "input-512.png",
+                    "input_path": "layer-foreground-circle-on-rectangle/input-512/input.png",
+                    "svg_path": "layer-foreground-circle-on-rectangle/input-512/output.svg",
+                    "report_path": "layer-foreground-circle-on-rectangle/input-512/report.json",
+                    "passed": true,
                     "selected_constructions": ["amodal_full_rectangle", "foreground_circle"],
                     "failed_gates": [],
                 },
                 {
                     "fixture_id": "primitive-rotated-rectangle-solid",
+                    "input": "input-512.png",
+                    "input_path": "primitive-rotated-rectangle-solid/input-512/input.png",
+                    "svg_path": "primitive-rotated-rectangle-solid/input-512/output.svg",
+                    "report_path": "primitive-rotated-rectangle-solid/input-512/report.json",
+                    "passed": false,
                     "selected_constructions": ["polygon"],
                     "failed_gates": ["render_pixel_error"],
                 },
@@ -10417,6 +10485,18 @@ mod tests {
             "href=\"vectorize-editable-smoke/primitive-circle-solid/input-512/report.json\""
         ));
         assert!(html.contains("mark: 12"));
+        assert!(html.contains("aria-label=\"Demo gallery sample links\""));
+        assert!(html.contains(
+            "href=\"vectorize-editable-smoke/layer-foreground-circle-on-rectangle/input-512/input.png\""
+        ));
+        assert!(html.contains("layer-foreground-circle-on-rectangle / input-512.png: true</a>"));
+        assert!(html.contains(
+            "href=\"vectorize-editable-smoke/layer-foreground-circle-on-rectangle/input-512/output.svg\""
+        ));
+        assert!(html.contains(
+            "href=\"vectorize-editable-smoke/layer-foreground-circle-on-rectangle/input-512/report.json\""
+        ));
+        assert!(html.contains("primitive-rotated-rectangle-solid / input-512.png: false</a>"));
         assert!(html.contains("construction amodal_full_rectangle: 1"));
         assert!(html.contains("construction foreground_circle: 1"));
         assert!(html.contains("construction polygon: 1"));

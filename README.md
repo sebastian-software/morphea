@@ -238,8 +238,9 @@ bundled deterministic run, including visible engine/producer metadata,
 qualitative release-gate set and missing-artifact metrics, phase pass/fail
 metrics, a top-level artifact-index link strip, mirrored compatibility-sample
 and demo-gallery top metrics, direct compatibility-sample SVG/report links,
-compact demo selected-construction and failed-gate chips, mirrored review-index
-context in the phase artifact details, plus expandable per-phase failed cases, timing,
+direct demo-sample input/SVG/report links, compact demo selected-construction
+and failed-gate chips, mirrored review-index context in the phase artifact
+details, plus expandable per-phase failed cases, timing,
 compatibility, construction, recovery, reconstruction/lettering/stroke-detail,
 same-color ambiguity, and gate-check details.
 
