@@ -477,10 +477,12 @@ fn negative_shape_hint(component: &NegativeComponent) -> String {
 
     let fill_ratio = component.pixel_count as f64 / bbox_area as f64;
     let aspect = f64::from(component.bbox.width) / f64::from(component.bbox.height.max(1));
-    if fill_ratio >= 0.95 {
-        "rectangle".to_owned()
-    } else if !(0.25..=4.0).contains(&aspect) {
+    if !(0.25..=4.0).contains(&aspect) {
         "line".to_owned()
+    } else if (0.72..=1.38).contains(&aspect) && (0.38..0.60).contains(&fill_ratio) {
+        "cross".to_owned()
+    } else if fill_ratio >= 0.95 {
+        "rectangle".to_owned()
     } else if (0.85..=1.15).contains(&aspect) && (0.60..=0.88).contains(&fill_ratio) {
         "circle".to_owned()
     } else if (0.60..=0.88).contains(&fill_ratio) {

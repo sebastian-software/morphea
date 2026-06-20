@@ -2903,6 +2903,58 @@ impl PrimitiveFixtureSpec {
             ]
             .into_iter()
             .collect()
+        } else if self.fixture_id == "layer-cutout-line-in-rectangle" {
+            [
+                ("outer_kind".to_owned(), serde_json::json!("rectangle")),
+                ("x".to_owned(), serde_json::json!(96.0)),
+                ("y".to_owned(), serde_json::json!(128.0)),
+                ("width".to_owned(), serde_json::json!(320.0)),
+                ("height".to_owned(), serde_json::json!(256.0)),
+                ("cutout_kind".to_owned(), serde_json::json!("line")),
+                ("cutout_x".to_owned(), serde_json::json!(160.0)),
+                ("cutout_y".to_owned(), serde_json::json!(240.0)),
+                ("cutout_width".to_owned(), serde_json::json!(192.0)),
+                ("cutout_height".to_owned(), serde_json::json!(32.0)),
+                (
+                    "cutout_orientation".to_owned(),
+                    serde_json::json!("horizontal"),
+                ),
+            ]
+            .into_iter()
+            .collect()
+        } else if self.fixture_id == "layer-cutout-cross-in-rectangle" {
+            let mut params: Metadata = [
+                ("outer_kind".to_owned(), serde_json::json!("rectangle")),
+                ("x".to_owned(), serde_json::json!(96.0)),
+                ("y".to_owned(), serde_json::json!(112.0)),
+                ("width".to_owned(), serde_json::json!(320.0)),
+                ("height".to_owned(), serde_json::json!(288.0)),
+                ("cutout_kind".to_owned(), serde_json::json!("cross")),
+                ("cutout_x".to_owned(), serde_json::json!(176.0)),
+                ("cutout_y".to_owned(), serde_json::json!(176.0)),
+                ("cutout_width".to_owned(), serde_json::json!(160.0)),
+                ("cutout_height".to_owned(), serde_json::json!(160.0)),
+            ]
+            .into_iter()
+            .collect();
+            params.insert(
+                "cutout_points".to_owned(),
+                serde_json::json!([
+                    [232.0, 176.0],
+                    [280.0, 176.0],
+                    [280.0, 232.0],
+                    [336.0, 232.0],
+                    [336.0, 280.0],
+                    [280.0, 280.0],
+                    [280.0, 336.0],
+                    [232.0, 336.0],
+                    [232.0, 280.0],
+                    [176.0, 280.0],
+                    [176.0, 232.0],
+                    [232.0, 232.0]
+                ]),
+            );
+            params
         } else if self.fixture_id == "layer-cutout-double-rectangles-in-rectangle" {
             let mut params: Metadata = [
                 ("outer_kind".to_owned(), serde_json::json!("rectangle")),
@@ -3614,6 +3666,30 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             primitive_kind: "compound_path",
             family: "region_graph_basic",
             svg_body: r##"  <path id="shape_000" fill="#1d4ed8" fill-rule="evenodd" d="M96 128 H416 V384 H96 Z M208 200 H304 A32 32 0 0 1 336 232 V264 A32 32 0 0 1 304 296 H208 A32 32 0 0 1 176 264 V232 A32 32 0 0 1 208 200 Z"/>"##,
+            palette: &["#1d4ed8"],
+            fill: Some("#1d4ed8"),
+            stroke: None,
+            connected_components: 1,
+            holes: 1,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-cutout-line-in-rectangle",
+            title: "Line Cutout in Rectangle",
+            primitive_kind: "compound_path",
+            family: "region_graph_basic",
+            svg_body: r##"  <path id="shape_000" fill="#1d4ed8" fill-rule="evenodd" d="M96 128 H416 V384 H96 Z M160 240 H352 V272 H160 Z"/>"##,
+            palette: &["#1d4ed8"],
+            fill: Some("#1d4ed8"),
+            stroke: None,
+            connected_components: 1,
+            holes: 1,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-cutout-cross-in-rectangle",
+            title: "Cross Cutout in Rectangle",
+            primitive_kind: "compound_path",
+            family: "region_graph_basic",
+            svg_body: r##"  <path id="shape_000" fill="#1d4ed8" fill-rule="evenodd" d="M96 112 H416 V400 H96 Z M232 176 H280 V232 H336 V280 H280 V336 H232 V280 H176 V232 H232 Z"/>"##,
             palette: &["#1d4ed8"],
             fill: Some("#1d4ed8"),
             stroke: None,
@@ -5622,7 +5698,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 140);
+        assert_eq!(summary.fixture_count, 142);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
