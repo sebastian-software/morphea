@@ -194,7 +194,8 @@ summary includes per-family pass/fail/skip counts. `vectorize smoke` also
 records batch-level SVG compatibility, construction-decision,
 primitive/group/instance/stroke/cutout recovery, same-color
 ambiguity/export-policy, lettering, stroke-detail, compatibility-sample,
-review-index, and demo-gallery summaries, writes `compatibility_sample.html`
+artifact-index, review-index, and demo-gallery summaries, writes
+`compatibility_sample.html`
 with a small pass/fail summary plus direct SVG/report links for manual SVG
 compatibility inspection, writes `demo_gallery.html`, a curated input-raster
 versus generated-SVG gallery with selected/pass/family context, a

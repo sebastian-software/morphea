@@ -1006,6 +1006,13 @@ status, family-coverage details, gate-summary details, failed-case report links,
 timing details, compatibility-sample, demo-gallery, and pass/fail counts.
 `batch_report.json` records the same path as `review_index`.
 
+Current status update: `vectorize smoke` batch reports now include a compact
+`artifact_summary` that groups the stable `batch_report.json` path under
+`reports`, and the HTML review index, compatibility sample, and demo gallery
+under `html_artifacts`. CI/API consumers can discover the generated review
+entry points from one stable block while the existing top-level path fields
+remain for compatibility.
+
 Current status update: `morphea demo html` now exposes the current editable
 product-through HTML artifact set as a first-class CLI entry point. It reuses
 the same editable `vectorize smoke` defaults and writes the same `index.html`,

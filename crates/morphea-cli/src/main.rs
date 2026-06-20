@@ -3991,6 +3991,12 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
         "fixtures": results,
     });
     summary["review_index"] = serde_json::json!(&review_index);
+    summary["artifact_summary"] = vectorize_smoke_artifact_summary(
+        &batch_report,
+        &review_index,
+        &compatibility_sample,
+        &demo_gallery,
+    );
     summary["review_index_summary"] = review_index_summary;
     summary["compatibility_sample_summary"] = compatibility_sample_summary;
     summary["primitive_summary"] = primitive_summary;
@@ -4008,6 +4014,24 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
 
 fn smoke_batch_report_path(output: &Path) -> PathBuf {
     output.join(SMOKE_BATCH_REPORT_FILE)
+}
+
+fn vectorize_smoke_artifact_summary(
+    batch_report: &Path,
+    review_index: &Path,
+    compatibility_sample: &Path,
+    demo_gallery: &Path,
+) -> serde_json::Value {
+    serde_json::json!({
+        "reports": {
+            "batch_report": batch_report,
+        },
+        "html_artifacts": {
+            "review_index": review_index,
+            "compatibility_sample": compatibility_sample,
+            "demo_gallery": demo_gallery,
+        },
+    })
 }
 
 fn cli_report_producer() -> serde_json::Value {
@@ -8854,6 +8878,33 @@ mod tests {
         assert_eq!(written["producer"]["name"], CLI_REPORT_PRODUCER);
         assert_eq!(written["producer"]["version"], env!("CARGO_PKG_VERSION"));
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn vectorize_smoke_artifact_summary_groups_entry_points() {
+        let summary = vectorize_smoke_artifact_summary(
+            Path::new("target/vectorize/editable-smoke/batch_report.json"),
+            Path::new("target/vectorize/editable-smoke/index.html"),
+            Path::new("target/vectorize/editable-smoke/compatibility_sample.html"),
+            Path::new("target/vectorize/editable-smoke/demo_gallery.html"),
+        );
+
+        assert_eq!(
+            summary["reports"]["batch_report"],
+            "target/vectorize/editable-smoke/batch_report.json"
+        );
+        assert_eq!(
+            summary["html_artifacts"]["review_index"],
+            "target/vectorize/editable-smoke/index.html"
+        );
+        assert_eq!(
+            summary["html_artifacts"]["compatibility_sample"],
+            "target/vectorize/editable-smoke/compatibility_sample.html"
+        );
+        assert_eq!(
+            summary["html_artifacts"]["demo_gallery"],
+            "target/vectorize/editable-smoke/demo_gallery.html"
+        );
     }
 
     #[test]
