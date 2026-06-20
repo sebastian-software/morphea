@@ -378,9 +378,10 @@ pub fn vectorize_visible_alpha_editable_with_options(
 ) -> Result<BaselineVectorization, VectorizeError> {
     let (width, height, raw) = load_rgba_input(input_path)?;
     let raw = normalize_vectorize_input(raw, options);
-    let color_seed_count = dominant_opaque_color_seeds(&raw).len();
+    let color_seeds = dominant_opaque_color_seeds(&raw);
+    let color_seed_count = color_seeds.len();
     if let Some(vectorization) =
-        degraded_alpha_primitive_from_rgba(&raw, width, height, color_seed_count)
+        degraded_alpha_primitive_from_rgba(&raw, width, height, &color_seeds)
     {
         return Ok(vectorization.with_editability_metadata());
     }
@@ -504,15 +505,58 @@ fn degraded_alpha_primitive_from_rgba(
     raw: &[u8],
     width: u32,
     height: u32,
-    color_seed_count: usize,
+    color_seeds: &[[u8; 4]],
 ) -> Option<BaselineVectorization> {
-    if color_seed_count <= 8 {
+    if color_seeds.len() <= 8 || !compact_opaque_color_seed_cluster(color_seeds) {
         return None;
     }
+    let color_seed_count = color_seeds.len();
 
     let (mask, fill) = alpha_mask_and_dominant_fill(raw);
-    let ellipse = detect_solid_axis_aligned_ellipse(&mask, width, height)?;
-    let mut vectorization = ellipse_vectorization(width, height, fill, ellipse);
+    if let Some(ellipse) = detect_solid_axis_aligned_ellipse(&mask, width, height) {
+        return Some(annotate_degraded_alpha_fallback(
+            ellipse_vectorization(width, height, fill, ellipse),
+            color_seed_count,
+        ));
+    }
+    if let Some(rect) = detect_solid_axis_aligned_rectangle(&mask, width, height) {
+        let vectorization = if let Some(stroke) = axis_aligned_butt_cap_stroke_from_rect(rect) {
+            line_stroke_vectorization(width, height, fill, stroke)
+        } else {
+            rect_vectorization(width, height, fill, rect)
+        };
+        return Some(annotate_degraded_alpha_fallback(
+            vectorization,
+            color_seed_count,
+        ));
+    }
+    if let Some(star) = detect_upright_star(&mask, width, height) {
+        return Some(annotate_degraded_alpha_fallback(
+            named_polygon_vectorization(
+                width,
+                height,
+                fill,
+                &star,
+                "star",
+                "editable_degraded_alpha_star",
+            ),
+            color_seed_count,
+        ));
+    }
+    let polygon = detect_upright_triangle(&mask, width, height)
+        .or_else(|| detect_upright_hexagon(&mask, width, height))
+        .or_else(|| detect_upright_pentagon(&mask, width, height))
+        .or_else(|| detect_simple_polygon(&mask, width, height, 6))?;
+    Some(annotate_degraded_alpha_fallback(
+        polygon_vectorization(width, height, fill, &polygon),
+        color_seed_count,
+    ))
+}
+
+fn annotate_degraded_alpha_fallback(
+    mut vectorization: BaselineVectorization,
+    color_seed_count: usize,
+) -> BaselineVectorization {
     vectorization.scene_graph.scene_id = "editable_degraded_alpha_primitive".to_owned();
     vectorization.scene_graph.metadata.insert(
         "degradation_fallback".to_owned(),
@@ -522,7 +566,22 @@ fn degraded_alpha_primitive_from_rgba(
         "color_seed_count".to_owned(),
         serde_json::json!(color_seed_count),
     );
-    Some(vectorization)
+    vectorization
+}
+
+fn compact_opaque_color_seed_cluster(color_seeds: &[[u8; 4]]) -> bool {
+    let Some(first) = color_seeds.first() else {
+        return false;
+    };
+    let mut min = [first[0], first[1], first[2]];
+    let mut max = [first[0], first[1], first[2]];
+    for seed in color_seeds.iter().skip(1) {
+        for channel in 0..3 {
+            min[channel] = min[channel].min(seed[channel]);
+            max[channel] = max[channel].max(seed[channel]);
+        }
+    }
+    (0..3).all(|channel| max[channel] - min[channel] <= 64)
 }
 
 fn deferred_material_placeholder_from_rgba(
@@ -1086,13 +1145,13 @@ fn faithful_baseline_from_rgba(
     height: u32,
     color_tolerance: u8,
 ) -> BaselineVectorization {
-    let color_seed_count = dominant_opaque_color_seeds(raw).len();
+    let color_seeds = dominant_opaque_color_seeds(raw);
     if let Some(vectorization) =
-        degraded_alpha_primitive_from_rgba(raw, width, height, color_seed_count)
+        degraded_alpha_primitive_from_rgba(raw, width, height, &color_seeds)
     {
         return vectorization;
     }
-    if color_seed_count <= 1 {
+    if color_seeds.len() <= 1 {
         let (mask, fill) = alpha_mask_and_dominant_fill(raw);
         contour_baseline_from_mask(&mask, width, height, fill)
     } else {
@@ -6423,7 +6482,10 @@ mod tests {
             }
         }
 
-        let vectorization = degraded_alpha_primitive_from_rgba(&raw, width, height, 16).unwrap();
+        let color_seeds = dominant_opaque_color_seeds(&raw);
+        assert!(color_seeds.len() > 8);
+        let vectorization =
+            degraded_alpha_primitive_from_rgba(&raw, width, height, &color_seeds).unwrap();
 
         assert_eq!(
             vectorization.scene_graph.scene_id,
@@ -6434,6 +6496,130 @@ mod tests {
             vectorization.scene_graph.metadata["degradation_fallback"],
             "alpha_geometry_from_fragmented_color"
         );
+    }
+
+    #[test]
+    fn degraded_fragmented_color_polygon_uses_alpha_geometry_fallback() {
+        let width = 64;
+        let height = 64;
+        let polygon = vec![
+            Point { x: 32, y: 10 },
+            Point { x: 50, y: 21 },
+            Point { x: 50, y: 43 },
+            Point { x: 32, y: 54 },
+            Point { x: 14, y: 43 },
+            Point { x: 14, y: 21 },
+        ];
+        let mask = rasterize_polygon_mask(width, height, &polygon);
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                if is_on(&mask, width, height, x, y) {
+                    raw.extend_from_slice(&[
+                        160 + ((x + y) % 24) as u8,
+                        40 + ((x * 3 + y) % 24) as u8,
+                        190 + ((x + y * 5) % 24) as u8,
+                        255,
+                    ]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+
+        let color_seeds = dominant_opaque_color_seeds(&raw);
+        assert!(color_seeds.len() > 8);
+        let vectorization =
+            degraded_alpha_primitive_from_rgba(&raw, width, height, &color_seeds).unwrap();
+
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_degraded_alpha_primitive"
+        );
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "polygon");
+        assert!(vectorization.svg.contains("<polygon"));
+        assert_eq!(
+            vectorization.scene_graph.metadata["degradation_fallback"],
+            "alpha_geometry_from_fragmented_color"
+        );
+    }
+
+    #[test]
+    fn degraded_fragmented_color_rectangle_uses_axis_aligned_fallback() {
+        let width = 64;
+        let height = 64;
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                if (14..50).contains(&x) && (18..46).contains(&y) {
+                    raw.extend_from_slice(&[
+                        150 + ((x + y) % 24) as u8,
+                        30 + ((x * 3 + y) % 24) as u8,
+                        90 + ((x + y * 5) % 24) as u8,
+                        255,
+                    ]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+
+        let color_seeds = dominant_opaque_color_seeds(&raw);
+        assert!(color_seeds.len() > 8);
+        let vectorization =
+            degraded_alpha_primitive_from_rgba(&raw, width, height, &color_seeds).unwrap();
+
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_degraded_alpha_primitive"
+        );
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "rectangle");
+        assert!(vectorization.svg.contains("<rect"));
+        assert_eq!(
+            vectorization.scene_graph.metadata["degradation_fallback"],
+            "alpha_geometry_from_fragmented_color"
+        );
+    }
+
+    #[test]
+    fn degraded_fragmented_color_fallback_rejects_wide_color_cluster() {
+        let width = 64;
+        let height = 64;
+        let polygon = vec![
+            Point { x: 32, y: 10 },
+            Point { x: 50, y: 21 },
+            Point { x: 50, y: 43 },
+            Point { x: 32, y: 54 },
+            Point { x: 14, y: 43 },
+            Point { x: 14, y: 21 },
+        ];
+        let mask = rasterize_polygon_mask(width, height, &polygon);
+        let colors = [
+            [20, 40, 200, 255],
+            [220, 40, 40, 255],
+            [40, 180, 80, 255],
+            [240, 180, 20, 255],
+            [120, 40, 220, 255],
+            [20, 190, 220, 255],
+            [220, 80, 180, 255],
+            [80, 90, 60, 255],
+            [245, 245, 245, 255],
+        ];
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                if is_on(&mask, width, height, x, y) {
+                    raw.extend_from_slice(&colors[((x + y) % colors.len() as u32) as usize]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+
+        let color_seeds = dominant_opaque_color_seeds(&raw);
+        assert!(color_seeds.len() > 8);
+
+        assert!(degraded_alpha_primitive_from_rgba(&raw, width, height, &color_seeds).is_none());
     }
 
     #[test]

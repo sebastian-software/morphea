@@ -3220,6 +3220,7 @@ impl PrimitiveFixtureSpec {
             "degradation-lowres-circle"
                 | "degradation-lowres-ellipse"
                 | "degradation-lowres-rectangle"
+                | "degradation-lowres-polygon"
         ) {
             vec![
                 FixtureRasterInput {
@@ -3243,7 +3244,10 @@ impl PrimitiveFixtureSpec {
             ]
         } else if matches!(
             self.fixture_id,
-            "degradation-blur-circle" | "degradation-blur-ellipse" | "degradation-blur-rectangle"
+            "degradation-blur-circle"
+                | "degradation-blur-ellipse"
+                | "degradation-blur-rectangle"
+                | "degradation-blur-polygon"
         ) {
             vec![
                 FixtureRasterInput {
@@ -3296,6 +3300,7 @@ impl PrimitiveFixtureSpec {
             "degradation-noise-circle"
                 | "degradation-noise-ellipse"
                 | "degradation-noise-rectangle"
+                | "degradation-noise-polygon"
         ) {
             vec![
                 FixtureRasterInput {
@@ -4392,6 +4397,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "degradation-blur-polygon",
+            title: "Blurred Polygon Degradation",
+            primitive_kind: "polygon",
+            family: "degradation",
+            svg_body: r##"  <polygon id="shape_000" points="256,104 388,180 388,332 256,408 124,332 124,180" fill="#2563eb"/>"##,
+            palette: &["#2563eb"],
+            fill: Some("#2563eb"),
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "degradation-compression-circle",
             title: "JPEG-Compressed Circle Degradation",
             primitive_kind: "circle",
@@ -4464,6 +4481,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "degradation-lowres-polygon",
+            title: "Low-Resolution Polygon Degradation",
+            primitive_kind: "polygon",
+            family: "degradation",
+            svg_body: r##"  <polygon id="shape_000" points="256,104 388,180 388,332 256,408 124,332 124,180" fill="#0891b2"/>"##,
+            palette: &["#0891b2"],
+            fill: Some("#0891b2"),
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "degradation-noise-circle",
             title: "Noisy Circle Degradation",
             primitive_kind: "circle",
@@ -4471,6 +4500,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             svg_body: r##"  <circle id="shape_000" cx="256" cy="256" r="144" fill="#c2410c"/>"##,
             palette: &["#c2410c"],
             fill: Some("#c2410c"),
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "degradation-noise-polygon",
+            title: "Noisy Polygon Degradation",
+            primitive_kind: "polygon",
+            family: "degradation",
+            svg_body: r##"  <polygon id="shape_000" points="256,104 388,180 388,332 256,408 124,332 124,180" fill="#c026d3"/>"##,
+            palette: &["#c026d3"],
+            fill: Some("#c026d3"),
             stroke: None,
             connected_components: 1,
             holes: 0,
@@ -5362,7 +5403,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 127);
+        assert_eq!(summary.fixture_count, 130);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
@@ -5401,11 +5442,19 @@ mod tests {
                 .exists()
         );
         assert!(
+            dir.join("degradation-blur-polygon/input-blur-128.png")
+                .exists()
+        );
+        assert!(
             dir.join("degradation-noise-ellipse/input-noise-128.png")
                 .exists()
         );
         assert!(
             dir.join("degradation-noise-rectangle/input-noise-128.png")
+                .exists()
+        );
+        assert!(
+            dir.join("degradation-noise-polygon/input-noise-128.png")
                 .exists()
         );
         assert!(
@@ -5424,6 +5473,7 @@ mod tests {
             dir.join("degradation-noise-circle/input-noise-128.png")
                 .exists()
         );
+        assert!(dir.join("degradation-lowres-polygon/input-64.png").exists());
 
         fs::remove_dir_all(dir).unwrap();
     }

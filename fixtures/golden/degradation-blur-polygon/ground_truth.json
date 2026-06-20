@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "degradation-blur-polygon",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#2563eb"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "polygon",
+      "expected_strategy": "primitive-polygon",
+      "params": {},
+      "fill": "#2563eb",
+      "visible_mask": "masks/visible_shape_000.png"
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 0
+  },
+  "metadata": {}
+}
