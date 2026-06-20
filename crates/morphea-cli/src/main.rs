@@ -1203,11 +1203,14 @@ fn deterministic_test_html_report(report: &serde_json::Value) -> String {
     );
     let producer = format!("{producer_name} {producer_version}");
     let qualitative_release_gate = report.get("qualitative_release_gate");
+    let qualitative_set_id = qualitative_release_gate.and_then(|gate| gate.get("set_id"));
     let ready_for_release =
         qualitative_release_gate.and_then(|gate| gate.get("ready_for_release_gate"));
     let approved_samples =
         qualitative_release_gate.and_then(|gate| gate.get("approved_sample_count"));
     let sample_count = qualitative_release_gate.and_then(|gate| gate.get("sample_count"));
+    let missing_artifact_count =
+        qualitative_release_gate.and_then(|gate| gate.get("missing_artifact_count"));
     let compatibility_sample_summary = deterministic_report_compatibility_sample_summary(report);
     let demo_gallery_summary = deterministic_report_demo_gallery_summary(report);
 
@@ -1262,6 +1265,11 @@ a:hover { text-decoration: underline; }
     html.push_str("<main>\n<section class=\"summary\">\n");
     push_report_metric(
         &mut html,
+        "qualitative set",
+        deterministic_report_display_value(qualitative_set_id),
+    );
+    push_report_metric(
+        &mut html,
         "ready for release",
         deterministic_report_display_value(ready_for_release),
     );
@@ -1274,6 +1282,11 @@ a:hover { text-decoration: underline; }
         &mut html,
         "sample count",
         deterministic_report_display_value(sample_count),
+    );
+    push_report_metric(
+        &mut html,
+        "missing artifacts",
+        deterministic_report_display_value(missing_artifact_count),
     );
     push_report_metric(
         &mut html,
@@ -9578,9 +9591,11 @@ mod tests {
             "output": "target/test/deterministic",
             "elapsed_ms": 42,
             "qualitative_release_gate": {
+                "set_id": "real-world-qualitative-review",
                 "ready_for_release_gate": false,
                 "approved_sample_count": 0,
                 "sample_count": 1,
+                "missing_artifact_count": 2,
             },
             "phases": [
                 {
@@ -9673,6 +9688,8 @@ mod tests {
         ));
         assert!(html.contains("<li>node_count: 227 cases, 227 passed, 0 failed, 0 skipped</li>"));
         assert!(html.contains("<dt>compat samples</dt><dd>24 / 217</dd>"));
+        assert!(html.contains("<dt>qualitative set</dt><dd>real-world-qualitative-review</dd>"));
+        assert!(html.contains("<dt>missing artifacts</dt><dd>2</dd>"));
         assert!(html.contains("<dt>compat passed</dt><dd>24</dd>"));
         assert!(html.contains("<dt>compat failed</dt><dd>0</dd>"));
         assert!(html.contains("<dt>demo samples</dt><dd>30 / 217</dd>"));

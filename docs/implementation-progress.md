@@ -1278,6 +1278,11 @@ vectorize compatibility-sample shown, pass, and fail counts in the top summary
 area, so reviewers can see whether the manual browser/editor early-warning
 slice is healthy before opening `compatibility_sample.html`.
 
+Current status update: the deterministic HTML report now also shows the
+qualitative release-gate set id and missing-artifact count in the top summary.
+Reviewers can distinguish a green deterministic suite from a not-yet-ready
+qualitative release gate without opening the JSON report.
+
 Current status update: the deterministic HTML report now also exposes each
 smoke phase's mirrored gate summary as expandable per-gate check details,
 including case, pass, fail, and skip counts. This makes failed gate families
