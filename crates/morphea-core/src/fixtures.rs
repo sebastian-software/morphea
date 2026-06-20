@@ -3217,7 +3217,9 @@ impl PrimitiveFixtureSpec {
     fn input_rasters(&self) -> Vec<FixtureRasterInput> {
         if matches!(
             self.fixture_id,
-            "degradation-lowres-circle" | "degradation-lowres-ellipse"
+            "degradation-lowres-circle"
+                | "degradation-lowres-ellipse"
+                | "degradation-lowres-rectangle"
         ) {
             vec![
                 FixtureRasterInput {
@@ -3241,7 +3243,7 @@ impl PrimitiveFixtureSpec {
             ]
         } else if matches!(
             self.fixture_id,
-            "degradation-blur-circle" | "degradation-blur-ellipse"
+            "degradation-blur-circle" | "degradation-blur-ellipse" | "degradation-blur-rectangle"
         ) {
             vec![
                 FixtureRasterInput {
@@ -3289,7 +3291,9 @@ impl PrimitiveFixtureSpec {
             ]
         } else if matches!(
             self.fixture_id,
-            "degradation-noise-circle" | "degradation-noise-ellipse"
+            "degradation-noise-circle"
+                | "degradation-noise-ellipse"
+                | "degradation-noise-rectangle"
         ) {
             vec![
                 FixtureRasterInput {
@@ -4372,6 +4376,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "degradation-blur-rectangle",
+            title: "Blurred Rectangle Degradation",
+            primitive_kind: "rectangle",
+            family: "degradation",
+            svg_body: r##"  <rect id="shape_000" x="132" y="160" width="248" height="192" fill="#1d4ed8"/>"##,
+            palette: &["#1d4ed8"],
+            fill: Some("#1d4ed8"),
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "degradation-compression-circle",
             title: "JPEG-Compressed Circle Degradation",
             primitive_kind: "circle",
@@ -4420,6 +4436,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "degradation-lowres-rectangle",
+            title: "Low-Resolution Rectangle Degradation",
+            primitive_kind: "rectangle",
+            family: "degradation",
+            svg_body: r##"  <rect id="shape_000" x="132" y="160" width="248" height="192" fill="#0f766e"/>"##,
+            palette: &["#0f766e"],
+            fill: Some("#0f766e"),
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "degradation-noise-circle",
             title: "Noisy Circle Degradation",
             primitive_kind: "circle",
@@ -4439,6 +4467,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             svg_body: r##"  <ellipse id="shape_000" cx="256" cy="256" rx="168" ry="104" fill="#b45309"/>"##,
             palette: &["#b45309"],
             fill: Some("#b45309"),
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "degradation-noise-rectangle",
+            title: "Noisy Rectangle Degradation",
+            primitive_kind: "rectangle",
+            family: "degradation",
+            svg_body: r##"  <rect id="shape_000" x="132" y="160" width="248" height="192" fill="#be185d"/>"##,
+            palette: &["#be185d"],
+            fill: Some("#be185d"),
             stroke: None,
             connected_components: 1,
             holes: 0,
@@ -5294,7 +5334,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 122);
+        assert_eq!(summary.fixture_count, 125);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
@@ -5321,7 +5361,19 @@ mod tests {
         );
         assert!(dir.join("degradation-lowres-ellipse/input-64.png").exists());
         assert!(
+            dir.join("degradation-lowres-rectangle/input-64.png")
+                .exists()
+        );
+        assert!(
+            dir.join("degradation-blur-rectangle/input-blur-128.png")
+                .exists()
+        );
+        assert!(
             dir.join("degradation-noise-ellipse/input-noise-128.png")
+                .exists()
+        );
+        assert!(
+            dir.join("degradation-noise-rectangle/input-noise-128.png")
                 .exists()
         );
         assert!(
