@@ -2,7 +2,10 @@ use crate::raster::detect_deferred_material_regions;
 use crate::schema::{
     BoundingBox, Metadata, SceneGraph, SceneGroup, SceneNode, default_schema_version,
 };
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -167,10 +170,16 @@ struct SameColorSplitCandidate {
     confidence: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 enum SameColorSplitPrimitive {
     Rect(Rect),
     Ellipse(Ellipse),
+    Polygon(Vec<Point>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct MaskComponentPixels {
+    pixels: Vec<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1346,7 +1355,8 @@ fn same_color_overlap_ambiguity_fallback_from_mask(
     };
     let split_candidate = same_color_two_rectangle_split_candidate(mask, width, height)
         .or_else(|| same_color_three_rectangle_split_candidate(mask, width, height))
-        .or_else(|| same_color_two_ellipse_split_candidate(mask, width, height));
+        .or_else(|| same_color_two_ellipse_split_candidate(mask, width, height))
+        .or_else(|| same_color_two_orthogonal_polygon_split_candidate(mask, width, height));
     let simplified_union = split_candidate
         .is_none()
         .then(|| same_color_visible_union_outline(mask, width, height, outline))
@@ -1479,10 +1489,16 @@ fn same_color_split_candidate_metadata(candidate: &SameColorSplitCandidate) -> s
         .primitives
         .iter()
         .all(|primitive| matches!(primitive, SameColorSplitPrimitive::Rect(_)));
+    let all_polygons = candidate
+        .primitives
+        .iter()
+        .all(|primitive| matches!(primitive, SameColorSplitPrimitive::Polygon(_)));
     let candidate_kind = if all_rects && candidate.primitives.len() == 3 {
         "same_color_three_rectangle_split"
     } else if all_rects {
         "same_color_two_rectangle_split"
+    } else if all_polygons {
+        "same_color_two_orthogonal_polygon_split"
     } else {
         "same_color_two_ellipse_split"
     };
@@ -1490,6 +1506,8 @@ fn same_color_split_candidate_metadata(candidate: &SameColorSplitCandidate) -> s
         "three_axis_aligned_rectangles"
     } else if all_rects {
         "two_axis_aligned_rectangles"
+    } else if all_polygons {
+        "two_axis_aligned_orthogonal_polygons"
     } else if candidate.primitives.iter().all(|primitive| {
         matches!(
             primitive,
@@ -1509,6 +1527,14 @@ fn same_color_split_candidate_metadata(candidate: &SameColorSplitCandidate) -> s
         vec![
             "exact_rectangular_union",
             "axis_alignment",
+            "positive_overlap",
+            "single_connected_component",
+            "render_equivalent_candidate",
+        ]
+    } else if all_polygons {
+        vec![
+            "orthogonal_polygon_fit",
+            "bridge_overlap_separates_two_lobes",
             "positive_overlap",
             "single_connected_component",
             "render_equivalent_candidate",
@@ -1561,6 +1587,17 @@ fn same_color_split_primitive_metadata(primitive: &SameColorSplitPrimitive) -> s
                 "cy": ellipse.cy,
                 "rx": ellipse.rx,
                 "ry": ellipse.ry,
+            })
+        }
+        SameColorSplitPrimitive::Polygon(points) => {
+            let points = points
+                .iter()
+                .map(|point| serde_json::json!({ "x": point.x, "y": point.y }))
+                .collect::<Vec<_>>();
+            serde_json::json!({
+                "kind": "polygon",
+                "point_count": points.len(),
+                "points": points,
             })
         }
     }
@@ -1661,6 +1698,304 @@ fn same_color_two_ellipse_split_candidate(
         render_mismatch_ratio,
         confidence: 1.0 - render_mismatch_ratio,
     })
+}
+
+fn same_color_two_orthogonal_polygon_split_candidate(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<SameColorSplitCandidate> {
+    let (bounds, visible) = visible_bounding_rect(mask, width, height)?;
+    if bounds.width < 96 || bounds.height < 96 || visible < 2048 {
+        return None;
+    }
+    if mask_components(mask, width, height).len() != 1 {
+        return None;
+    }
+    let union_polygon = orthogonal_polygon_from_mask(mask, width, height)?;
+    if union_polygon.len() < 8 {
+        return None;
+    }
+
+    let min_component_pixels = (visible / 8).max(256);
+    for bridge in
+        same_color_bridge_rect_candidates(mask, width, height, bounds, visible, &union_polygon)
+    {
+        let components = mask_components_excluding_rect(mask, width, height, bridge, 3);
+        if components.len() != 2
+            || components
+                .iter()
+                .any(|component| component.pixels.len() as u64 <= min_component_pixels)
+        {
+            continue;
+        }
+
+        let mut primitives = Vec::with_capacity(2);
+        for component in components {
+            let primitive_mask = mask_from_component_plus_rect(&component, bridge, width, height);
+            let Some(polygon) = orthogonal_polygon_from_mask(&primitive_mask, width, height) else {
+                primitives.clear();
+                break;
+            };
+            primitives.push(SameColorSplitPrimitive::Polygon(polygon));
+        }
+        if primitives.len() != 2 {
+            continue;
+        }
+        let render_mismatch_ratio =
+            primitive_union_mismatch_ratio(mask, width, height, &primitives)?;
+        if render_mismatch_ratio > 0.0 {
+            continue;
+        }
+        let overlap_area = split_primitive_overlap_pixel_count(width, height, &primitives);
+        if overlap_area == 0 {
+            continue;
+        }
+
+        return Some(SameColorSplitCandidate {
+            primitives,
+            overlap_area,
+            render_mismatch_ratio,
+            confidence: 1.0,
+        });
+    }
+
+    None
+}
+
+fn same_color_bridge_rect_candidates(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    bounds: Rect,
+    visible: u64,
+    union_polygon: &[Point],
+) -> Vec<Rect> {
+    const MAX_BRIDGE_CANDIDATES: usize = 96;
+    const MIN_BRIDGE_THICKNESS: u32 = 8;
+    const MAX_EDGE_COORDS: usize = 32;
+
+    let (xs, ys) = polygon_edge_coordinates(union_polygon, bounds);
+    if xs.len() > MAX_EDGE_COORDS || ys.len() > MAX_EDGE_COORDS {
+        return Vec::new();
+    }
+
+    let max_bridge_area = (visible / 3).max(1);
+    let min_bridge_area = u64::from(MIN_BRIDGE_THICKNESS * MIN_BRIDGE_THICKNESS);
+    let mut candidates = Vec::new();
+    for (left_index, &x1) in xs.iter().enumerate() {
+        for &x2 in xs.iter().skip(left_index + 1) {
+            if x1 == bounds.x || x2 == bounds.x + bounds.width {
+                continue;
+            }
+            let rect_width = x2.saturating_sub(x1);
+            if rect_width < MIN_BRIDGE_THICKNESS {
+                continue;
+            }
+            for (top_index, &y1) in ys.iter().enumerate() {
+                for &y2 in ys.iter().skip(top_index + 1) {
+                    if y1 == bounds.y || y2 == bounds.y + bounds.height {
+                        continue;
+                    }
+                    let rect_height = y2.saturating_sub(y1);
+                    if rect_height < MIN_BRIDGE_THICKNESS {
+                        continue;
+                    }
+                    let area = u64::from(rect_width) * u64::from(rect_height);
+                    if area < min_bridge_area || area > max_bridge_area {
+                        continue;
+                    }
+                    let rect = Rect {
+                        x: x1,
+                        y: y1,
+                        width: rect_width,
+                        height: rect_height,
+                    };
+                    if rect_is_filled(mask, width, height, rect)
+                        && rect_has_bridge_contacts(mask, width, height, rect)
+                    {
+                        candidates.push(rect);
+                    }
+                }
+            }
+        }
+    }
+
+    candidates.sort_by_key(|rect| {
+        (
+            std::cmp::Reverse(u64::from(rect.width) * u64::from(rect.height)),
+            rect.y,
+            rect.x,
+        )
+    });
+    candidates.truncate(MAX_BRIDGE_CANDIDATES);
+    candidates
+}
+
+fn polygon_edge_coordinates(union_polygon: &[Point], bounds: Rect) -> (Vec<u32>, Vec<u32>) {
+    let mut xs = BTreeSet::new();
+    let mut ys = BTreeSet::new();
+    xs.insert(bounds.x);
+    xs.insert(bounds.x + bounds.width);
+    ys.insert(bounds.y);
+    ys.insert(bounds.y + bounds.height);
+    for point in union_polygon {
+        xs.insert(point.x);
+        ys.insert(point.y);
+    }
+
+    (xs.into_iter().collect(), ys.into_iter().collect())
+}
+
+fn rect_is_filled(mask: &[u8], width: u32, height: u32, rect: Rect) -> bool {
+    if rect.width == 0
+        || rect.height == 0
+        || rect.x + rect.width > width
+        || rect.y + rect.height > height
+    {
+        return false;
+    }
+    for y in rect.y..(rect.y + rect.height) {
+        for x in rect.x..(rect.x + rect.width) {
+            if !is_on(mask, width, height, x, y) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn rect_has_bridge_contacts(mask: &[u8], width: u32, height: u32, rect: Rect) -> bool {
+    let left = rect.x > 0
+        && (rect.y..(rect.y + rect.height)).any(|y| is_on(mask, width, height, rect.x - 1, y));
+    let right = rect.x + rect.width < width
+        && (rect.y..(rect.y + rect.height))
+            .any(|y| is_on(mask, width, height, rect.x + rect.width, y));
+    let top = rect.y > 0
+        && (rect.x..(rect.x + rect.width)).any(|x| is_on(mask, width, height, x, rect.y - 1));
+    let bottom = rect.y + rect.height < height
+        && (rect.x..(rect.x + rect.width))
+            .any(|x| is_on(mask, width, height, x, rect.y + rect.height));
+    (left || right) && (top || bottom)
+}
+
+fn mask_components_excluding_rect(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    excluded: Rect,
+    max_components: usize,
+) -> Vec<MaskComponentPixels> {
+    let width_usize = width as usize;
+    let height_usize = height as usize;
+    let mut visited = vec![false; width_usize * height_usize];
+    let mut components = Vec::new();
+
+    for y in 0..height_usize {
+        for x in 0..width_usize {
+            let start = y * width_usize + x;
+            if visited[start]
+                || rect_contains_pixel(excluded, x as u32, y as u32)
+                || !is_on(mask, width, height, x as u32, y as u32)
+            {
+                continue;
+            }
+
+            let mut queue = std::collections::VecDeque::new();
+            let mut pixels = Vec::new();
+            visited[start] = true;
+            queue.push_back((x, y));
+
+            while let Some((cx, cy)) = queue.pop_front() {
+                let pixel_index = cy * width_usize + cx;
+                pixels.push(pixel_index);
+
+                let neighbors = [
+                    cx.checked_sub(1).map(|nx| (nx, cy)),
+                    (cx + 1 < width_usize).then_some((cx + 1, cy)),
+                    cy.checked_sub(1).map(|ny| (cx, ny)),
+                    (cy + 1 < height_usize).then_some((cx, cy + 1)),
+                ];
+
+                for (nx, ny) in neighbors.into_iter().flatten() {
+                    let index = ny * width_usize + nx;
+                    if !visited[index]
+                        && !rect_contains_pixel(excluded, nx as u32, ny as u32)
+                        && is_on(mask, width, height, nx as u32, ny as u32)
+                    {
+                        visited[index] = true;
+                        queue.push_back((nx, ny));
+                    }
+                }
+            }
+
+            components.push(MaskComponentPixels { pixels });
+            if components.len() >= max_components {
+                return components;
+            }
+        }
+    }
+
+    components
+}
+
+fn mask_from_component_plus_rect(
+    component: &MaskComponentPixels,
+    rect: Rect,
+    width: u32,
+    height: u32,
+) -> Vec<u8> {
+    let mut primitive_mask = vec![0; (width * height) as usize];
+    for &index in &component.pixels {
+        primitive_mask[index] = 255;
+    }
+    for y in rect.y..(rect.y + rect.height) {
+        for x in rect.x..(rect.x + rect.width) {
+            primitive_mask[(y * width + x) as usize] = 255;
+        }
+    }
+    primitive_mask
+}
+
+fn orthogonal_polygon_from_mask(mask: &[u8], width: u32, height: u32) -> Option<Vec<Point>> {
+    let loops = trace_mask_to_point_loops(mask, width, height);
+    let [outline] = loops.as_slice() else {
+        return None;
+    };
+    let polygon = simplify_polygon(outline.clone(), 1.0);
+    if !(6..=64).contains(&polygon.len()) || !is_orthogonal_polygon(&polygon) {
+        return None;
+    }
+    polygon_matches_mask(mask, width, height, &polygon, 0.25, 0.002).then_some(polygon)
+}
+
+fn is_orthogonal_polygon(points: &[Point]) -> bool {
+    points.len() >= 4
+        && points.iter().enumerate().all(|(index, point)| {
+            let next = points[(index + 1) % points.len()];
+            (point.x == next.x) ^ (point.y == next.y)
+        })
+}
+
+fn split_primitive_overlap_pixel_count(
+    width: u32,
+    height: u32,
+    primitives: &[SameColorSplitPrimitive],
+) -> u64 {
+    let mut overlap = 0_u64;
+    for y in 0..height {
+        for x in 0..width {
+            let covering_primitives = primitives
+                .iter()
+                .filter(|primitive| split_primitive_contains_pixel(primitive, x, y))
+                .take(2)
+                .count();
+            if covering_primitives > 1 {
+                overlap += 1;
+            }
+        }
+    }
+    overlap
 }
 
 fn best_two_horizontal_ellipse_fit(
@@ -1910,7 +2245,7 @@ fn primitive_union_mismatch_ratio(
             let actual = is_on(mask, width, height, x, y);
             let expected = primitives
                 .iter()
-                .any(|primitive| split_primitive_contains_pixel(*primitive, x, y));
+                .any(|primitive| split_primitive_contains_pixel(primitive, x, y));
             if actual || expected {
                 union += 1;
             }
@@ -1922,10 +2257,13 @@ fn primitive_union_mismatch_ratio(
     (union > 0).then_some(mismatches as f64 / union as f64)
 }
 
-fn split_primitive_contains_pixel(primitive: SameColorSplitPrimitive, x: u32, y: u32) -> bool {
+fn split_primitive_contains_pixel(primitive: &SameColorSplitPrimitive, x: u32, y: u32) -> bool {
     match primitive {
-        SameColorSplitPrimitive::Rect(rect) => rect_contains_pixel(rect, x, y),
-        SameColorSplitPrimitive::Ellipse(ellipse) => point_inside_ellipse(x, y, ellipse, 0.0),
+        SameColorSplitPrimitive::Rect(rect) => rect_contains_pixel(*rect, x, y),
+        SameColorSplitPrimitive::Ellipse(ellipse) => point_inside_ellipse(x, y, *ellipse, 0.0),
+        SameColorSplitPrimitive::Polygon(points) => {
+            point_inside_polygon(f64::from(x) + 0.5, f64::from(y) + 0.5, points)
+        }
     }
 }
 
@@ -9091,6 +9429,74 @@ mod tests {
         );
         assert_eq!(candidates[0]["status"], "verified_report_only");
         assert_eq!(candidates[0]["primitives"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn same_color_orthogonal_polygon_overlap_reports_report_only_candidate() {
+        let width = 512;
+        let height = 512;
+        let left = vec![
+            Point { x: 112, y: 176 },
+            Point { x: 240, y: 176 },
+            Point { x: 240, y: 224 },
+            Point { x: 192, y: 224 },
+            Point { x: 192, y: 352 },
+            Point { x: 112, y: 352 },
+        ];
+        let right = vec![
+            Point { x: 208, y: 144 },
+            Point { x: 384, y: 144 },
+            Point { x: 384, y: 272 },
+            Point { x: 320, y: 272 },
+            Point { x: 320, y: 208 },
+            Point { x: 208, y: 208 },
+        ];
+        let left_mask = rasterize_polygon_mask(width, height, &left);
+        let right_mask = rasterize_polygon_mask(width, height, &right);
+        let mask = left_mask
+            .iter()
+            .zip(right_mask.iter())
+            .map(|(left, right)| u8::from(*left != 0 || *right != 0) * 255)
+            .collect::<Vec<_>>();
+
+        let vectorization = same_color_overlap_ambiguity_fallback_from_mask(
+            &mask,
+            width,
+            height,
+            [9, 105, 218, 255],
+        )
+        .unwrap();
+
+        assert_eq!(
+            vectorization.scene_graph.metadata["same_color_verified_split_candidate_count"],
+            1
+        );
+        let candidates = vectorization.scene_graph.metadata["same_color_split_candidates"]
+            .as_array()
+            .unwrap();
+        assert_eq!(
+            candidates[0]["candidate_kind"],
+            "same_color_two_orthogonal_polygon_split"
+        );
+        assert_eq!(
+            candidates[0]["primitive_fit"],
+            "two_axis_aligned_orthogonal_polygons"
+        );
+        assert_eq!(candidates[0]["status"], "verified_report_only");
+        assert_eq!(candidates[0]["selected_construction"], "visible_union");
+        assert_eq!(candidates[0]["primitives"].as_array().unwrap().len(), 2);
+        assert_eq!(candidates[0]["primitives"][0]["kind"], "polygon");
+        assert!(
+            candidates[0]["overlap_area"].as_u64().unwrap() > 0,
+            "polygon split candidate must carry positive overlap evidence"
+        );
+        assert!(
+            candidates[0]["evidence"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|evidence| evidence == "bridge_overlap_separates_two_lobes")
+        );
     }
 
     #[test]
