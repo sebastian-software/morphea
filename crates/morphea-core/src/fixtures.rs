@@ -5362,11 +5362,35 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "stroke-polyline-l-miter-join",
+            title: "L-Shaped Miter-Join Stroke Polyline",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M144 144 L144 344 L368 344" fill="none" stroke="#1f883d" stroke-width="36" stroke-linecap="butt" stroke-linejoin="miter"/>"##,
+            palette: &["#1f883d"],
+            fill: None,
+            stroke: Some("#1f883d"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "stroke-polyline-step-round-join",
             title: "Step Round-Join Stroke Polyline",
             primitive_kind: "centerline_stroke",
             family: "stroke",
             svg_body: r##"  <path id="shape_000" d="M128 160 L256 160 L256 352 L384 352" fill="none" stroke="#8250df" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>"##,
+            palette: &["#8250df"],
+            fill: None,
+            stroke: Some("#8250df"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-polyline-step-miter-join",
+            title: "Step Miter-Join Stroke Polyline",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M128 160 L256 160 L256 352 L384 352" fill="none" stroke="#8250df" stroke-width="36" stroke-linecap="butt" stroke-linejoin="miter"/>"##,
             palette: &["#8250df"],
             fill: None,
             stroke: Some("#8250df"),
@@ -5698,7 +5722,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 142);
+        assert_eq!(summary.fixture_count, 144);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());

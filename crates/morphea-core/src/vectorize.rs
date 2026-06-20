@@ -180,10 +180,27 @@ impl StrokeLineCap {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StrokeLineJoin {
+    Miter,
+    Round,
+}
+
+impl StrokeLineJoin {
+    fn as_str(self) -> &'static str {
+        match self {
+            StrokeLineJoin::Miter => "miter",
+            StrokeLineJoin::Round => "round",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 struct PolylineStroke {
     points: Vec<(f64, f64)>,
     width: f64,
+    linecap: StrokeLineCap,
+    linejoin: StrokeLineJoin,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -498,6 +515,11 @@ pub fn vectorize_visible_alpha_editable_with_options(
     if let Some(stroke) = detect_diagonal_round_cap_stroke(&mask, width, height) {
         return Ok(
             line_stroke_vectorization(width, height, fill, stroke).with_editability_metadata()
+        );
+    }
+    if let Some(stroke) = detect_miter_join_polyline_stroke(&mask, width, height) {
+        return Ok(
+            polyline_stroke_vectorization(width, height, fill, &stroke).with_editability_metadata()
         );
     }
     if let Some(stroke) = detect_round_join_polyline_stroke(&mask, width, height) {
@@ -2592,10 +2614,12 @@ fn polyline_stroke_vectorization(
         .collect::<Vec<_>>()
         .join(" ");
     let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}"><path d="{path_data}" fill="none" stroke="{}" stroke-width="{}" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}"><path d="{path_data}" fill="none" stroke="{}" stroke-width="{}" stroke-linecap="{}" stroke-linejoin="{}"/></svg>
 "#,
         rgba_to_css(stroke_color),
         format_number(stroke.width),
+        stroke.linecap.as_str(),
+        stroke.linejoin.as_str(),
     );
     let mut node = scene_node_with_metadata(
         "node_000",
@@ -2603,8 +2627,8 @@ fn polyline_stroke_vectorization(
         [
             ("point_count", serde_json::json!(stroke.points.len())),
             ("stroke_width", serde_json::json!(stroke.width)),
-            ("linecap", serde_json::json!("round")),
-            ("linejoin", serde_json::json!("round")),
+            ("linecap", serde_json::json!(stroke.linecap.as_str())),
+            ("linejoin", serde_json::json!(stroke.linejoin.as_str())),
             (
                 "centerline_points",
                 serde_json::json!(
@@ -4836,6 +4860,15 @@ fn detect_round_join_polyline_stroke(
     width: u32,
     height: u32,
 ) -> Option<PolylineStroke> {
+    best_round_join_polyline_stroke(mask, width, height)
+        .and_then(|(stroke, mismatch)| (mismatch <= 0.055).then_some(stroke))
+}
+
+fn best_round_join_polyline_stroke(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<(PolylineStroke, f64)> {
     let (rect, visible) = visible_bounding_rect(mask, width, height)?;
     if rect.width < 64 || rect.height < 64 {
         return None;
@@ -4862,7 +4895,50 @@ fn detect_round_join_polyline_stroke(
         }
     }
 
-    best.and_then(|(stroke, mismatch)| (mismatch <= 0.055).then_some(stroke))
+    best
+}
+
+fn detect_miter_join_polyline_stroke(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<PolylineStroke> {
+    best_miter_join_polyline_stroke(mask, width, height)
+        .and_then(|(stroke, mismatch)| (mismatch <= 0.055).then_some(stroke))
+}
+
+fn best_miter_join_polyline_stroke(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<(PolylineStroke, f64)> {
+    let (rect, visible) = visible_bounding_rect(mask, width, height)?;
+    if rect.width < 64 || rect.height < 64 {
+        return None;
+    }
+
+    let rect_width = f64::from(rect.width);
+    let rect_height = f64::from(rect.height);
+    let aspect = rect_width / rect_height;
+    if !(0.75..=1.55).contains(&aspect) {
+        return None;
+    }
+    let fill_ratio = visible as f64 / (rect_width * rect_height);
+    if !(0.16..=0.42).contains(&fill_ratio) {
+        return None;
+    }
+
+    let mut best: Option<(PolylineStroke, f64)> = None;
+    for stroke_width in polyline_stroke_width_candidates(rect) {
+        consider_miter_join_polyline_width(mask, width, height, rect, stroke_width, &mut best);
+    }
+    if let Some((coarse, _)) = best.clone() {
+        for stroke_width in refined_polyline_stroke_width_candidates(coarse.width, rect) {
+            consider_miter_join_polyline_width(mask, width, height, rect, stroke_width, &mut best);
+        }
+    }
+
+    best
 }
 
 fn consider_round_join_polyline_width(
@@ -4883,7 +4959,44 @@ fn consider_round_join_polyline_width(
         let stroke = PolylineStroke {
             points,
             width: stroke_width,
+            linecap: StrokeLineCap::Round,
+            linejoin: StrokeLineJoin::Round,
         };
+        let mismatch = polyline_stroke_mismatch_ratio(mask, width, height, rect, &stroke);
+        let is_better = match best {
+            Some((_, best_mismatch)) => mismatch < *best_mismatch,
+            None => true,
+        };
+        if is_better {
+            *best = Some((stroke, mismatch));
+        }
+    }
+}
+
+fn consider_miter_join_polyline_width(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    rect: Rect,
+    stroke_width: f64,
+    best: &mut Option<(PolylineStroke, f64)>,
+) {
+    let rect_width = f64::from(rect.width);
+    let rect_height = f64::from(rect.height);
+    let radius = stroke_width / 2.0;
+    if radius < 4.0 || rect_width <= stroke_width || rect_height <= stroke_width {
+        return;
+    }
+    for points in miter_join_polyline_template_points(rect, radius) {
+        let stroke = PolylineStroke {
+            points,
+            width: stroke_width,
+            linecap: StrokeLineCap::Butt,
+            linejoin: StrokeLineJoin::Miter,
+        };
+        if !miter_polyline_has_flat_open_caps(mask, width, height, &stroke) {
+            continue;
+        }
         let mismatch = polyline_stroke_mismatch_ratio(mask, width, height, rect, &stroke);
         let is_better = match best {
             Some((_, best_mismatch)) => mismatch < *best_mismatch,
@@ -4958,6 +5071,137 @@ fn round_join_polyline_template_points(rect: Rect, radius: f64) -> Vec<Vec<(f64,
     ]
 }
 
+fn miter_join_polyline_template_points(rect: Rect, radius: f64) -> Vec<Vec<(f64, f64)>> {
+    let rect_width = f64::from(rect.width);
+    let x_min = f64::from(rect.x);
+    let x_max = f64::from(rect.x + rect.width);
+    let y_min = f64::from(rect.y);
+    let y_max = f64::from(rect.y + rect.height);
+    let left_axis = x_min + radius;
+    let center_x = x_min + rect_width / 2.0;
+    let right_axis = x_max - radius;
+    let top_axis = y_min + radius;
+    let bottom_axis = y_max - radius;
+
+    vec![
+        vec![
+            (left_axis, y_min),
+            (left_axis, bottom_axis),
+            (x_max, bottom_axis),
+        ],
+        vec![(left_axis, y_max), (left_axis, top_axis), (x_max, top_axis)],
+        vec![
+            (right_axis, y_min),
+            (right_axis, bottom_axis),
+            (x_min, bottom_axis),
+        ],
+        vec![
+            (right_axis, y_max),
+            (right_axis, top_axis),
+            (x_min, top_axis),
+        ],
+        vec![
+            (x_min, top_axis),
+            (right_axis, top_axis),
+            (right_axis, y_max),
+        ],
+        vec![
+            (x_min, bottom_axis),
+            (right_axis, bottom_axis),
+            (right_axis, y_min),
+        ],
+        vec![(x_max, top_axis), (left_axis, top_axis), (left_axis, y_max)],
+        vec![
+            (x_max, bottom_axis),
+            (left_axis, bottom_axis),
+            (left_axis, y_min),
+        ],
+        vec![
+            (x_min, top_axis),
+            (center_x, top_axis),
+            (center_x, bottom_axis),
+            (x_max, bottom_axis),
+        ],
+        vec![
+            (x_min, bottom_axis),
+            (center_x, bottom_axis),
+            (center_x, top_axis),
+            (x_max, top_axis),
+        ],
+    ]
+}
+
+fn miter_polyline_has_flat_open_caps(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    stroke: &PolylineStroke,
+) -> bool {
+    if stroke.points.len() < 2 {
+        return false;
+    }
+
+    let first = stroke.points[0];
+    let first_next = stroke.points[1];
+    let last = *stroke.points.last().unwrap_or(&first);
+    let last_previous = stroke.points[stroke.points.len() - 2];
+    let first_ratio = flat_cap_coverage_ratio(mask, width, height, first, first_next, stroke.width);
+    let last_ratio =
+        flat_cap_coverage_ratio(mask, width, height, last, last_previous, stroke.width);
+    first_ratio >= 0.72 && last_ratio >= 0.72
+}
+
+fn flat_cap_coverage_ratio(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    endpoint: (f64, f64),
+    neighbor: (f64, f64),
+    stroke_width: f64,
+) -> f64 {
+    let dx = neighbor.0 - endpoint.0;
+    let dy = neighbor.1 - endpoint.1;
+    let length = dx.hypot(dy);
+    if length == 0.0 {
+        return 0.0;
+    }
+
+    let unit_x = dx / length;
+    let unit_y = dy / length;
+    let perpendicular_x = -unit_y;
+    let perpendicular_y = unit_x;
+    let sample_inset = 0.5;
+    let center_x = endpoint.0 + unit_x * sample_inset;
+    let center_y = endpoint.1 + unit_y * sample_inset;
+    let radius = stroke_width / 2.0;
+    let mut covered = 0_u32;
+    let mut sample_count = 0_u32;
+    let start = (-radius + 1.0).ceil() as i32;
+    let end = (radius - 1.0).floor() as i32;
+
+    for offset in start..=end {
+        let offset = f64::from(offset);
+        let sample_x = center_x + perpendicular_x * offset;
+        let sample_y = center_y + perpendicular_y * offset;
+        sample_count += 1;
+        if sample_mask_on(mask, width, height, sample_x, sample_y) {
+            covered += 1;
+        }
+    }
+
+    if sample_count == 0 {
+        return 0.0;
+    }
+    f64::from(covered) / f64::from(sample_count)
+}
+
+fn sample_mask_on(mask: &[u8], width: u32, height: u32, x: f64, y: f64) -> bool {
+    if x < 0.0 || y < 0.0 || x >= f64::from(width) || y >= f64::from(height) {
+        return false;
+    }
+    is_on(mask, width, height, x.floor() as u32, y.floor() as u32)
+}
+
 fn polyline_stroke_mismatch_ratio(
     mask: &[u8],
     width: u32,
@@ -4988,9 +5232,56 @@ fn polyline_stroke_mismatch_ratio(
 }
 
 fn point_inside_polyline_stroke(px: f64, py: f64, stroke: &PolylineStroke, tolerance: f64) -> bool {
+    match (stroke.linecap, stroke.linejoin) {
+        (StrokeLineCap::Round, StrokeLineJoin::Round) => stroke.points.windows(2).any(|segment| {
+            point_segment_distance_f64(px, py, segment[0], segment[1])
+                <= stroke.width / 2.0 + tolerance
+        }),
+        (StrokeLineCap::Butt, StrokeLineJoin::Miter) => {
+            point_inside_miter_polyline_stroke(px, py, stroke, tolerance)
+        }
+        _ => false,
+    }
+}
+
+fn point_inside_miter_polyline_stroke(
+    px: f64,
+    py: f64,
+    stroke: &PolylineStroke,
+    tolerance: f64,
+) -> bool {
     stroke.points.windows(2).any(|segment| {
-        point_segment_distance_f64(px, py, segment[0], segment[1]) <= stroke.width / 2.0 + tolerance
+        point_inside_axis_aligned_stroke_segment(
+            px,
+            py,
+            segment[0],
+            segment[1],
+            stroke.width,
+            tolerance,
+        )
     })
+}
+
+fn point_inside_axis_aligned_stroke_segment(
+    px: f64,
+    py: f64,
+    start: (f64, f64),
+    end: (f64, f64),
+    stroke_width: f64,
+    tolerance: f64,
+) -> bool {
+    let radius = stroke_width / 2.0 + tolerance;
+    if (start.0 - end.0).abs() <= f64::EPSILON {
+        let min_y = start.1.min(end.1);
+        let max_y = start.1.max(end.1);
+        (px - start.0).abs() <= radius && py >= min_y - tolerance && py <= max_y + tolerance
+    } else if (start.1 - end.1).abs() <= f64::EPSILON {
+        let min_x = start.0.min(end.0);
+        let max_x = start.0.max(end.0);
+        (py - start.1).abs() <= radius && px >= min_x - tolerance && px <= max_x + tolerance
+    } else {
+        false
+    }
 }
 
 fn point_segment_distance_f64(px: f64, py: f64, start: (f64, f64), end: (f64, f64)) -> f64 {
@@ -8827,6 +9118,8 @@ mod tests {
         let stroke = PolylineStroke {
             points: vec![(128.0, 352.0), (256.0, 128.0), (384.0, 352.0)],
             width: 36.0,
+            linecap: StrokeLineCap::Round,
+            linejoin: StrokeLineJoin::Round,
         };
         let mask = polyline_stroke_mask(width, height, &stroke);
 
@@ -8866,6 +9159,8 @@ mod tests {
         let l_stroke = PolylineStroke {
             points: vec![(144.0, 144.0), (144.0, 344.0), (368.0, 344.0)],
             width: 36.0,
+            linecap: StrokeLineCap::Round,
+            linejoin: StrokeLineJoin::Round,
         };
         let step_stroke = PolylineStroke {
             points: vec![
@@ -8875,6 +9170,8 @@ mod tests {
                 (384.0, 352.0),
             ],
             width: 36.0,
+            linecap: StrokeLineCap::Round,
+            linejoin: StrokeLineJoin::Round,
         };
         let u_stroke = PolylineStroke {
             points: vec![
@@ -8884,6 +9181,8 @@ mod tests {
                 (368.0, 160.0),
             ],
             width: 36.0,
+            linecap: StrokeLineCap::Round,
+            linejoin: StrokeLineJoin::Round,
         };
         let c_stroke = PolylineStroke {
             points: vec![
@@ -8893,6 +9192,8 @@ mod tests {
                 (368.0, 352.0),
             ],
             width: 36.0,
+            linecap: StrokeLineCap::Round,
+            linejoin: StrokeLineJoin::Round,
         };
         let inverted_u_stroke = PolylineStroke {
             points: vec![
@@ -8902,10 +9203,14 @@ mod tests {
                 (368.0, 352.0),
             ],
             width: 36.0,
+            linecap: StrokeLineCap::Round,
+            linejoin: StrokeLineJoin::Round,
         };
         let checkmark_stroke = PolylineStroke {
             points: vec![(128.0, 288.0), (224.0, 368.0), (384.0, 144.0)],
             width: 36.0,
+            linecap: StrokeLineCap::Round,
+            linejoin: StrokeLineJoin::Round,
         };
 
         for (name, stroke) in [
@@ -8926,6 +9231,57 @@ mod tests {
                 "{name} detected points: {:?}",
                 detected.points
             );
+        }
+    }
+
+    #[test]
+    fn detects_miter_join_polyline_strokes() {
+        let width = 512;
+        let height = 512;
+        let l_stroke = PolylineStroke {
+            points: vec![(144.0, 144.0), (144.0, 344.0), (368.0, 344.0)],
+            width: 36.0,
+            linecap: StrokeLineCap::Butt,
+            linejoin: StrokeLineJoin::Miter,
+        };
+        let step_stroke = PolylineStroke {
+            points: vec![
+                (128.0, 160.0),
+                (256.0, 160.0),
+                (256.0, 352.0),
+                (384.0, 352.0),
+            ],
+            width: 36.0,
+            linecap: StrokeLineCap::Butt,
+            linejoin: StrokeLineJoin::Miter,
+        };
+
+        for (name, stroke) in [("l", &l_stroke), ("step", &step_stroke)] {
+            let mask = polyline_stroke_mask(width, height, stroke);
+            let detected = detect_miter_join_polyline_stroke(&mask, width, height)
+                .unwrap_or_else(|| panic!("{name} miter stroke was not detected"));
+            assert_eq!(detected.linecap, StrokeLineCap::Butt);
+            assert_eq!(detected.linejoin, StrokeLineJoin::Miter);
+            assert_eq!(detected.points.len(), stroke.points.len());
+            assert!((detected.width - stroke.width).abs() < 3.0);
+            assert!(
+                point_sequence_distance(&detected.points, &stroke.points) <= 2.0,
+                "{name} detected points: {:?}",
+                detected.points
+            );
+
+            let vectorization =
+                polyline_stroke_vectorization(width, height, [31, 136, 61, 255], &detected);
+            assert_eq!(
+                vectorization.scene_graph.nodes[0].metadata["linecap"],
+                "butt"
+            );
+            assert_eq!(
+                vectorization.scene_graph.nodes[0].metadata["linejoin"],
+                "miter"
+            );
+            assert!(vectorization.svg.contains(r#"stroke-linecap="butt""#));
+            assert!(vectorization.svg.contains(r#"stroke-linejoin="miter""#));
         }
     }
 

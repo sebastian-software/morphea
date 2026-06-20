@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "stroke-polyline-step-miter-join",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#8250df"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "centerline_stroke",
+      "expected_strategy": "primitive-centerline_stroke",
+      "params": {
+        "centerline_kind": "polyline",
+        "centerline_points": [
+          [
+            128.0,
+            160.0
+          ],
+          [
+            256.0,
+            160.0
+          ],
+          [
+            256.0,
+            352.0
+          ],
+          [
+            384.0,
+            352.0
+          ]
+        ],
+        "linecap": "butt",
+        "linejoin": "miter",
+        "point_count": 4,
+        "stroke_width": 36.0
+      },
+      "stroke": "#8250df",
+      "visible_mask": "masks/visible_shape_000.png"
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 0
+  },
+  "metadata": {}
+}
