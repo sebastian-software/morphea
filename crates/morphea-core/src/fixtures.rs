@@ -903,6 +903,36 @@ impl PrimitiveFixtureSpec {
                 ),
             ];
         }
+        if self.primitive_kind == "foreground_circle_on_circle" {
+            return vec![
+                self.mask_svg_for_body(
+                    r##"  <path id="shape_000_visible" fill="#ffffff" fill-rule="evenodd" d="M400 256 A144 144 0 1 0 112 256 A144 144 0 1 0 400 256 Z M352 244 A52 52 0 1 0 248 244 A52 52 0 1 0 352 244 Z"/>"##,
+                ),
+                self.mask_svg_for_body(
+                    r##"  <circle id="shape_001_visible" cx="300" cy="244" r="52" fill="#ffffff"/>"##,
+                ),
+            ];
+        }
+        if self.primitive_kind == "foreground_ellipse_on_circle" {
+            return vec![
+                self.mask_svg_for_body(
+                    r##"  <path id="shape_000_visible" fill="#ffffff" fill-rule="evenodd" d="M400 256 A144 144 0 1 0 112 256 A144 144 0 1 0 400 256 Z M376 252 A72 44 0 1 0 232 252 A72 44 0 1 0 376 252 Z"/>"##,
+                ),
+                self.mask_svg_for_body(
+                    r##"  <ellipse id="shape_001_visible" cx="304" cy="252" rx="72" ry="44" fill="#ffffff"/>"##,
+                ),
+            ];
+        }
+        if self.primitive_kind == "foreground_rectangle_on_circle" {
+            return vec![
+                self.mask_svg_for_body(
+                    r##"  <path id="shape_000_visible" fill="#ffffff" fill-rule="evenodd" d="M400 256 A144 144 0 1 0 112 256 A144 144 0 1 0 400 256 Z M276 210 H356 V302 H276 Z"/>"##,
+                ),
+                self.mask_svg_for_body(
+                    r##"  <rect id="shape_001_visible" x="276" y="210" width="80" height="92" fill="#ffffff"/>"##,
+                ),
+            ];
+        }
         if self.primitive_kind == "foreground_offset_ellipse_on_rectangle" {
             return vec![
                 self.mask_svg_for_body(
@@ -1172,6 +1202,16 @@ impl PrimitiveFixtureSpec {
                 0,
                 self.svg_for_body(
                     r##"  <ellipse id="shape_000_amodal" cx="256" cy="256" rx="160" ry="104" fill="#000000"/>"##,
+                ),
+            )]
+        } else if self.primitive_kind == "foreground_circle_on_circle"
+            || self.primitive_kind == "foreground_ellipse_on_circle"
+            || self.primitive_kind == "foreground_rectangle_on_circle"
+        {
+            vec![(
+                0,
+                self.svg_for_body(
+                    r##"  <circle id="shape_000_amodal" cx="256" cy="256" r="144" fill="#000000"/>"##,
                 ),
             )]
         } else if self.primitive_kind == "foreground_offset_rectangle_on_rectangle" {
@@ -1857,6 +1897,134 @@ impl PrimitiveFixtureSpec {
                         ("y".to_owned(), serde_json::json!(208.0)),
                         ("width".to_owned(), serde_json::json!(88.0)),
                         ("height".to_owned(), serde_json::json!(88.0)),
+                        ("layer_index".to_owned(), serde_json::json!(1)),
+                        ("z_order".to_owned(), serde_json::json!(1)),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#f97316".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_001.png".to_owned()),
+                    amodal_mask: None,
+                },
+            ];
+        }
+
+        if self.primitive_kind == "foreground_circle_on_circle" {
+            return vec![
+                ShapeTruth {
+                    shape_id: "shape_000".to_owned(),
+                    kind: "circle".to_owned(),
+                    expected_strategy: "amodal-circle-under-circle".to_owned(),
+                    params: [
+                        ("cx".to_owned(), serde_json::json!(256.0)),
+                        ("cy".to_owned(), serde_json::json!(256.0)),
+                        ("r".to_owned(), serde_json::json!(144.0)),
+                        ("layer_index".to_owned(), serde_json::json!(0)),
+                        ("z_order".to_owned(), serde_json::json!(0)),
+                        ("occluded_by".to_owned(), serde_json::json!(["shape_001"])),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#1d4ed8".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_000.png".to_owned()),
+                    amodal_mask: Some("masks/amodal_shape_000.png".to_owned()),
+                },
+                ShapeTruth {
+                    shape_id: "shape_001".to_owned(),
+                    kind: "circle".to_owned(),
+                    expected_strategy: "foreground-circle-layer".to_owned(),
+                    params: [
+                        ("cx".to_owned(), serde_json::json!(300.0)),
+                        ("cy".to_owned(), serde_json::json!(244.0)),
+                        ("r".to_owned(), serde_json::json!(52.0)),
+                        ("layer_index".to_owned(), serde_json::json!(1)),
+                        ("z_order".to_owned(), serde_json::json!(1)),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#f97316".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_001.png".to_owned()),
+                    amodal_mask: None,
+                },
+            ];
+        }
+
+        if self.primitive_kind == "foreground_ellipse_on_circle" {
+            return vec![
+                ShapeTruth {
+                    shape_id: "shape_000".to_owned(),
+                    kind: "circle".to_owned(),
+                    expected_strategy: "amodal-circle-under-ellipse".to_owned(),
+                    params: [
+                        ("cx".to_owned(), serde_json::json!(256.0)),
+                        ("cy".to_owned(), serde_json::json!(256.0)),
+                        ("r".to_owned(), serde_json::json!(144.0)),
+                        ("layer_index".to_owned(), serde_json::json!(0)),
+                        ("z_order".to_owned(), serde_json::json!(0)),
+                        ("occluded_by".to_owned(), serde_json::json!(["shape_001"])),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#1d4ed8".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_000.png".to_owned()),
+                    amodal_mask: Some("masks/amodal_shape_000.png".to_owned()),
+                },
+                ShapeTruth {
+                    shape_id: "shape_001".to_owned(),
+                    kind: "ellipse".to_owned(),
+                    expected_strategy: "foreground-ellipse-layer".to_owned(),
+                    params: [
+                        ("cx".to_owned(), serde_json::json!(304.0)),
+                        ("cy".to_owned(), serde_json::json!(252.0)),
+                        ("rx".to_owned(), serde_json::json!(72.0)),
+                        ("ry".to_owned(), serde_json::json!(44.0)),
+                        ("layer_index".to_owned(), serde_json::json!(1)),
+                        ("z_order".to_owned(), serde_json::json!(1)),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#f97316".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_001.png".to_owned()),
+                    amodal_mask: None,
+                },
+            ];
+        }
+
+        if self.primitive_kind == "foreground_rectangle_on_circle" {
+            return vec![
+                ShapeTruth {
+                    shape_id: "shape_000".to_owned(),
+                    kind: "circle".to_owned(),
+                    expected_strategy: "amodal-circle-under-rectangle".to_owned(),
+                    params: [
+                        ("cx".to_owned(), serde_json::json!(256.0)),
+                        ("cy".to_owned(), serde_json::json!(256.0)),
+                        ("r".to_owned(), serde_json::json!(144.0)),
+                        ("layer_index".to_owned(), serde_json::json!(0)),
+                        ("z_order".to_owned(), serde_json::json!(0)),
+                        ("occluded_by".to_owned(), serde_json::json!(["shape_001"])),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#1d4ed8".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_000.png".to_owned()),
+                    amodal_mask: Some("masks/amodal_shape_000.png".to_owned()),
+                },
+                ShapeTruth {
+                    shape_id: "shape_001".to_owned(),
+                    kind: "rectangle".to_owned(),
+                    expected_strategy: "foreground-rectangle-layer".to_owned(),
+                    params: [
+                        ("x".to_owned(), serde_json::json!(276.0)),
+                        ("y".to_owned(), serde_json::json!(210.0)),
+                        ("width".to_owned(), serde_json::json!(80.0)),
+                        ("height".to_owned(), serde_json::json!(92.0)),
                         ("layer_index".to_owned(), serde_json::json!(1)),
                         ("z_order".to_owned(), serde_json::json!(1)),
                     ]
@@ -3220,16 +3388,22 @@ impl PrimitiveFixtureSpec {
             vec!["rectangle".to_owned(), "circle".to_owned()]
         } else if self.primitive_kind == "foreground_circle_on_ellipse" {
             vec!["ellipse".to_owned(), "circle".to_owned()]
+        } else if self.primitive_kind == "foreground_circle_on_circle" {
+            vec!["circle".to_owned(), "circle".to_owned()]
         } else if self.primitive_kind == "foreground_rectangle_on_rectangle"
             || self.primitive_kind == "foreground_offset_rectangle_on_rectangle"
         {
             vec!["rectangle".to_owned(), "rectangle".to_owned()]
         } else if self.primitive_kind == "foreground_rectangle_on_ellipse" {
             vec!["ellipse".to_owned(), "rectangle".to_owned()]
+        } else if self.primitive_kind == "foreground_rectangle_on_circle" {
+            vec!["circle".to_owned(), "rectangle".to_owned()]
         } else if self.primitive_kind == "foreground_ellipse_on_rectangle"
             || self.primitive_kind == "foreground_offset_ellipse_on_rectangle"
         {
             vec!["rectangle".to_owned(), "ellipse".to_owned()]
+        } else if self.primitive_kind == "foreground_ellipse_on_circle" {
+            vec!["circle".to_owned(), "ellipse".to_owned()]
         } else if self.primitive_kind == "foreground_triangle_on_rectangle"
             || self.primitive_kind == "foreground_diamond_on_rectangle"
             || self.primitive_kind == "foreground_offset_triangle_on_rectangle"
@@ -3679,8 +3853,11 @@ impl PrimitiveFixtureSpec {
         if self.primitive_kind == "foreground_circle_on_rectangle"
             || self.primitive_kind == "foreground_circle_on_white_rectangle"
             || self.primitive_kind == "foreground_circle_on_ellipse"
+            || self.primitive_kind == "foreground_circle_on_circle"
             || self.primitive_kind == "foreground_rectangle_on_ellipse"
+            || self.primitive_kind == "foreground_rectangle_on_circle"
             || self.primitive_kind == "foreground_ellipse_on_rectangle"
+            || self.primitive_kind == "foreground_ellipse_on_circle"
             || self.primitive_kind == "foreground_offset_ellipse_on_rectangle"
             || self.primitive_kind == "foreground_offset_circle_on_rectangle"
             || self.primitive_kind == "foreground_small_circle_on_rectangle"
@@ -3712,8 +3889,11 @@ impl PrimitiveFixtureSpec {
         } else if self.primitive_kind == "foreground_circle_on_rectangle"
             || self.primitive_kind == "foreground_circle_on_white_rectangle"
             || self.primitive_kind == "foreground_circle_on_ellipse"
+            || self.primitive_kind == "foreground_circle_on_circle"
             || self.primitive_kind == "foreground_rectangle_on_ellipse"
+            || self.primitive_kind == "foreground_rectangle_on_circle"
             || self.primitive_kind == "foreground_ellipse_on_rectangle"
+            || self.primitive_kind == "foreground_ellipse_on_circle"
             || self.primitive_kind == "foreground_offset_ellipse_on_rectangle"
             || self.primitive_kind == "foreground_offset_circle_on_rectangle"
             || self.primitive_kind == "foreground_small_circle_on_rectangle"
@@ -3918,6 +4098,45 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             family: "layer_foreground",
             svg_body: r##"  <ellipse id="shape_000" cx="256" cy="256" rx="160" ry="104" fill="#1d4ed8"/>
   <rect id="shape_001" x="260" y="208" width="88" height="88" fill="#f97316"/>"##,
+            palette: &["#1d4ed8", "#f97316"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-foreground-circle-on-circle",
+            title: "Foreground Circle on Circle Layer",
+            primitive_kind: "foreground_circle_on_circle",
+            family: "layer_foreground",
+            svg_body: r##"  <circle id="shape_000" cx="256" cy="256" r="144" fill="#1d4ed8"/>
+  <circle id="shape_001" cx="300" cy="244" r="52" fill="#f97316"/>"##,
+            palette: &["#1d4ed8", "#f97316"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-foreground-ellipse-on-circle",
+            title: "Foreground Ellipse on Circle Layer",
+            primitive_kind: "foreground_ellipse_on_circle",
+            family: "layer_foreground",
+            svg_body: r##"  <circle id="shape_000" cx="256" cy="256" r="144" fill="#1d4ed8"/>
+  <ellipse id="shape_001" cx="304" cy="252" rx="72" ry="44" fill="#f97316"/>"##,
+            palette: &["#1d4ed8", "#f97316"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-foreground-rectangle-on-circle",
+            title: "Foreground Rectangle on Circle Layer",
+            primitive_kind: "foreground_rectangle_on_circle",
+            family: "layer_foreground",
+            svg_body: r##"  <circle id="shape_000" cx="256" cy="256" r="144" fill="#1d4ed8"/>
+  <rect id="shape_001" x="276" y="210" width="80" height="92" fill="#f97316"/>"##,
             palette: &["#1d4ed8", "#f97316"],
             fill: None,
             stroke: None,
@@ -5888,7 +6107,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 146);
+        assert_eq!(summary.fixture_count, 149);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());

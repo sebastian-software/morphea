@@ -11033,6 +11033,102 @@ mod tests {
     }
 
     #[test]
+    fn detects_circle_behind_foreground_ellipse_as_layers() {
+        let width = 128;
+        let height = 128;
+        let base_circle = Ellipse {
+            cx: 64.0,
+            cy: 64.0,
+            rx: 48.0,
+            ry: 48.0,
+        };
+        let foreground_ellipse = Ellipse {
+            cx: 78.0,
+            cy: 60.0,
+            rx: 22.0,
+            ry: 14.0,
+        };
+        let base_fill = [29, 78, 216, 255];
+        let foreground_fill = [249, 115, 22, 255];
+        let raw = ellipse_ellipse_overlay_rgba(
+            width,
+            height,
+            base_circle,
+            foreground_ellipse,
+            base_fill,
+            foreground_fill,
+        );
+
+        let overlay = detect_ellipse_behind_ellipse_overlay(&raw, width, height, 0).unwrap();
+        assert!((overlay.base_ellipse.rx - base_circle.rx).abs() <= 1.0);
+        assert!((overlay.base_ellipse.ry - base_circle.ry).abs() <= 1.0);
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_circle_with_foreground_ellipse_layer"
+        );
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "circle");
+        assert_eq!(vectorization.scene_graph.nodes[1].kind, "ellipse");
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["construction"],
+            "amodal_full_circle"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[1].metadata["construction"],
+            "foreground_ellipse"
+        );
+    }
+
+    #[test]
+    fn detects_circle_behind_foreground_rectangle_as_layers() {
+        let width = 128;
+        let height = 128;
+        let base_circle = Ellipse {
+            cx: 64.0,
+            cy: 64.0,
+            rx: 48.0,
+            ry: 48.0,
+        };
+        let foreground_rect = Rect {
+            x: 70,
+            y: 44,
+            width: 24,
+            height: 34,
+        };
+        let base_fill = [29, 78, 216, 255];
+        let foreground_fill = [249, 115, 22, 255];
+        let raw = ellipse_rectangle_overlay_rgba(
+            width,
+            height,
+            base_circle,
+            foreground_rect,
+            base_fill,
+            foreground_fill,
+        );
+
+        let overlay = detect_ellipse_behind_rectangle_overlay(&raw, width, height, 0).unwrap();
+        assert!((overlay.base_ellipse.rx - base_circle.rx).abs() <= 1.0);
+        assert!((overlay.base_ellipse.ry - base_circle.ry).abs() <= 1.0);
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_circle_with_foreground_rectangle_layer"
+        );
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "circle");
+        assert_eq!(vectorization.scene_graph.nodes[1].kind, "rectangle");
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["construction"],
+            "amodal_full_circle"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[1].metadata["construction"],
+            "foreground_rectangle"
+        );
+    }
+
+    #[test]
     fn detects_rectangle_behind_foreground_rectangle_as_layers() {
         let width = 128;
         let height = 112;
