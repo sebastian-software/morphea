@@ -895,7 +895,38 @@ fn compact_demo_gallery_stdout_summary(summary: Option<&serde_json::Value>) -> s
         "path": report_value(summary, "path"),
         "profile": report_value(summary, "profile"),
         "families": report_value(summary, "families"),
+        "samples": compact_demo_gallery_sample_stdout_summary(summary.get("samples")),
     })
+}
+
+fn compact_demo_gallery_sample_stdout_summary(
+    samples: Option<&serde_json::Value>,
+) -> serde_json::Value {
+    let Some(samples) = samples.and_then(|samples| samples.as_array()) else {
+        return serde_json::Value::Null;
+    };
+
+    serde_json::Value::Array(
+        samples
+            .iter()
+            .map(|sample| {
+                compact_summary_fields(
+                    Some(sample),
+                    &[
+                        "fixture_id",
+                        "family",
+                        "input",
+                        "input_path",
+                        "svg_path",
+                        "report_path",
+                        "passed",
+                        "failed_gates",
+                        "selected_constructions",
+                    ],
+                )
+            })
+            .collect(),
+    )
 }
 
 fn compact_review_index_stdout_summary(summary: Option<&serde_json::Value>) -> serde_json::Value {
@@ -8546,7 +8577,7 @@ mod tests {
     }
 
     #[test]
-    fn demo_html_stdout_summary_lists_entry_points_without_case_payloads() {
+    fn demo_html_stdout_summary_lists_entry_points_with_compact_demo_samples() {
         let mut report = serde_json::json!({
             "command": "vectorize smoke",
             "passed": true,
@@ -8707,6 +8738,24 @@ mod tests {
                 },
             ],
         });
+
+        report["demo_gallery_summary"]["samples"] = serde_json::json!([
+            {
+                "fixture_id": "primitive-circle-solid",
+                "family": "primitive",
+                "input": "input-512.png",
+                "input_path": "primitive-circle-solid/input-512/input.png",
+                "svg_path": "primitive-circle-solid/input-512/output.svg",
+                "report_path": "primitive-circle-solid/input-512/report.json",
+                "passed": true,
+                "failed_gates": [],
+                "selected_constructions": ["primitive_circle"],
+                "pixel_error": 0.0,
+                "path_count": 1,
+                "node_count": 6,
+                "construction_decision_count": 1,
+            },
+        ]);
 
         report["amodal_summary"] = serde_json::json!({
             "case_count": 227,
@@ -9047,7 +9096,37 @@ mod tests {
             summary["demo_gallery_summary"]["families"][0]["family"],
             "primitive"
         );
-        assert!(summary["demo_gallery_summary"].get("samples").is_none());
+        assert_eq!(
+            summary["demo_gallery_summary"]["samples"][0]["fixture_id"],
+            "primitive-circle-solid"
+        );
+        assert_eq!(
+            summary["demo_gallery_summary"]["samples"][0]["input"],
+            "input-512.png"
+        );
+        assert_eq!(
+            summary["demo_gallery_summary"]["samples"][0]["report_path"],
+            "primitive-circle-solid/input-512/report.json"
+        );
+        assert_eq!(
+            summary["demo_gallery_summary"]["samples"][0]["selected_constructions"][0],
+            "primitive_circle"
+        );
+        assert!(
+            summary["demo_gallery_summary"]["samples"][0]
+                .get("pixel_error")
+                .is_none()
+        );
+        assert!(
+            summary["demo_gallery_summary"]["samples"][0]
+                .get("path_count")
+                .is_none()
+        );
+        assert!(
+            summary["demo_gallery_summary"]["samples"][0]
+                .get("construction_decision_count")
+                .is_none()
+        );
         assert_eq!(summary["timing_summary"]["case_count"], 227);
         assert!(summary.get("fixtures").is_none());
     }

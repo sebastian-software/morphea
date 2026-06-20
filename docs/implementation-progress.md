@@ -1167,6 +1167,13 @@ ambiguity/export-policy summaries. The product-through JSON entry point now
 surfaces the reconstruction and policy health needed for API consumers while
 keeping detailed per-case evidence in `batch_report.json`.
 
+Current status update: `demo_summary.json` now also mirrors compact selected
+demo-gallery sample entries with fixture/input identity, pass/fail state,
+failed gates, selected construction names, and input/SVG/report links. Detailed
+sample metrics such as pixel error, path count, node count, and construction
+decision totals stay in `batch_report.json`, so the product-through summary
+remains small while still revealing which demo samples were selected.
+
 Current status update: the vectorize smoke `index.html` review entry point now
 also shows a compact reconstruction and policy-health table for primitive,
 group, instance, stroke, cutout, amodal, layer-order, lettering, stroke-detail,
