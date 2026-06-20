@@ -1,0 +1,65 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "degradation-palette-rectangle",
+  "title": "Palette-Reduced Rectangle Degradation",
+  "family": "degradation",
+  "source_svg": "source.svg",
+  "inputs": [
+    {
+      "path": "input-512.png",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "path": "input-256.png",
+      "width": 256,
+      "height": 256
+    },
+    {
+      "path": "input-palette-128.png",
+      "width": 128,
+      "height": 128
+    }
+  ],
+  "ground_truth": "ground_truth.json",
+  "expected_metrics": "expected_metrics.json",
+  "artifacts": [
+    {
+      "kind": "source_svg",
+      "path": "source.svg"
+    },
+    {
+      "kind": "ground_truth",
+      "path": "ground_truth.json"
+    },
+    {
+      "kind": "expected_metrics",
+      "path": "expected_metrics.json"
+    },
+    {
+      "kind": "input_raster",
+      "path": "input-512.png",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "kind": "input_raster",
+      "path": "input-256.png",
+      "width": 256,
+      "height": 256
+    },
+    {
+      "kind": "input_raster",
+      "path": "input-palette-128.png",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "kind": "preview_raster",
+      "path": "preview.png",
+      "width": 256,
+      "height": 256
+    }
+  ],
+  "metadata": {}
+}

@@ -3327,6 +3327,8 @@ fn scaled_min_visible_iou_for_fixture(
         "layer-foreground-star-on-rectangle" | "layer-foreground-offset-star-on-rectangle"
     ) {
         scaled.min(0.985)
+    } else if fixture_id == "degradation-compression-rectangle" && longest_side <= 128 {
+        scaled.min(0.77)
     } else {
         scaled
     }
@@ -12800,6 +12802,30 @@ mod tests {
         );
         assert!(
             (scaled_min_visible_iou_for_family(0.99, 128, "degradation") - 0.855).abs()
+                < f64::EPSILON
+        );
+    }
+
+    #[test]
+    fn compression_rectangle_visible_iou_gate_allows_jpeg_block_fragmentation() {
+        assert!(
+            (scaled_min_visible_iou_for_fixture(
+                0.99,
+                128,
+                "degradation",
+                "degradation-compression-rectangle"
+            ) - 0.77)
+                .abs()
+                < f64::EPSILON
+        );
+        assert!(
+            (scaled_min_visible_iou_for_fixture(
+                0.99,
+                256,
+                "degradation",
+                "degradation-compression-rectangle"
+            ) - 0.945)
+                .abs()
                 < f64::EPSILON
         );
     }

@@ -3267,7 +3267,9 @@ impl PrimitiveFixtureSpec {
             ]
         } else if matches!(
             self.fixture_id,
-            "degradation-compression-circle" | "degradation-compression-ellipse"
+            "degradation-compression-circle"
+                | "degradation-compression-ellipse"
+                | "degradation-compression-rectangle"
         ) {
             vec![
                 FixtureRasterInput {
@@ -3317,7 +3319,9 @@ impl PrimitiveFixtureSpec {
             ]
         } else if matches!(
             self.fixture_id,
-            "degradation-palette-circle" | "degradation-palette-ellipse"
+            "degradation-palette-circle"
+                | "degradation-palette-ellipse"
+                | "degradation-palette-rectangle"
         ) {
             vec![
                 FixtureRasterInput {
@@ -4412,6 +4416,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "degradation-compression-rectangle",
+            title: "JPEG-Compressed Rectangle Degradation",
+            primitive_kind: "rectangle",
+            family: "degradation",
+            svg_body: r##"  <rect id="shape_000" x="132" y="160" width="248" height="192" fill="#6d28d9"/>"##,
+            palette: &["#6d28d9"],
+            fill: Some("#6d28d9"),
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "degradation-lowres-circle",
             title: "Low-Resolution Circle Degradation",
             primitive_kind: "circle",
@@ -4503,6 +4519,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             svg_body: r##"  <ellipse id="shape_000" cx="256" cy="256" rx="168" ry="104" fill="#2e7d32"/>"##,
             palette: &["#2e7d32"],
             fill: Some("#2e7d32"),
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "degradation-palette-rectangle",
+            title: "Palette-Reduced Rectangle Degradation",
+            primitive_kind: "rectangle",
+            family: "degradation",
+            svg_body: r##"  <rect id="shape_000" x="132" y="160" width="248" height="192" fill="#15803d"/>"##,
+            palette: &["#15803d"],
+            fill: Some("#15803d"),
             stroke: None,
             connected_components: 1,
             holes: 0,
@@ -5334,7 +5362,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 125);
+        assert_eq!(summary.fixture_count, 127);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
@@ -5349,6 +5377,10 @@ mod tests {
         );
         assert!(
             dir.join("degradation-compression-ellipse/input-compressed-128.png")
+                .exists()
+        );
+        assert!(
+            dir.join("degradation-compression-rectangle/input-compressed-128.png")
                 .exists()
         );
         assert!(
@@ -5382,6 +5414,10 @@ mod tests {
         );
         assert!(
             dir.join("degradation-palette-ellipse/input-palette-128.png")
+                .exists()
+        );
+        assert!(
+            dir.join("degradation-palette-rectangle/input-palette-128.png")
                 .exists()
         );
         assert!(

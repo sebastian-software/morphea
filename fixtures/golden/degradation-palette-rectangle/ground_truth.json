@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "degradation-palette-rectangle",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#15803d"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#15803d",
+      "visible_mask": "masks/visible_shape_000.png"
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 0
+  },
+  "metadata": {}
+}

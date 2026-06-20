@@ -148,7 +148,7 @@ Next stages:
 
 ## Current Developer Commands
 
-The implementation is now a small but runnable M0-M7 seed with 125 Golden
+The implementation is now a small but runnable M0-M7 seed with 127 Golden
 fixtures, smoke gates, and vectorization reports that expose construction
 decision traces for selected constructions and rejected alternatives:
 
@@ -262,7 +262,7 @@ Current AI work is a schema and file-boundary seed, not model execution. `AiProp
 This repository contains research notes, ADRs, competitor dossiers, early
 architecture direction, and an early Rust implementation. The current runnable
 scope covers M0 plus active M1/M2/M3/M4/M5 work, an M6 boundary/ablation seed,
-thirteen M7a degradation slices, six M7b deferred-material/raster-fallback
+fifteen M7a degradation slices, six M7b deferred-material/raster-fallback
 slices, and first M7c batch-report, deterministic-fixture-check,
 deterministic-test, qualitative-release-summary, compatibility-check,
 compatibility-sample, demo-gallery, smoke-review-index, and deterministic HTML
@@ -270,7 +270,7 @@ report slices: schema validation, CLI scaffolding, evaluation reports, stable
 smoke `batch_report.json` artifacts with per-family, SVG compatibility,
 construction-decision, primitive/group/instance/stroke/cutout recovery,
 lettering, stroke-detail, same-color ambiguity, and demo-gallery summaries, a
-125-fixture Golden set including twenty-four centerline stroke cases across
+127-fixture Golden set including twenty-four centerline stroke cases across
 horizontal, vertical, short, wide, diagonal, upward, offset, and round-join
 polyline variants, two-color mark, horizontal and vertical same-color repeated
 block, dot, ellipse, and triangle cases, same-color nonuniform repeated-block,
@@ -288,8 +288,8 @@ foreground-pentagon-over-rectangle, foreground-hexagon-over-rectangle,
 foreground-star-over-rectangle, and
 scalene/left-scalene/right-scalene/skew/trapezoid/narrow-quadrilateral/irregular/wide-irregular/notched
 foreground-polygon-over-rectangle layering, low-resolution, palette-reduced,
-JPEG-compressed, noisy, and blurred circle and ellipse degradation plus
-low-resolution, noisy, and blurred rectangle degradation, hexagon,
+JPEG-compressed, noisy, and blurred circle, ellipse, and rectangle degradation,
+hexagon,
 linear-gradient deferred material, radial-gradient deferred material,
 soft-shadow deferred material, transparency deferred material,
 raster-unsuitable island material, and circle/ellipse-behind-rectangle occlusion
