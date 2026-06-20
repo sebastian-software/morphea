@@ -1464,6 +1464,13 @@ phase table. Reviewers can jump to the deterministic JSON/HTML reports, fixture
 and smoke reports, review index, compatibility sample, or demo gallery without
 finding the matching phase row first.
 
+Current status update: `deterministic_test_report.html` now also renders compact
+links for each mirrored compatibility sample when
+`compatibility_sample_summary.samples` is present. The links resolve through the
+compatibility-sample artifact path, so the bundled deterministic report can jump
+directly to the embedded SVGs and per-sample reports even though those sample
+paths are relative to the vectorize smoke output directory.
+
 ### Should the current CI path include clippy and generated fixtures?
 
 Yes. The GitHub Actions smoke workflow is now the authoritative cheap gate for

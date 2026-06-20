@@ -1494,6 +1494,7 @@ a:hover { text-decoration: underline; }
     );
     html.push_str("</section>\n");
     push_report_artifact_summary(&mut html, output, artifact_summary);
+    push_report_compatibility_sample_links(&mut html, output, compatibility_sample_summary);
     push_report_demo_family_chips(&mut html, demo_gallery_summary);
     push_report_demo_sample_decision_chips(&mut html, demo_gallery_summary);
     html.push_str("<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th>timing</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">families</th><th>failed cases</th><th class=\"num\">failed gates</th><th>compatibility</th><th>construction</th><th>recovery</th><th>reconstruction</th><th>same color</th><th>gate checks</th><th>artifacts</th></tr></thead>\n<tbody>\n");
@@ -1614,6 +1615,75 @@ fn deterministic_demo_family_count(summary: Option<&serde_json::Value>) -> Strin
         .and_then(serde_json::Value::as_array)
         .map(|families| families.len().to_string())
         .unwrap_or_else(|| "n/a".to_owned())
+}
+
+fn push_report_compatibility_sample_links(
+    html: &mut String,
+    output: &str,
+    summary: Option<&serde_json::Value>,
+) {
+    let Some(samples) = summary
+        .and_then(|summary| summary.get("samples"))
+        .and_then(serde_json::Value::as_array)
+    else {
+        return;
+    };
+    if samples.is_empty() {
+        return;
+    }
+
+    let summary_path = summary
+        .and_then(|summary| summary.get("path"))
+        .and_then(serde_json::Value::as_str);
+    html.push_str("<section class=\"family-strip\" aria-label=\"Compatibility sample links\">\n");
+    for sample in samples {
+        let fixture_id = deterministic_report_display_value(sample.get("fixture_id"));
+        let input = deterministic_report_display_value(sample.get("input"));
+        let passed = deterministic_report_display_value(sample.get("passed"));
+        let svg_href = sample
+            .get("svg_path")
+            .and_then(serde_json::Value::as_str)
+            .map(|target| deterministic_nested_artifact_link(output, summary_path, target));
+        let report_href = sample
+            .get("report_path")
+            .and_then(serde_json::Value::as_str)
+            .map(|target| deterministic_nested_artifact_link(output, summary_path, target));
+        let label = format!("{fixture_id} / {input}: {passed}");
+        html.push_str("<span class=\"family-chip\">");
+        match svg_href {
+            Some(href) => html.push_str(&format!(
+                "<a href=\"{}\">{}</a>",
+                escape_html(&href),
+                escape_html(&label)
+            )),
+            None => html.push_str(&escape_html(&label)),
+        }
+        if let Some(href) = report_href {
+            html.push_str(&format!(" <a href=\"{}\">report</a>", escape_html(&href)));
+        }
+        html.push_str("</span>\n");
+    }
+    html.push_str("</section>\n");
+}
+
+fn deterministic_nested_artifact_link(
+    output: &str,
+    parent_artifact: Option<&str>,
+    target: &str,
+) -> String {
+    let target_path = Path::new(target);
+    if target_path.is_absolute() || target == output || target.starts_with(&format!("{output}/")) {
+        return deterministic_report_relative_link(output, target);
+    }
+
+    let Some(parent_dir) = parent_artifact
+        .and_then(|artifact| Path::new(artifact).parent())
+        .filter(|parent| !parent.as_os_str().is_empty())
+    else {
+        return deterministic_report_relative_link(output, target);
+    };
+    let joined = parent_dir.join(target);
+    deterministic_report_relative_link(output, &joined.to_string_lossy())
 }
 
 fn push_report_demo_family_chips(html: &mut String, summary: Option<&serde_json::Value>) {
@@ -10163,6 +10233,7 @@ mod tests {
             },
         });
         vectorize_summary["compatibility_sample_summary"] = serde_json::json!({
+            "path": "target/test/deterministic/vectorize-editable-smoke/compatibility_sample.html",
             "available_sample_count": 217,
             "shown_sample_count": 24,
             "passed_count": 24,
@@ -10337,6 +10408,14 @@ mod tests {
         assert!(html.contains("<dt>demo passed</dt><dd>29</dd>"));
         assert!(html.contains("<dt>demo failed</dt><dd>1</dd>"));
         assert!(html.contains("<dt>demo families</dt><dd>2</dd>"));
+        assert!(html.contains("aria-label=\"Compatibility sample links\""));
+        assert!(html.contains(
+            "href=\"vectorize-editable-smoke/primitive-circle-solid/input-512/output.svg\""
+        ));
+        assert!(html.contains("primitive-circle-solid / input-512.png: true</a>"));
+        assert!(html.contains(
+            "href=\"vectorize-editable-smoke/primitive-circle-solid/input-512/report.json\""
+        ));
         assert!(html.contains("mark: 12"));
         assert!(html.contains("construction amodal_full_rectangle: 1"));
         assert!(html.contains("construction foreground_circle: 1"));
