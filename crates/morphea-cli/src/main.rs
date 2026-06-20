@@ -1104,6 +1104,46 @@ fn deterministic_test_report(
     let eval_report = smoke_batch_report_path(paths.eval_output);
     let analyze_report = smoke_batch_report_path(paths.analyze_output);
     let vectorize_report = smoke_batch_report_path(paths.vectorize_output);
+    let phases = serde_json::json!([
+        {
+            "name": "fixtures_check",
+            "passed": true,
+            "elapsed_ms": phase_timings.fixtures_check,
+            "report": paths.fixtures_report,
+        },
+        {
+            "name": "qualitative_review_manifest",
+            "passed": true,
+            "elapsed_ms": phase_timings.qualitative_review_manifest,
+            "report": paths.qualitative_report,
+        },
+        {
+            "name": "eval_baseline_smoke",
+            "passed": true,
+            "elapsed_ms": phase_timings.eval_baseline_smoke,
+            "batch_report": eval_report,
+            "summary": phase_summaries.eval,
+        },
+        {
+            "name": "analyze_smoke",
+            "passed": true,
+            "elapsed_ms": phase_timings.analyze_smoke,
+            "batch_report": analyze_report,
+            "summary": phase_summaries.analyze,
+        },
+        {
+            "name": "vectorize_editable_smoke",
+            "passed": true,
+            "elapsed_ms": phase_timings.vectorize_editable_smoke,
+            "batch_report": vectorize_report,
+            "summary": phase_summaries.vectorize,
+            "review_index": paths.vectorize_output.join("index.html"),
+            "compatibility_sample": paths.vectorize_output.join("compatibility_sample.html"),
+            "demo_gallery": paths.vectorize_output.join("demo_gallery.html"),
+            "demo_gallery_summary": vectorize_demo_gallery_summary,
+        },
+    ]);
+    let phase_summary = deterministic_phase_summary(&phases);
     serde_json::json!({
         "schema_version": SCHEMA_VERSION,
         "kind": DETERMINISTIC_TEST_REPORT_KIND,
@@ -1117,45 +1157,43 @@ fn deterministic_test_report(
         "html_report": paths.html_report_path,
         "qualitative_release_gate": qualitative_release_gate,
         "elapsed_ms": elapsed_ms,
-        "phases": [
-            {
-                "name": "fixtures_check",
-                "passed": true,
-                "elapsed_ms": phase_timings.fixtures_check,
-                "report": paths.fixtures_report,
-            },
-            {
-                "name": "qualitative_review_manifest",
-                "passed": true,
-                "elapsed_ms": phase_timings.qualitative_review_manifest,
-                "report": paths.qualitative_report,
-            },
-            {
-                "name": "eval_baseline_smoke",
-                "passed": true,
-                "elapsed_ms": phase_timings.eval_baseline_smoke,
-                "batch_report": eval_report,
-                "summary": phase_summaries.eval,
-            },
-            {
-                "name": "analyze_smoke",
-                "passed": true,
-                "elapsed_ms": phase_timings.analyze_smoke,
-                "batch_report": analyze_report,
-                "summary": phase_summaries.analyze,
-            },
-            {
-                "name": "vectorize_editable_smoke",
-                "passed": true,
-                "elapsed_ms": phase_timings.vectorize_editable_smoke,
-                "batch_report": vectorize_report,
-                "summary": phase_summaries.vectorize,
-                "review_index": paths.vectorize_output.join("index.html"),
-                "compatibility_sample": paths.vectorize_output.join("compatibility_sample.html"),
-                "demo_gallery": paths.vectorize_output.join("demo_gallery.html"),
-                "demo_gallery_summary": vectorize_demo_gallery_summary,
-            },
-        ],
+        "phase_summary": phase_summary,
+        "phases": phases,
+    })
+}
+
+fn deterministic_phase_summary(phases: &serde_json::Value) -> serde_json::Value {
+    let Some(phases) = phases.as_array() else {
+        return serde_json::json!({
+            "phase_count": 0,
+            "passed_count": 0,
+            "failed_count": 0,
+            "failed_phases": [],
+        });
+    };
+    let mut passed_count = 0;
+    let mut failed_count = 0;
+    let mut failed_phases = Vec::new();
+    for phase in phases {
+        if phase
+            .get("passed")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+        {
+            passed_count += 1;
+            continue;
+        }
+        failed_count += 1;
+        if let Some(name) = phase.get("name").and_then(serde_json::Value::as_str) {
+            failed_phases.push(serde_json::json!(name));
+        }
+    }
+
+    serde_json::json!({
+        "phase_count": phases.len(),
+        "passed_count": passed_count,
+        "failed_count": failed_count,
+        "failed_phases": failed_phases,
     })
 }
 
@@ -1211,6 +1249,7 @@ fn deterministic_test_html_report(report: &serde_json::Value) -> String {
     let sample_count = qualitative_release_gate.and_then(|gate| gate.get("sample_count"));
     let missing_artifact_count =
         qualitative_release_gate.and_then(|gate| gate.get("missing_artifact_count"));
+    let phase_summary = report.get("phase_summary");
     let compatibility_sample_summary = deterministic_report_compatibility_sample_summary(report);
     let demo_gallery_summary = deterministic_report_demo_gallery_summary(report);
 
@@ -1287,6 +1326,27 @@ a:hover { text-decoration: underline; }
         &mut html,
         "missing artifacts",
         deterministic_report_display_value(missing_artifact_count),
+    );
+    push_report_metric(
+        &mut html,
+        "phase count",
+        deterministic_report_display_value(
+            phase_summary.and_then(|summary| summary.get("phase_count")),
+        ),
+    );
+    push_report_metric(
+        &mut html,
+        "phase passed",
+        deterministic_report_display_value(
+            phase_summary.and_then(|summary| summary.get("passed_count")),
+        ),
+    );
+    push_report_metric(
+        &mut html,
+        "phase failed",
+        deterministic_report_display_value(
+            phase_summary.and_then(|summary| summary.get("failed_count")),
+        ),
     );
     push_report_metric(
         &mut html,
@@ -9229,6 +9289,15 @@ mod tests {
             report["qualitative_release_gate"]["missing_artifact_count"],
             1
         );
+        assert_eq!(report["phase_summary"]["phase_count"], 5);
+        assert_eq!(report["phase_summary"]["passed_count"], 5);
+        assert_eq!(report["phase_summary"]["failed_count"], 0);
+        assert!(
+            report["phase_summary"]["failed_phases"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
         let phases = report["phases"].as_array().unwrap();
         assert_eq!(phases.len(), 5);
         assert_eq!(phases[0]["name"], "fixtures_check");
@@ -9329,6 +9398,34 @@ mod tests {
         );
         assert_eq!(phases[4]["demo_gallery_summary"]["failed_count"], 0);
         assert_eq!(phases[4]["elapsed_ms"], 5);
+    }
+
+    #[test]
+    fn deterministic_phase_summary_counts_failed_phases() {
+        let phases = serde_json::json!([
+            {
+                "name": "fixtures_check",
+                "passed": true,
+            },
+            {
+                "name": "eval_baseline_smoke",
+                "passed": false,
+            },
+            {
+                "name": "vectorize_editable_smoke",
+                "passed": true,
+            },
+        ]);
+
+        let summary = deterministic_phase_summary(&phases);
+
+        assert_eq!(summary["phase_count"], 3);
+        assert_eq!(summary["passed_count"], 2);
+        assert_eq!(summary["failed_count"], 1);
+        assert_eq!(
+            summary["failed_phases"],
+            serde_json::json!(["eval_baseline_smoke"])
+        );
     }
 
     #[test]
@@ -9597,6 +9694,12 @@ mod tests {
                 "sample_count": 1,
                 "missing_artifact_count": 2,
             },
+            "phase_summary": {
+                "phase_count": 3,
+                "passed_count": 2,
+                "failed_count": 1,
+                "failed_phases": ["eval_baseline_smoke"],
+            },
             "phases": [
                 {
                     "name": "fixtures_check",
@@ -9690,6 +9793,9 @@ mod tests {
         assert!(html.contains("<dt>compat samples</dt><dd>24 / 217</dd>"));
         assert!(html.contains("<dt>qualitative set</dt><dd>real-world-qualitative-review</dd>"));
         assert!(html.contains("<dt>missing artifacts</dt><dd>2</dd>"));
+        assert!(html.contains("<dt>phase count</dt><dd>3</dd>"));
+        assert!(html.contains("<dt>phase passed</dt><dd>2</dd>"));
+        assert!(html.contains("<dt>phase failed</dt><dd>1</dd>"));
         assert!(html.contains("<dt>compat passed</dt><dd>24</dd>"));
         assert!(html.contains("<dt>compat failed</dt><dd>0</dd>"));
         assert!(html.contains("<dt>demo samples</dt><dd>30 / 217</dd>"));

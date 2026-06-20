@@ -1354,6 +1354,13 @@ include the same top-level `fixture_count` contract as `eval smoke`, alongside
 their existing `input_count`. CI/API consumers can distinguish corpus size from
 input-case count without deriving it from per-family summaries.
 
+Current status update: `deterministic_test_report.json` now includes a
+top-level `phase_summary` with total, passed, and failed phase counts plus the
+names of failed phases. The deterministic HTML report mirrors those phase
+pass/fail metrics in its top summary area, so API and product-through consumers
+can see deterministic-suite health without deriving it from the raw `phases`
+array.
+
 ### Should the current CI path include clippy and generated fixtures?
 
 Yes. The GitHub Actions smoke workflow is now the authoritative cheap gate for
