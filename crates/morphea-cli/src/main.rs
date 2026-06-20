@@ -2906,6 +2906,7 @@ fn eval_smoke(args: EvalSmokeArgs) -> anyhow::Result<()> {
         "passed": passed,
         "output": &args.output,
         "batch_report": &batch_report,
+        "artifact_summary": smoke_batch_artifact_summary(&batch_report),
         "baseline_vectorize": args.baseline_vectorize,
         "fixture_count": fixture_count,
         "family_summary": smoke_family_summary(&family_records),
@@ -3142,6 +3143,7 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
         "passed": passed,
         "output": &args.output,
         "batch_report": &batch_report,
+        "artifact_summary": smoke_batch_artifact_summary(&batch_report),
         "fixture_count": fixture_count,
         "input_count": input_count,
         "min_visible_iou": args.min_visible_iou,
@@ -4014,6 +4016,14 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
 
 fn smoke_batch_report_path(output: &Path) -> PathBuf {
     output.join(SMOKE_BATCH_REPORT_FILE)
+}
+
+fn smoke_batch_artifact_summary(batch_report: &Path) -> serde_json::Value {
+    serde_json::json!({
+        "reports": {
+            "batch_report": batch_report,
+        },
+    })
 }
 
 fn vectorize_smoke_artifact_summary(
@@ -8878,6 +8888,18 @@ mod tests {
         assert_eq!(written["producer"]["name"], CLI_REPORT_PRODUCER);
         assert_eq!(written["producer"]["version"], env!("CARGO_PKG_VERSION"));
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn smoke_batch_artifact_summary_lists_batch_report() {
+        let summary =
+            smoke_batch_artifact_summary(Path::new("target/analyze/smoke/batch_report.json"));
+
+        assert_eq!(
+            summary["reports"]["batch_report"],
+            "target/analyze/smoke/batch_report.json"
+        );
+        assert!(summary.get("html_artifacts").is_none());
     }
 
     #[test]

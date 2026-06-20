@@ -190,8 +190,8 @@ Current `eval` validates fixture metadata, renders `source.svg` with `resvg`, co
 Smoke commands write one machine-readable `batch_report.json` in their output
 directory in addition to per-fixture reports/artifacts, so CI and API-style
 consumers can read the whole batch result from a stable path. Each smoke
-summary includes per-family pass/fail/skip counts. `vectorize smoke` also
-records batch-level SVG compatibility, construction-decision,
+summary includes an artifact index plus per-family pass/fail/skip counts.
+`vectorize smoke` also records batch-level SVG compatibility, construction-decision,
 primitive/group/instance/stroke/cutout recovery, same-color
 ambiguity/export-policy, lettering, stroke-detail, compatibility-sample,
 artifact-index, review-index, and demo-gallery summaries, writes

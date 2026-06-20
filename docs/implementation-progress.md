@@ -857,6 +857,10 @@ consumers need one stable machine-readable entrypoint for the whole run.
 stdout. The report records schema version, command, pass/fail state, output
 path, configured gates, failed fixture/input IDs, per-family pass/fail/skip
 counts, and the per-fixture report references that already existed.
+Each smoke report also includes a compact `artifact_summary`; for `eval smoke`
+and `analyze smoke` it indexes the stable `batch_report.json` path under
+`reports`, while `vectorize smoke` extends the same block with generated HTML
+review artifacts.
 Each smoke report also includes a `timing_summary` with case counts,
 measured/skipped counts, total, max, and average elapsed milliseconds, and
 render-call totals when the command has renderer-owned work to summarize.
