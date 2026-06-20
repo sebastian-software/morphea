@@ -861,6 +861,10 @@ Each smoke report also includes a compact `artifact_summary`; for `eval smoke`
 and `analyze smoke` it indexes the stable `batch_report.json` path under
 `reports`, while `vectorize smoke` extends the same block with generated HTML
 review artifacts.
+`fixtures check` and `fixtures qualitative-check` now also include compact
+`artifact_summary.reports` entries pointing at their own stable report paths, so
+deterministic and CI consumers can discover nested fixture-gate artifacts using
+the same shape as smoke, demo, and deterministic reports.
 Each smoke report also includes a `timing_summary` with case counts,
 measured/skipped counts, total, max, and average elapsed milliseconds, and
 render-call totals when the command has renderer-owned work to summarize.

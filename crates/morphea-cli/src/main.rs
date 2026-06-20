@@ -2701,6 +2701,10 @@ fn qualitative_review_report(
         "passed": passed,
         "manifest": &args.manifest,
         "report": &args.report,
+        "artifact_summary": single_report_artifact_summary(
+            "qualitative_check_report",
+            &args.report
+        ),
         "set_id": &set.set_id,
         "sample_count": set.samples.len(),
         "approved_sample_count": approved_sample_count,
@@ -2750,6 +2754,7 @@ fn fixture_drift_report(
         "fixtures": &args.fixtures,
         "generated_output": &args.generated_output,
         "report": &args.report,
+        "artifact_summary": single_report_artifact_summary("fixture_drift_report", &args.report),
         "fixture_count": fixture_count,
         "missing_files": &comparison.missing_files,
         "unexpected_files": &comparison.unexpected_files,
@@ -4072,6 +4077,15 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
 
 fn smoke_batch_report_path(output: &Path) -> PathBuf {
     output.join(SMOKE_BATCH_REPORT_FILE)
+}
+
+fn single_report_artifact_summary(report_key: &str, report_path: &Path) -> serde_json::Value {
+    let mut reports = serde_json::Map::new();
+    reports.insert(report_key.to_owned(), serde_json::json!(report_path));
+
+    let mut summary = serde_json::Map::new();
+    summary.insert("reports".to_owned(), serde_json::Value::Object(reports));
+    serde_json::Value::Object(summary)
 }
 
 fn smoke_batch_artifact_summary(batch_report: &Path) -> serde_json::Value {
@@ -10118,6 +10132,10 @@ mod tests {
         assert_eq!(report["producer"]["name"], CLI_REPORT_PRODUCER);
         assert_eq!(report["producer"]["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(report["passed"], false);
+        assert_eq!(
+            report["artifact_summary"]["reports"]["fixture_drift_report"],
+            "target/fixtures/check-report.json"
+        );
         assert_eq!(report["fixture_count"], 76);
         assert_eq!(report["missing_files"][0], "missing/source.svg");
     }
@@ -10140,6 +10158,10 @@ mod tests {
 
         assert_eq!(empty_report["kind"], QUALITATIVE_REVIEW_REPORT_KIND);
         assert_eq!(empty_report["passed"], true);
+        assert_eq!(
+            empty_report["artifact_summary"]["reports"]["qualitative_check_report"],
+            "target/fixtures/qualitative-check-report.json"
+        );
         assert_eq!(empty_report["sample_count"], 0);
         assert_eq!(empty_report["ready_for_release_gate"], false);
 
