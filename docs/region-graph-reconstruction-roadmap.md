@@ -251,8 +251,11 @@ Implemented in the current Rust workspace:
   packaging decisions from raster inputs.
 - `morphea analyze region-graph <input> --output <graph.json>` writes the
   current RegionGraph artifact.
-- `layer-cutout-circle-in-square` has been promoted into
-  `fixtures/golden/` as the first `region_graph_basic` Golden fixture with
+- `layer-cutout-circle-in-square`,
+  `layer-cutout-offset-circle-in-rectangle`,
+  `layer-cutout-ellipse-in-rectangle`, and
+  `layer-cutout-rectangle-in-rectangle` have been promoted into
+  `fixtures/golden/` as the first `region_graph_basic` Golden fixtures with
   current `manifest.json`, `ground_truth.json`, and `expected_metrics.json`.
 - Rust tests cover positive-region hole extraction, configured background
   handling, and cutout classification.
@@ -285,8 +288,8 @@ Optional extension work:
 
 - next, add RegionGraph evidence to vectorization/evaluation reports where it
   helps explain topology and packaging decisions;
-- expand `region_graph_basic` beyond the single promoted cutout seed after the
-  report integration has a stable artifact shape;
+- expand `region_graph_basic` beyond the current circle, ellipse, and rectangle
+  cutout seed after the report integration has a stable artifact shape;
 - add rendered-output or benchmark reporting only after RegionGraph evidence is
   visible in normal reports and the deterministic analyzer has more than one
   green fixture family;

@@ -2868,6 +2868,21 @@ impl PrimitiveFixtureSpec {
             ]
             .into_iter()
             .collect()
+        } else if self.fixture_id == "layer-cutout-rectangle-in-rectangle" {
+            [
+                ("outer_kind".to_owned(), serde_json::json!("rectangle")),
+                ("x".to_owned(), serde_json::json!(96.0)),
+                ("y".to_owned(), serde_json::json!(128.0)),
+                ("width".to_owned(), serde_json::json!(320.0)),
+                ("height".to_owned(), serde_json::json!(256.0)),
+                ("cutout_kind".to_owned(), serde_json::json!("rectangle")),
+                ("cutout_x".to_owned(), serde_json::json!(184.0)),
+                ("cutout_y".to_owned(), serde_json::json!(200.0)),
+                ("cutout_width".to_owned(), serde_json::json!(144.0)),
+                ("cutout_height".to_owned(), serde_json::json!(96.0)),
+            ]
+            .into_iter()
+            .collect()
         } else {
             Metadata::new()
         };
@@ -3493,6 +3508,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             primitive_kind: "compound_path",
             family: "region_graph_basic",
             svg_body: r##"  <path id="shape_000" fill="#1d4ed8" fill-rule="evenodd" d="M96 128 H416 V384 H96 Z M352 256 A96 64 0 1 0 160 256 A96 64 0 1 0 352 256 Z"/>"##,
+            palette: &["#1d4ed8"],
+            fill: Some("#1d4ed8"),
+            stroke: None,
+            connected_components: 1,
+            holes: 1,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-cutout-rectangle-in-rectangle",
+            title: "Rectangle Cutout in Rectangle",
+            primitive_kind: "compound_path",
+            family: "region_graph_basic",
+            svg_body: r##"  <path id="shape_000" fill="#1d4ed8" fill-rule="evenodd" d="M96 128 H416 V384 H96 Z M184 200 H328 V296 H184 Z"/>"##,
             palette: &["#1d4ed8"],
             fill: Some("#1d4ed8"),
             stroke: None,
@@ -5477,7 +5504,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 136);
+        assert_eq!(summary.fixture_count, 137);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());

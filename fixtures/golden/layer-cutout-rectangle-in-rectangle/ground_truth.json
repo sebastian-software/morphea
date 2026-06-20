@@ -1,0 +1,38 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "layer-cutout-rectangle-in-rectangle",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#1d4ed8"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "compound_path",
+      "expected_strategy": "region-graph-compound-path",
+      "params": {
+        "cutout_height": 96.0,
+        "cutout_kind": "rectangle",
+        "cutout_width": 144.0,
+        "cutout_x": 184.0,
+        "cutout_y": 200.0,
+        "height": 256.0,
+        "outer_kind": "rectangle",
+        "width": 320.0,
+        "x": 96.0,
+        "y": 128.0
+      },
+      "fill": "#1d4ed8",
+      "visible_mask": "masks/visible_shape_000.png"
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 1
+  },
+  "metadata": {}
+}

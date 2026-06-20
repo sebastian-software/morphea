@@ -46,6 +46,12 @@ struct RectCircleCutout {
     circle: Ellipse,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RectRectCutout {
+    rect: Rect,
+    cutout: Rect,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum ComponentPrimitive {
     Rectangle(Rect),
@@ -465,6 +471,11 @@ pub fn vectorize_visible_alpha_editable_with_options(
         return Ok(
             rect_circle_cutout_vectorization(width, height, fill, cutout)
                 .with_editability_metadata(),
+        );
+    }
+    if let Some(cutout) = detect_rect_with_rect_cutout(&mask, width, height) {
+        return Ok(
+            rect_rect_cutout_vectorization(width, height, fill, cutout).with_editability_metadata()
         );
     }
     if let Some(ring) = detect_concentric_circle_ring(&mask, width, height) {
@@ -2856,6 +2867,89 @@ fn rect_circle_cutout_scene_node(
     node
 }
 
+fn rect_rect_cutout_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    fill: [u8; 4],
+    cutout: RectRectCutout,
+) -> BaselineVectorization {
+    let element = rect_rect_cutout_element(fill, cutout);
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{element}</svg>
+"#,
+    );
+    BaselineVectorization {
+        svg,
+        path_count: 1,
+        node_count: 8,
+        scene_graph: scene_graph(
+            "editable_rect_rect_cutout",
+            vec![rect_rect_cutout_scene_node("node_000", cutout, None)],
+        ),
+    }
+}
+
+fn rect_rect_cutout_element(fill: [u8; 4], cutout: RectRectCutout) -> String {
+    format!(
+        r#"<path d="{}" fill="{}" fill-rule="evenodd"/>"#,
+        rect_rect_cutout_path_data(cutout),
+        rgba_to_css(fill),
+    )
+}
+
+fn rect_rect_cutout_path_data(cutout: RectRectCutout) -> String {
+    let rect = cutout.rect;
+    let hole = cutout.cutout;
+    format!(
+        "M {} {} H {} V {} H {} Z M {} {} H {} V {} H {} Z",
+        format_number(f64::from(rect.x)),
+        format_number(f64::from(rect.y)),
+        format_number(f64::from(rect.x + rect.width)),
+        format_number(f64::from(rect.y + rect.height)),
+        format_number(f64::from(rect.x)),
+        format_number(f64::from(hole.x)),
+        format_number(f64::from(hole.y)),
+        format_number(f64::from(hole.x + hole.width)),
+        format_number(f64::from(hole.y + hole.height)),
+        format_number(f64::from(hole.x)),
+    )
+}
+
+fn rect_rect_cutout_scene_node(
+    node_id: &str,
+    cutout: RectRectCutout,
+    parent_group: Option<&str>,
+) -> SceneNode {
+    let rect = cutout.rect;
+    let hole = cutout.cutout;
+    let mut node = scene_node_with_metadata(
+        node_id,
+        "compound_path",
+        [
+            ("outer_shape", serde_json::json!("rectangle")),
+            ("negative_shape_hint", serde_json::json!("rectangle")),
+            ("cutout_count", serde_json::json!(1)),
+            ("construction", serde_json::json!("compound_path_evenodd")),
+            ("x", serde_json::json!(rect.x)),
+            ("y", serde_json::json!(rect.y)),
+            ("width", serde_json::json!(rect.width)),
+            ("height", serde_json::json!(rect.height)),
+            ("cutout_x", serde_json::json!(hole.x)),
+            ("cutout_y", serde_json::json!(hole.y)),
+            ("cutout_width", serde_json::json!(hole.width)),
+            ("cutout_height", serde_json::json!(hole.height)),
+            (
+                "rejected_alternative",
+                serde_json::json!(BACKGROUND_OVERLAY_CUTOUT_ALTERNATIVE),
+            ),
+        ],
+    );
+    if let Some(parent_group) = parent_group {
+        node.parent_group = Some(parent_group.to_owned());
+    }
+    node
+}
+
 fn ellipse_behind_rectangle_occlusion_vectorization(
     canvas_width: u32,
     canvas_height: u32,
@@ -4580,6 +4674,35 @@ fn detect_rect_with_circle_cutout(
     rect_circle_cutout_matches_mask(mask, width, height, cutout).then_some(cutout)
 }
 
+fn detect_rect_with_rect_cutout(mask: &[u8], width: u32, height: u32) -> Option<RectRectCutout> {
+    let (rect, visible) = visible_bounding_rect(mask, width, height)?;
+    if rect.width < 16 || rect.height < 16 {
+        return None;
+    }
+    let rect_area = u64::from(rect.width) * u64::from(rect.height);
+    if visible >= rect_area {
+        return None;
+    }
+    let visible_ratio = visible as f64 / rect_area as f64;
+    if visible_ratio < 0.65 {
+        return None;
+    }
+
+    let holes = off_components_in_rect(mask, width, height, rect)
+        .into_iter()
+        .filter(|component| !component.touches_rect_border)
+        .collect::<Vec<_>>();
+    let [hole] = holes.as_slice() else {
+        return None;
+    };
+    let cutout_rect = rect_from_off_component(hole)?;
+    let cutout = RectRectCutout {
+        rect,
+        cutout: cutout_rect,
+    };
+    rect_rect_cutout_matches_mask(mask, width, height, cutout).then_some(cutout)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct OffComponent {
     rect: Rect,
@@ -4693,6 +4816,15 @@ fn ellipse_from_off_component(component: &OffComponent) -> Option<Ellipse> {
     })
 }
 
+fn rect_from_off_component(component: &OffComponent) -> Option<Rect> {
+    let rect = component.rect;
+    if rect.width < 4 || rect.height < 4 {
+        return None;
+    }
+    let fill_ratio = component.pixel_count as f64 / f64::from(rect.width * rect.height);
+    (fill_ratio >= 0.96).then_some(rect)
+}
+
 fn rect_circle_cutout_matches_mask(
     mask: &[u8],
     width: u32,
@@ -4720,6 +4852,38 @@ fn rect_circle_cutout_matches_mask(
     }
 
     union > 0 && mismatches as f64 / union as f64 <= 0.09
+}
+
+fn rect_rect_cutout_matches_mask(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    cutout: RectRectCutout,
+) -> bool {
+    let mut mismatches = 0_u64;
+    let mut union = 0_u64;
+    for y in 0..height {
+        for x in 0..width {
+            let actual = is_on(mask, width, height, x, y);
+            let inside_rect = x >= cutout.rect.x
+                && y >= cutout.rect.y
+                && x < cutout.rect.x + cutout.rect.width
+                && y < cutout.rect.y + cutout.rect.height;
+            let inside_cutout = x >= cutout.cutout.x
+                && y >= cutout.cutout.y
+                && x < cutout.cutout.x + cutout.cutout.width
+                && y < cutout.cutout.y + cutout.cutout.height;
+            let expected = inside_rect && !inside_cutout;
+            if actual || expected {
+                union += 1;
+            }
+            if actual != expected {
+                mismatches += 1;
+            }
+        }
+    }
+
+    union > 0 && mismatches as f64 / union as f64 <= 0.01
 }
 
 fn detect_rectangle_behind_ellipse_overlay(
@@ -7988,6 +8152,68 @@ mod tests {
             vectorization.scene_graph.nodes[0]
                 .metadata
                 .contains_key("cutout_ry")
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["rejected_alternative"],
+            BACKGROUND_OVERLAY_CUTOUT_ALTERNATIVE
+        );
+        assert!(vectorization.svg.contains("fill-rule=\"evenodd\""));
+    }
+
+    #[test]
+    fn detects_rectangle_with_rectangle_cutout_as_compound_path() {
+        let width = 128;
+        let height = 112;
+        let rect = Rect {
+            x: 16,
+            y: 20,
+            width: 96,
+            height: 72,
+        };
+        let hole = Rect {
+            x: 50,
+            y: 42,
+            width: 34,
+            height: 28,
+        };
+        let mask: Vec<u8> = (0..height)
+            .flat_map(|y| {
+                (0..width).map(move |x| {
+                    let inside_rect = x >= rect.x
+                        && y >= rect.y
+                        && x < rect.x + rect.width
+                        && y < rect.y + rect.height;
+                    let inside_hole = x >= hole.x
+                        && y >= hole.y
+                        && x < hole.x + hole.width
+                        && y < hole.y + hole.height;
+                    if inside_rect && !inside_hole { 255 } else { 0 }
+                })
+            })
+            .collect();
+
+        let detected = detect_rect_with_rect_cutout(&mask, width, height).unwrap();
+        assert_eq!(detected.rect, rect);
+        assert_eq!(detected.cutout, hole);
+
+        let vectorization =
+            rect_rect_cutout_vectorization(width, height, [29, 78, 216, 255], detected);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_rect_rect_cutout"
+        );
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "compound_path");
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["negative_shape_hint"],
+            "rectangle"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["cutout_count"],
+            serde_json::json!(1)
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["cutout_width"],
+            serde_json::json!(hole.width)
         );
         assert_eq!(
             vectorization.scene_graph.nodes[0].metadata["rejected_alternative"],
