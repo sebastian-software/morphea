@@ -3646,6 +3646,7 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
     let same_color_ambiguity_summary =
         smoke_same_color_ambiguity_summary(&same_color_ambiguity_records);
     let export_equivalence_summary = smoke_export_equivalence_summary(&export_equivalence_records);
+    let compatibility_summary = smoke_compatibility_summary(args.profile, &compatibility_records);
     let review_index = write_vectorize_smoke_index(
         &args.output,
         args.profile,
@@ -3654,6 +3655,7 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
             batch_report: &batch_report,
             compatibility_sample: &compatibility_sample,
             compatibility_sample_summary: &compatibility_sample_summary,
+            compatibility_summary: &compatibility_summary,
             demo_gallery: &demo_gallery,
             demo_gallery_summary: &demo_gallery_summary,
             family_summary: &family_summary,
@@ -3704,7 +3706,7 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
         "min_same_color_ambiguity_recovery": min_same_color_ambiguity_recovery,
         "family_summary": family_summary,
         "gate_summary": gate_summary,
-        "compatibility_summary": smoke_compatibility_summary(args.profile, &compatibility_records),
+        "compatibility_summary": compatibility_summary,
         "construction_summary": smoke_construction_summary(&batch_construction_decisions),
         "amodal_summary": amodal_summary,
         "layer_order_summary": layer_order_summary,
@@ -5196,6 +5198,7 @@ struct VectorizeSmokeIndexArtifacts<'a> {
     batch_report: &'a Path,
     compatibility_sample: &'a Path,
     compatibility_sample_summary: &'a serde_json::Value,
+    compatibility_summary: &'a serde_json::Value,
     demo_gallery: &'a Path,
     demo_gallery_summary: &'a serde_json::Value,
     family_summary: &'a [serde_json::Value],
@@ -5279,6 +5282,13 @@ h1 { font-size: 24px; margin: 0 0 6px; }
 .gate-summary th, .gate-summary td { border-top: 1px solid #edf1f5; padding: 5px 6px; }
 .gate-summary td { font-variant-numeric: tabular-nums; }
 .gate-summary tr.failed td:first-child { color: #991b1b; font-weight: 650; }
+.compatibility-summary { margin: 0 0 14px; border: 1px solid #d8e1ec; background: #fff; border-radius: 6px; padding: 10px 12px; }
+.compatibility-summary summary { cursor: pointer; font-size: 13px; font-weight: 650; }
+.compatibility-summary table { width: 100%; margin-top: 9px; border-collapse: collapse; font-size: 12px; }
+.compatibility-summary th { text-align: left; color: #667386; font-weight: 650; }
+.compatibility-summary th, .compatibility-summary td { border-top: 1px solid #edf1f5; padding: 5px 6px; }
+.compatibility-summary td { font-variant-numeric: tabular-nums; }
+.compatibility-summary tr.failed td:first-child { color: #991b1b; font-weight: 650; }
 .reconstruction-summary { margin: 0 0 14px; border: 1px solid #d8e1ec; background: #fff; border-radius: 6px; padding: 10px 12px; }
 .reconstruction-summary summary { cursor: pointer; font-size: 13px; font-weight: 650; }
 .reconstruction-summary table { width: 100%; margin-top: 9px; border-collapse: collapse; font-size: 12px; }
@@ -5408,6 +5418,7 @@ h1 { font-size: 24px; margin: 0 0 6px; }
     }
     push_vectorize_family_summary(&mut html, artifacts.family_summary);
     push_vectorize_gate_summary(&mut html, artifacts.gate_summary);
+    push_vectorize_compatibility_summary(&mut html, artifacts.compatibility_summary);
     push_vectorize_reconstruction_summary(&mut html, &artifacts);
     push_vectorize_timing_summary(&mut html, artifacts.timing_summary);
     html.push_str("<section class=\"links\" aria-label=\"Smoke artifacts\">\n");
@@ -5538,6 +5549,70 @@ fn push_vectorize_gate_summary(html: &mut String, gate_summary: &serde_json::Val
             )),
             escape_html(&deterministic_report_display_value(
                 check.get("skipped_count")
+            ))
+        ));
+    }
+    html.push_str("</tbody></table>\n</details>\n");
+}
+
+fn push_vectorize_compatibility_summary(
+    html: &mut String,
+    compatibility_summary: &serde_json::Value,
+) {
+    let Some(checks) = compatibility_summary
+        .get("checks")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return;
+    };
+    if checks.is_empty() {
+        return;
+    }
+
+    html.push_str(&format!(
+        "<details class=\"compatibility-summary\" open><summary>SVG compatibility: {} / {} cases, {} failed, {} skipped</summary>\n",
+        escape_html(&deterministic_report_display_value(
+            compatibility_summary.get("passed_count")
+        )),
+        escape_html(&deterministic_report_display_value(
+            compatibility_summary.get("case_count")
+        )),
+        escape_html(&deterministic_report_display_value(
+            compatibility_summary.get("failed_count")
+        )),
+        escape_html(&deterministic_report_display_value(
+            compatibility_summary.get("skipped_count")
+        ))
+    ));
+    html.push_str(
+        "<table><thead><tr><th>check</th><th>passed</th><th>failed</th><th>issues</th></tr></thead><tbody>\n",
+    );
+    for check in checks {
+        let name = check
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("unknown");
+        let failed_count = check
+            .get("failed_count")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0);
+        let row_class = if failed_count > 0 {
+            " class=\"failed\""
+        } else {
+            ""
+        };
+        html.push_str(&format!(
+            "<tr{}><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>\n",
+            row_class,
+            escape_html(name),
+            escape_html(&deterministic_report_display_value(
+                check.get("passed_count")
+            )),
+            escape_html(&deterministic_report_display_value(
+                check.get("failed_count")
+            )),
+            escape_html(&deterministic_report_display_value(
+                check.get("issue_count")
             ))
         ));
     }
@@ -9786,6 +9861,26 @@ mod tests {
             "passed_count": 24,
             "failed_count": 0,
         });
+        let compatibility_summary = serde_json::json!({
+            "case_count": 217,
+            "passed_count": 207,
+            "failed_count": 0,
+            "skipped_count": 10,
+            "checks": [
+                {
+                    "name": "svg_root",
+                    "passed_count": 207,
+                    "failed_count": 0,
+                    "issue_count": 0,
+                },
+                {
+                    "name": "no_script",
+                    "passed_count": 207,
+                    "failed_count": 0,
+                    "issue_count": 0,
+                },
+            ],
+        });
         let demo_gallery_summary = serde_json::json!({
             "available_sample_count": 217,
             "selected_sample_count": 30,
@@ -9886,6 +9981,7 @@ mod tests {
                 batch_report: &batch_report,
                 compatibility_sample: &compatibility_sample,
                 compatibility_sample_summary: &compatibility_sample_summary,
+                compatibility_summary: &compatibility_summary,
                 demo_gallery: &demo_gallery,
                 demo_gallery_summary: &demo_gallery_summary,
                 family_summary: &family_summary,
@@ -9937,6 +10033,9 @@ mod tests {
         assert!(html.contains(
             "<tr><td>render_pixel_error</td><td>217</td><td>217</td><td>0</td><td>10</td></tr>"
         ));
+        assert!(html.contains("SVG compatibility: 207 / 217 cases, 0 failed, 10 skipped"));
+        assert!(html.contains("<tr><td>svg_root</td><td>207</td><td>0</td><td>0</td></tr>"));
+        assert!(html.contains("<tr><td>no_script</td><td>207</td><td>0</td><td>0</td></tr>"));
         assert!(html.contains("Reconstruction and policy health"));
         assert!(
             html.contains("<tr><td>primitive recovery</td><td>6</td><td>6</td><td>0</td></tr>")
@@ -9975,6 +10074,26 @@ mod tests {
             "shown_sample_count": 2,
             "passed_count": 1,
             "failed_count": 1,
+        });
+        let compatibility_summary = serde_json::json!({
+            "case_count": 2,
+            "passed_count": 1,
+            "failed_count": 1,
+            "skipped_count": 0,
+            "checks": [
+                {
+                    "name": "svg_root",
+                    "passed_count": 2,
+                    "failed_count": 0,
+                    "issue_count": 0,
+                },
+                {
+                    "name": "no_script",
+                    "passed_count": 1,
+                    "failed_count": 1,
+                    "issue_count": 1,
+                },
+            ],
         });
         let demo_gallery_summary = serde_json::json!({
             "available_sample_count": 2,
@@ -10069,6 +10188,7 @@ mod tests {
                 batch_report: &batch_report,
                 compatibility_sample: &compatibility_sample,
                 compatibility_sample_summary: &compatibility_sample_summary,
+                compatibility_summary: &compatibility_summary,
                 demo_gallery: &demo_gallery,
                 demo_gallery_summary: &demo_gallery_summary,
                 family_summary: &family_summary,
@@ -10101,6 +10221,10 @@ mod tests {
         assert!(html.contains("<dt>gate failed</dt><dd>1</dd>"));
         assert!(html.contains(
             "<tr class=\"failed\"><td>compatibility</td><td>2</td><td>1</td><td>1</td><td>0</td></tr>"
+        ));
+        assert!(html.contains("SVG compatibility: 1 / 2 cases, 1 failed, 0 skipped"));
+        assert!(html.contains(
+            "<tr class=\"failed\"><td>no_script</td><td>1</td><td>1</td><td>1</td></tr>"
         ));
         assert!(html.contains(
             "<tr class=\"failed\"><td>primitive recovery</td><td>1</td><td>2</td><td>1</td></tr>"

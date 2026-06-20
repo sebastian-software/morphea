@@ -1081,6 +1081,12 @@ export-equivalence, same-color export-policy, and same-color split-candidate
 recovery. Reviewers can see the same top-level health that drives
 `demo_summary.json` without opening the machine-readable report first.
 
+Current status update: the vectorize smoke `index.html` review entry point now
+also shows batch-level SVG compatibility totals and per-check pass/fail/issue
+counts. Reviewers can distinguish full-batch export compatibility health from
+the smaller manual `compatibility_sample.html` slice without opening
+`batch_report.json`.
+
 Current status update: the vectorize compatibility sample now links each
 embedded SVG to its paired `report.json`, so compatibility failures can be
 inspected from the HTML artifact without manually reconstructing the per-case
