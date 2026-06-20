@@ -3263,7 +3263,10 @@ impl PrimitiveFixtureSpec {
                     degradation: Some(RasterDegradation::BoxBlurred { radius: 1 }),
                 },
             ]
-        } else if self.fixture_id == "degradation-compression-circle" {
+        } else if matches!(
+            self.fixture_id,
+            "degradation-compression-circle" | "degradation-compression-ellipse"
+        ) {
             vec![
                 FixtureRasterInput {
                     path: "input-512.png",
@@ -3308,7 +3311,10 @@ impl PrimitiveFixtureSpec {
                     degradation: Some(RasterDegradation::Noisy { amplitude: 4 }),
                 },
             ]
-        } else if self.fixture_id == "degradation-palette-circle" {
+        } else if matches!(
+            self.fixture_id,
+            "degradation-palette-circle" | "degradation-palette-ellipse"
+        ) {
             vec![
                 FixtureRasterInput {
                     path: "input-512.png",
@@ -4378,6 +4384,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "degradation-compression-ellipse",
+            title: "JPEG-Compressed Ellipse Degradation",
+            primitive_kind: "ellipse",
+            family: "degradation",
+            svg_body: r##"  <ellipse id="shape_000" cx="256" cy="256" rx="168" ry="104" fill="#7c3aed"/>"##,
+            palette: &["#7c3aed"],
+            fill: Some("#7c3aed"),
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "degradation-lowres-circle",
             title: "Low-Resolution Circle Degradation",
             primitive_kind: "circle",
@@ -4431,6 +4449,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             primitive_kind: "circle",
             family: "degradation",
             svg_body: r##"  <circle id="shape_000" cx="256" cy="256" r="144" fill="#2e7d32"/>"##,
+            palette: &["#2e7d32"],
+            fill: Some("#2e7d32"),
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "degradation-palette-ellipse",
+            title: "Palette-Reduced Ellipse Degradation",
+            primitive_kind: "ellipse",
+            family: "degradation",
+            svg_body: r##"  <ellipse id="shape_000" cx="256" cy="256" rx="168" ry="104" fill="#2e7d32"/>"##,
             palette: &["#2e7d32"],
             fill: Some("#2e7d32"),
             stroke: None,
@@ -5264,7 +5294,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 120);
+        assert_eq!(summary.fixture_count, 122);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
@@ -5275,6 +5305,10 @@ mod tests {
 
         assert!(
             dir.join("degradation-compression-circle/input-compressed-128.png")
+                .exists()
+        );
+        assert!(
+            dir.join("degradation-compression-ellipse/input-compressed-128.png")
                 .exists()
         );
         assert!(
@@ -5292,6 +5326,10 @@ mod tests {
         );
         assert!(
             dir.join("degradation-palette-circle/input-palette-128.png")
+                .exists()
+        );
+        assert!(
+            dir.join("degradation-palette-ellipse/input-palette-128.png")
                 .exists()
         );
         assert!(
