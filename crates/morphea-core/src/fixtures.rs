@@ -5117,6 +5117,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "stroke-checkmark-round-join",
+            title: "Checkmark Round-Join Stroke",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M128 288 L224 368 L384 144" fill="none" stroke="#0969da" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>"##,
+            palette: &["#0969da"],
+            fill: None,
+            stroke: Some("#0969da"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "stroke-polyline-l-round-join",
             title: "L-Shaped Round-Join Stroke Polyline",
             primitive_kind: "centerline_stroke",
@@ -5465,7 +5477,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 135);
+        assert_eq!(summary.fixture_count, 136);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());

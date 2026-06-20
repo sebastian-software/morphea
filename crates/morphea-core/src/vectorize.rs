@@ -4303,10 +4303,19 @@ fn round_join_polyline_template_points(rect: Rect, radius: f64) -> Vec<Vec<(f64,
     let top = f64::from(rect.y) + radius;
     let middle = f64::from(rect.y) + rect_height / 2.0;
     let bottom = f64::from(rect.y + rect.height) - radius;
+    let inner_width = right - left;
+    let inner_height = bottom - top;
+    let checkmark_knee_x = left + inner_width * 0.375;
+    let checkmark_start_y = top + inner_height * 0.64;
 
     vec![
         vec![(left, bottom), (center, top), (right, bottom)],
         vec![(left, top), (center, bottom), (right, top)],
+        vec![
+            (left, checkmark_start_y),
+            (checkmark_knee_x, bottom),
+            (right, top),
+        ],
         vec![(left, top), (left, bottom), (right, bottom)],
         vec![(left, top), (right, top), (right, bottom)],
         vec![
@@ -7760,6 +7769,10 @@ mod tests {
             ],
             width: 36.0,
         };
+        let checkmark_stroke = PolylineStroke {
+            points: vec![(128.0, 288.0), (224.0, 368.0), (384.0, 144.0)],
+            width: 36.0,
+        };
 
         for (name, stroke) in [
             ("l", &l_stroke),
@@ -7767,6 +7780,7 @@ mod tests {
             ("u", &u_stroke),
             ("c", &c_stroke),
             ("inverted-u", &inverted_u_stroke),
+            ("checkmark", &checkmark_stroke),
         ] {
             let mask = polyline_stroke_mask(width, height, stroke);
             let detected = detect_round_join_polyline_stroke(&mask, width, height)
