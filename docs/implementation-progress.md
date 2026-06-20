@@ -1386,6 +1386,12 @@ artifacts (`index.html`, `compatibility_sample.html`, and `demo_gallery.html`).
 API consumers can now discover stable report entry points without traversing
 the phase array first.
 
+Current status update: `deterministic_test_report.html` now renders that
+top-level `artifact_summary` as a compact artifact-index link strip above the
+phase table. Reviewers can jump to the deterministic JSON/HTML reports, fixture
+and smoke reports, review index, compatibility sample, or demo gallery without
+finding the matching phase row first.
+
 ### Should the current CI path include clippy and generated fixtures?
 
 Yes. The GitHub Actions smoke workflow is now the authoritative cheap gate for

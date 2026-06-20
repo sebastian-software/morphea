@@ -1313,6 +1313,7 @@ fn deterministic_test_html_report(report: &serde_json::Value) -> String {
     let sample_count = qualitative_release_gate.and_then(|gate| gate.get("sample_count"));
     let missing_artifact_count =
         qualitative_release_gate.and_then(|gate| gate.get("missing_artifact_count"));
+    let artifact_summary = report.get("artifact_summary");
     let phase_summary = report.get("phase_summary");
     let compatibility_sample_summary = deterministic_report_compatibility_sample_summary(report);
     let demo_gallery_summary = deterministic_report_demo_gallery_summary(report);
@@ -1456,6 +1457,7 @@ a:hover { text-decoration: underline; }
         deterministic_demo_family_count(demo_gallery_summary),
     );
     html.push_str("</section>\n");
+    push_report_artifact_summary(&mut html, output, artifact_summary);
     push_report_demo_family_chips(&mut html, demo_gallery_summary);
     push_report_demo_sample_decision_chips(&mut html, demo_gallery_summary);
     html.push_str("<table>\n<thead><tr><th>phase</th><th>status</th><th class=\"num\">elapsed ms</th><th>timing</th><th class=\"num\">fixtures</th><th class=\"num\">inputs</th><th class=\"num\">families</th><th>failed cases</th><th class=\"num\">failed gates</th><th>compatibility</th><th>construction</th><th>recovery</th><th>reconstruction</th><th>same color</th><th>gate checks</th><th>artifacts</th></tr></thead>\n<tbody>\n");
@@ -2161,6 +2163,60 @@ fn push_report_link(
         escape_html(&href),
         escape_html(label)
     ));
+}
+
+fn push_report_artifact_summary(
+    html: &mut String,
+    output: &str,
+    artifact_summary: Option<&serde_json::Value>,
+) {
+    let Some(artifact_summary) = artifact_summary else {
+        return;
+    };
+    let has_reports = artifact_summary
+        .get("reports")
+        .and_then(serde_json::Value::as_object)
+        .is_some_and(|reports| !reports.is_empty());
+    let has_html_artifacts = artifact_summary
+        .get("html_artifacts")
+        .and_then(serde_json::Value::as_object)
+        .is_some_and(|artifacts| !artifacts.is_empty());
+    if !has_reports && !has_html_artifacts {
+        return;
+    }
+
+    html.push_str("<section class=\"family-strip\" aria-label=\"Artifact index\">\n");
+    push_report_artifact_group_links(html, output, artifact_summary.get("reports"), "report");
+    push_report_artifact_group_links(
+        html,
+        output,
+        artifact_summary.get("html_artifacts"),
+        "artifact",
+    );
+    html.push_str("</section>\n");
+}
+
+fn push_report_artifact_group_links(
+    html: &mut String,
+    output: &str,
+    group: Option<&serde_json::Value>,
+    suffix: &str,
+) {
+    let Some(group) = group.and_then(serde_json::Value::as_object) else {
+        return;
+    };
+    for (key, target) in group {
+        let Some(target) = target.as_str() else {
+            continue;
+        };
+        let href = deterministic_report_relative_link(output, target);
+        let label = format!("{} {suffix}", key.replace('_', " "));
+        html.push_str(&format!(
+            "<a class=\"family-chip\" href=\"{}\">{}</a>\n",
+            escape_html(&href),
+            escape_html(&label)
+        ));
+    }
 }
 
 fn push_report_review_index_summary(html: &mut String, summary: Option<&serde_json::Value>) {
@@ -9897,6 +9953,20 @@ mod tests {
                 "failed_count": 1,
                 "failed_phases": ["eval_baseline_smoke"],
             },
+            "artifact_summary": {
+                "reports": {
+                    "deterministic_json": "target/test/deterministic/deterministic_test_report.json",
+                    "deterministic_html": "target/test/deterministic/deterministic_test_report.html",
+                    "fixtures_check": "target/test/deterministic/fixtures/check-report.json",
+                    "eval_baseline_smoke": "target/test/deterministic/eval-baseline-smoke/batch_report.json",
+                    "vectorize_editable_smoke": "target/test/deterministic/vectorize-editable-smoke/batch_report.json",
+                },
+                "html_artifacts": {
+                    "vectorize_review_index": "target/test/deterministic/vectorize-editable-smoke/index.html",
+                    "compatibility_sample": "target/test/deterministic/vectorize-editable-smoke/compatibility_sample.html",
+                    "demo_gallery": "target/test/deterministic/vectorize-editable-smoke/demo_gallery.html",
+                },
+            },
             "phases": [
                 {
                     "name": "fixtures_check",
@@ -10004,6 +10074,13 @@ mod tests {
         assert!(html.contains("construction foreground_circle: 1"));
         assert!(html.contains("construction polygon: 1"));
         assert!(html.contains("failed gate render_pixel_error: 1"));
+        assert!(html.contains("aria-label=\"Artifact index\""));
+        assert!(html.contains("href=\"deterministic_test_report.json\""));
+        assert!(html.contains(">deterministic json report</a>"));
+        assert!(html.contains("href=\"deterministic_test_report.html\""));
+        assert!(html.contains(">deterministic html report</a>"));
+        assert!(html.contains(">fixtures check report</a>"));
+        assert!(html.contains(">vectorize review index artifact</a>"));
         assert!(html.contains("href=\"fixtures/check-report.json\""));
         assert!(html.contains("href=\"eval-baseline-smoke/batch_report.json\""));
         assert!(html.contains("href=\"vectorize-editable-smoke/index.html\""));
