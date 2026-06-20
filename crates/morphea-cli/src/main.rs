@@ -559,6 +559,7 @@ fn demo_html_stdout_summary(
         "demo_summary": summary_path
             .map(|path| serde_json::json!(path))
             .unwrap_or(serde_json::Value::Null),
+        "artifact_summary": demo_html_artifact_summary(report, summary_path),
         "review_index": report_value(report, "review_index"),
         "review_index_summary": compact_review_index_stdout_summary(
             report.get("review_index_summary")
@@ -611,6 +612,29 @@ fn demo_html_stdout_summary(
         }
     }
     summary
+}
+
+fn demo_html_artifact_summary(
+    report: &serde_json::Value,
+    summary_path: Option<&Path>,
+) -> serde_json::Value {
+    let mut reports = serde_json::Map::new();
+    if let Some(path) = summary_path {
+        reports.insert("demo_summary".to_owned(), serde_json::json!(path));
+    }
+    reports.insert(
+        "batch_report".to_owned(),
+        report_value(report, "batch_report"),
+    );
+
+    serde_json::json!({
+        "reports": reports,
+        "html_artifacts": {
+            "review_index": report_value(report, "review_index"),
+            "compatibility_sample": report_value(report, "compatibility_sample"),
+            "demo_gallery": report_value(report, "demo_gallery"),
+        },
+    })
 }
 
 fn write_demo_html_summary(path: &Path, summary: &serde_json::Value) -> anyhow::Result<()> {
@@ -8652,6 +8676,26 @@ mod tests {
         assert_eq!(
             summary["demo_summary"],
             "target/demo/html/demo_summary.json"
+        );
+        assert_eq!(
+            summary["artifact_summary"]["reports"]["demo_summary"],
+            "target/demo/html/demo_summary.json"
+        );
+        assert_eq!(
+            summary["artifact_summary"]["reports"]["batch_report"],
+            "target/demo/html/batch_report.json"
+        );
+        assert_eq!(
+            summary["artifact_summary"]["html_artifacts"]["review_index"],
+            "target/demo/html/index.html"
+        );
+        assert_eq!(
+            summary["artifact_summary"]["html_artifacts"]["compatibility_sample"],
+            "target/demo/html/compatibility_sample.html"
+        );
+        assert_eq!(
+            summary["artifact_summary"]["html_artifacts"]["demo_gallery"],
+            "target/demo/html/demo_gallery.html"
         );
         assert_eq!(summary["review_index"], "target/demo/html/index.html");
         assert_eq!(

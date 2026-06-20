@@ -1043,6 +1043,13 @@ product-through summary to `demo_summary.json` beside `index.html`,
 gives product and automation consumers a stable small JSON entry point without
 having to parse stdout or the full smoke batch report.
 
+Current status update: `demo_summary.json` now includes a compact
+`artifact_summary` that groups the small summary and full batch report under
+`reports`, and the HTML review, compatibility sample, and gallery under
+`html_artifacts`. Product and automation consumers can discover the generated
+demo entry points from one stable block instead of reading individual top-level
+path fields.
+
 Current status update: `demo_summary.json` now carries the same stable
 `schema_version`, `kind`, `engine_version`, and CLI `producer` provenance fields
 used by the other machine-readable report artifacts. This makes the product

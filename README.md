@@ -214,9 +214,10 @@ smoke-gated artifact links, writes `target/demo/html/demo_summary.json` as the
 compact schema-versioned product-through summary with engine/producer
 provenance, review-index context, family, gate, construction, compatibility,
 core recovery, reconstruction, export-equivalence, and same-color policy
-summaries, compatibility-sample counts, and demo-gallery counts, and prints a
-compact stdout summary containing the key artifact links and top-level counts;
-a standalone interactive review UI remains later product work. `test deterministic`
+summaries, compatibility-sample counts, demo-gallery counts, and a compact
+artifact index, and prints a compact stdout summary containing the key artifact
+links and top-level counts; a standalone interactive review UI remains later
+product work. `test deterministic`
 bundles fixture drift checking, qualitative manifest checking,
 baseline eval smoke, analyze smoke, and editable vectorize smoke behind one
 deterministic local/product verification command and writes
