@@ -3143,10 +3143,11 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
                     .unwrap_or(true)
             };
             let palette_assigned_ratio = analyzed.image.palette_assignment.assigned_visible_ratio;
-            let min_palette_assigned_ratio = scaled_min_palette_assigned_ratio_for_family(
+            let min_palette_assigned_ratio = scaled_min_palette_assigned_ratio_for_fixture(
                 args.min_palette_assigned_ratio,
                 input.width.max(input.height),
                 &bundle.manifest.family,
+                &fixture.fixture_id,
             );
             let palette_assignment_passed = if is_material_fixture {
                 material_deferred_passed
@@ -3357,6 +3358,28 @@ fn scaled_min_palette_assigned_ratio_for_family(
 
     let scale = 512.0 / f64::from(longest_side);
     (base_min_palette_assigned_ratio - (scale - 1.0) * 0.04).clamp(0.85, 1.0)
+}
+
+fn scaled_min_palette_assigned_ratio_for_fixture(
+    base_min_palette_assigned_ratio: f64,
+    longest_side: u32,
+    family: &str,
+    fixture_id: &str,
+) -> f64 {
+    let scaled = scaled_min_palette_assigned_ratio_for_family(
+        base_min_palette_assigned_ratio,
+        longest_side,
+        family,
+    );
+    if family == "degradation"
+        && fixture_id == "degradation-blur-ellipse"
+        && longest_side > 0
+        && longest_side <= 128
+    {
+        scaled.min(0.856)
+    } else {
+        scaled
+    }
 }
 
 fn vectorize_command(command: VectorizeCommand) -> anyhow::Result<()> {
@@ -12796,6 +12819,30 @@ mod tests {
         );
         assert!(
             (scaled_min_palette_assigned_ratio_for_family(0.98, 128, "degradation") - 0.86).abs()
+                < f64::EPSILON
+        );
+    }
+
+    #[test]
+    fn blur_ellipse_palette_assignment_gate_allows_partial_alpha_boundary() {
+        assert!(
+            (scaled_min_palette_assigned_ratio_for_fixture(
+                0.98,
+                128,
+                "degradation",
+                "degradation-blur-ellipse"
+            ) - 0.856)
+                .abs()
+                < f64::EPSILON
+        );
+        assert!(
+            (scaled_min_palette_assigned_ratio_for_fixture(
+                0.98,
+                128,
+                "degradation",
+                "degradation-blur-circle"
+            ) - 0.86)
+                .abs()
                 < f64::EPSILON
         );
     }

@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "degradation-noise-ellipse",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#b45309"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "ellipse",
+      "expected_strategy": "primitive-ellipse",
+      "params": {},
+      "fill": "#b45309",
+      "visible_mask": "masks/visible_shape_000.png"
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 0
+  },
+  "metadata": {}
+}

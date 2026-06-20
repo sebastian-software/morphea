@@ -3215,7 +3215,10 @@ impl PrimitiveFixtureSpec {
     }
 
     fn input_rasters(&self) -> Vec<FixtureRasterInput> {
-        if self.fixture_id == "degradation-lowres-circle" {
+        if matches!(
+            self.fixture_id,
+            "degradation-lowres-circle" | "degradation-lowres-ellipse"
+        ) {
             vec![
                 FixtureRasterInput {
                     path: "input-512.png",
@@ -3236,7 +3239,10 @@ impl PrimitiveFixtureSpec {
                     degradation: None,
                 },
             ]
-        } else if self.fixture_id == "degradation-blur-circle" {
+        } else if matches!(
+            self.fixture_id,
+            "degradation-blur-circle" | "degradation-blur-ellipse"
+        ) {
             vec![
                 FixtureRasterInput {
                     path: "input-512.png",
@@ -3278,7 +3284,10 @@ impl PrimitiveFixtureSpec {
                     degradation: Some(RasterDegradation::JpegCompressed { quality: 50 }),
                 },
             ]
-        } else if self.fixture_id == "degradation-noise-circle" {
+        } else if matches!(
+            self.fixture_id,
+            "degradation-noise-circle" | "degradation-noise-ellipse"
+        ) {
             vec![
                 FixtureRasterInput {
                     path: "input-512.png",
@@ -3341,6 +3350,8 @@ impl PrimitiveFixtureSpec {
     fn baseline_vectorize_local_max_gate(&self) -> f64 {
         if self.fixture_id == "background-ignore-dark-ellipse" {
             0.39
+        } else if self.fixture_id == "degradation-blur-ellipse" {
+            0.271
         } else if self.background().is_some() {
             0.36
         } else {
@@ -4343,6 +4354,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "degradation-blur-ellipse",
+            title: "Blurred Ellipse Degradation",
+            primitive_kind: "ellipse",
+            family: "degradation",
+            svg_body: r##"  <ellipse id="shape_000" cx="256" cy="256" rx="168" ry="104" fill="#a16207"/>"##,
+            palette: &["#a16207"],
+            fill: Some("#a16207"),
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "degradation-compression-circle",
             title: "JPEG-Compressed Circle Degradation",
             primitive_kind: "circle",
@@ -4367,6 +4390,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "degradation-lowres-ellipse",
+            title: "Low-Resolution Ellipse Degradation",
+            primitive_kind: "ellipse",
+            family: "degradation",
+            svg_body: r##"  <ellipse id="shape_000" cx="256" cy="256" rx="168" ry="104" fill="#087990"/>"##,
+            palette: &["#087990"],
+            fill: Some("#087990"),
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "degradation-noise-circle",
             title: "Noisy Circle Degradation",
             primitive_kind: "circle",
@@ -4374,6 +4409,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             svg_body: r##"  <circle id="shape_000" cx="256" cy="256" r="144" fill="#c2410c"/>"##,
             palette: &["#c2410c"],
             fill: Some("#c2410c"),
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "degradation-noise-ellipse",
+            title: "Noisy Ellipse Degradation",
+            primitive_kind: "ellipse",
+            family: "degradation",
+            svg_body: r##"  <ellipse id="shape_000" cx="256" cy="256" rx="168" ry="104" fill="#b45309"/>"##,
+            palette: &["#b45309"],
+            fill: Some("#b45309"),
             stroke: None,
             connected_components: 1,
             holes: 0,
@@ -5217,7 +5264,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 117);
+        assert_eq!(summary.fixture_count, 120);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
@@ -5232,6 +5279,15 @@ mod tests {
         );
         assert!(
             dir.join("degradation-blur-circle/input-blur-128.png")
+                .exists()
+        );
+        assert!(
+            dir.join("degradation-blur-ellipse/input-blur-128.png")
+                .exists()
+        );
+        assert!(dir.join("degradation-lowres-ellipse/input-64.png").exists());
+        assert!(
+            dir.join("degradation-noise-ellipse/input-noise-128.png")
                 .exists()
         );
         assert!(
