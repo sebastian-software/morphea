@@ -3460,6 +3460,7 @@ impl PrimitiveFixtureSpec {
                     self.fixture_id,
                     "mark-same-color-l-polygon-overlap-ambiguity"
                         | "mark-same-color-step-polygon-overlap-ambiguity"
+                        | "mark-same-color-zigzag-polygon-overlap-ambiguity"
                         | "mark-same-color-u-polygon-overlap-ambiguity"
                         | "mark-same-color-c-polygon-overlap-ambiguity"
                         | "mark-same-color-stair-polygon-overlap-ambiguity"

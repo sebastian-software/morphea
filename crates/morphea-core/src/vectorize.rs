@@ -168,6 +168,7 @@ struct SameColorSplitCandidate {
     overlap_area: u64,
     render_mismatch_ratio: f64,
     confidence: f64,
+    bridge_count: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1548,7 +1549,7 @@ fn same_color_split_candidate_metadata(candidate: &SameColorSplitCandidate) -> s
         ]
     };
 
-    serde_json::json!({
+    let mut metadata = serde_json::json!({
         "candidate_id": "same_color_split_candidate_000",
         "candidate_kind": candidate_kind,
         "status": "verified_report_only",
@@ -1569,7 +1570,11 @@ fn same_color_split_candidate_metadata(candidate: &SameColorSplitCandidate) -> s
         "render_mismatch_ratio": candidate.render_mismatch_ratio,
         "confidence": candidate.confidence,
         "evidence": evidence,
-    })
+    });
+    if all_polygons {
+        metadata["bridge_count"] = serde_json::json!(candidate.bridge_count.unwrap_or(1));
+    }
+    metadata
 }
 
 fn same_color_split_primitive_metadata(primitive: &SameColorSplitPrimitive) -> serde_json::Value {
@@ -1631,6 +1636,7 @@ fn same_color_two_rectangle_split_candidate(
         overlap_area,
         render_mismatch_ratio,
         confidence: 1.0,
+        bridge_count: None,
     })
 }
 
@@ -1666,6 +1672,7 @@ fn same_color_three_rectangle_split_candidate(
             .sum(),
         render_mismatch_ratio,
         confidence: 1.0,
+        bridge_count: None,
     })
 }
 
@@ -1697,6 +1704,7 @@ fn same_color_two_ellipse_split_candidate(
         overlap_area,
         render_mismatch_ratio,
         confidence: 1.0 - render_mismatch_ratio,
+        bridge_count: None,
     })
 }
 
@@ -1706,7 +1714,7 @@ fn same_color_two_orthogonal_polygon_split_candidate(
     height: u32,
 ) -> Option<SameColorSplitCandidate> {
     let (bounds, visible) = visible_bounding_rect(mask, width, height)?;
-    if bounds.width < 96 || bounds.height < 96 || visible < 2048 {
+    if bounds.width < 96 || bounds.height < 80 || visible < 2048 {
         return None;
     }
     if mask_components(mask, width, height).len() != 1 {
@@ -1717,50 +1725,64 @@ fn same_color_two_orthogonal_polygon_split_candidate(
         return None;
     }
 
-    let min_component_pixels = (visible / 8).max(256);
-    for bridge in
-        same_color_bridge_rect_candidates(mask, width, height, bounds, visible, &union_polygon)
-    {
-        let components = mask_components_excluding_rect(mask, width, height, bridge, 3);
-        if components.len() != 2
-            || components
-                .iter()
-                .any(|component| component.pixels.len() as u64 <= min_component_pixels)
-        {
-            continue;
+    let bridge_candidates =
+        same_color_bridge_rect_candidates(mask, width, height, bounds, visible, &union_polygon);
+    for bridge in bridge_candidates.iter().copied() {
+        if let Some(candidate) = same_color_orthogonal_polygon_split_candidate_from_bridge(
+            mask, width, height, visible, bridge,
+        ) {
+            return Some(candidate);
         }
-
-        let mut primitives = Vec::with_capacity(2);
-        for component in components {
-            let primitive_mask = mask_from_component_plus_rect(&component, bridge, width, height);
-            let Some(polygon) = orthogonal_polygon_from_mask(&primitive_mask, width, height) else {
-                primitives.clear();
-                break;
-            };
-            primitives.push(SameColorSplitPrimitive::Polygon(polygon));
-        }
-        if primitives.len() != 2 {
-            continue;
-        }
-        let render_mismatch_ratio =
-            primitive_union_mismatch_ratio(mask, width, height, &primitives)?;
-        if render_mismatch_ratio > 0.0 {
-            continue;
-        }
-        let overlap_area = split_primitive_overlap_pixel_count(width, height, &primitives);
-        if overlap_area == 0 {
-            continue;
-        }
-
-        return Some(SameColorSplitCandidate {
-            primitives,
-            overlap_area,
-            render_mismatch_ratio,
-            confidence: 1.0,
-        });
     }
 
     None
+}
+
+fn same_color_orthogonal_polygon_split_candidate_from_bridge(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    visible: u64,
+    bridge: Rect,
+) -> Option<SameColorSplitCandidate> {
+    let bridge_area = rect_area(bridge);
+    if bridge_area == 0 || bridge_area > visible / 2 {
+        return None;
+    }
+
+    let min_component_pixels = (visible / 8).max(256);
+    let components = mask_components_excluding_rect(mask, width, height, bridge, 3);
+    if components.len() != 2
+        || components
+            .iter()
+            .any(|component| component.pixels.len() as u64 <= min_component_pixels)
+    {
+        return None;
+    }
+
+    let mut primitives = Vec::with_capacity(2);
+    for component in components {
+        let primitive_mask = mask_from_component_plus_rect(&component, bridge, width, height);
+        let polygon = orthogonal_polygon_from_mask(&primitive_mask, width, height)?;
+        primitives.push(SameColorSplitPrimitive::Polygon(polygon));
+    }
+
+    let render_mismatch_ratio = primitive_union_mismatch_ratio(mask, width, height, &primitives)?;
+    if render_mismatch_ratio > 0.0 {
+        return None;
+    }
+    let overlap_area = split_primitive_overlap_pixel_count(width, height, &primitives);
+    if overlap_area == 0 {
+        return None;
+    }
+
+    Some(SameColorSplitCandidate {
+        primitives,
+        overlap_area,
+        render_mismatch_ratio,
+        confidence: 1.0,
+        bridge_count: Some(1),
+    })
 }
 
 fn same_color_bridge_rect_candidates(
@@ -1863,6 +1885,10 @@ fn rect_is_filled(mask: &[u8], width: u32, height: u32, rect: Rect) -> bool {
         }
     }
     true
+}
+
+fn rect_area(rect: Rect) -> u64 {
+    u64::from(rect.width) * u64::from(rect.height)
 }
 
 fn rect_has_bridge_contacts(mask: &[u8], width: u32, height: u32, rect: Rect) -> bool {
@@ -9490,6 +9516,63 @@ mod tests {
             candidates[0]["overlap_area"].as_u64().unwrap() > 0,
             "polygon split candidate must carry positive overlap evidence"
         );
+        assert!(
+            candidates[0]["evidence"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|evidence| evidence == "bridge_overlap_separates_two_lobes")
+        );
+    }
+
+    #[test]
+    fn same_color_zigzag_polygon_overlap_reports_scaled_bridge_candidate() {
+        let width = 256;
+        let height = 256;
+        let left = vec![
+            Point { x: 52, y: 96 },
+            Point { x: 124, y: 96 },
+            Point { x: 124, y: 120 },
+            Point { x: 100, y: 120 },
+            Point { x: 100, y: 144 },
+            Point { x: 148, y: 144 },
+            Point { x: 148, y: 168 },
+            Point { x: 52, y: 168 },
+        ];
+        let right = vec![
+            Point { x: 108, y: 80 },
+            Point { x: 204, y: 80 },
+            Point { x: 204, y: 152 },
+            Point { x: 180, y: 152 },
+            Point { x: 180, y: 128 },
+            Point { x: 132, y: 128 },
+            Point { x: 132, y: 104 },
+            Point { x: 108, y: 104 },
+        ];
+        let left_mask = rasterize_polygon_mask(width, height, &left);
+        let right_mask = rasterize_polygon_mask(width, height, &right);
+        let mask = left_mask
+            .iter()
+            .zip(right_mask.iter())
+            .map(|(left, right)| u8::from(*left != 0 || *right != 0) * 255)
+            .collect::<Vec<_>>();
+
+        let vectorization = same_color_overlap_ambiguity_fallback_from_mask(
+            &mask,
+            width,
+            height,
+            [9, 105, 218, 255],
+        )
+        .unwrap();
+
+        let candidates = vectorization.scene_graph.metadata["same_color_split_candidates"]
+            .as_array()
+            .unwrap();
+        assert_eq!(
+            candidates[0]["candidate_kind"],
+            "same_color_two_orthogonal_polygon_split"
+        );
+        assert_eq!(candidates[0]["bridge_count"], 1);
         assert!(
             candidates[0]["evidence"]
                 .as_array()
