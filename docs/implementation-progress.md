@@ -944,6 +944,12 @@ effects such as `<filter>` while still allowing local fragment URLs for
 supported paint and instance primitives. That keeps soft-shadow/material effects
 in the deferred-material path instead of silently entering MVP SVG exports.
 
+Current status update: `compatibility_summary` now also includes compact health
+fields (`passed`, `checked_count`, `check_count`, `failed_check_count`, and
+`total_issue_count`) and surfaces failed-check/issue totals in the HTML reports.
+This lets CI/API consumers and reviewers detect compatibility health without
+parsing every individual static check row.
+
 Current status update: SVG compatibility checks now reject SVG `clipPath` and
 `mask` elements while still allowing local fragment URLs for supported
 primitives and paints. This keeps the current editable MVP export on explicit

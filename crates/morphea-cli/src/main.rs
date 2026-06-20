@@ -687,10 +687,15 @@ fn compact_compatibility_stdout_summary(summary: Option<&serde_json::Value>) -> 
 
     serde_json::json!({
         "profile": report_value(summary, "profile"),
+        "passed": report_value(summary, "passed"),
         "case_count": report_value(summary, "case_count"),
+        "checked_count": report_value(summary, "checked_count"),
         "passed_count": report_value(summary, "passed_count"),
         "failed_count": report_value(summary, "failed_count"),
         "skipped_count": report_value(summary, "skipped_count"),
+        "check_count": report_value(summary, "check_count"),
+        "failed_check_count": report_value(summary, "failed_check_count"),
+        "total_issue_count": report_value(summary, "total_issue_count"),
         "checks": report_value(summary, "checks"),
     })
 }
@@ -1723,11 +1728,17 @@ fn push_report_compatibility_summary(html: &mut String, summary: Option<&serde_j
     let case_count = deterministic_report_display_value(compatibility_summary.get("case_count"));
     let failed_count =
         deterministic_report_display_value(compatibility_summary.get("failed_count"));
+    let failed_check_count =
+        deterministic_report_display_value(compatibility_summary.get("failed_check_count"));
+    let total_issue_count =
+        deterministic_report_display_value(compatibility_summary.get("total_issue_count"));
     html.push_str(&format!(
-        "<td><details><summary>{} / {} passed, {} failed</summary>",
+        "<td><details><summary>{} / {} passed, {} failed, {} failed checks, {} issues</summary>",
         escape_html(&passed_count),
         escape_html(&case_count),
-        escape_html(&failed_count)
+        escape_html(&failed_count),
+        escape_html(&failed_check_count),
+        escape_html(&total_issue_count)
     ));
 
     html.push_str("<ul class=\"detail-list\">");
@@ -1735,6 +1746,12 @@ fn push_report_compatibility_summary(html: &mut String, summary: Option<&serde_j
         "<li>profile: {}</li>",
         escape_html(&deterministic_report_display_value(
             compatibility_summary.get("profile")
+        ))
+    ));
+    html.push_str(&format!(
+        "<li>checked: {}</li>",
+        escape_html(&deterministic_report_display_value(
+            compatibility_summary.get("checked_count")
         ))
     ));
     html.push_str(&format!(
@@ -4655,6 +4672,15 @@ fn smoke_compatibility_summary(
         }
     }
 
+    let check_count = checks.len();
+    let failed_check_count = checks
+        .values()
+        .filter(|accumulator| accumulator.failed_count > 0)
+        .count();
+    let total_issue_count: usize = checks
+        .values()
+        .map(|accumulator| accumulator.issue_count)
+        .sum();
     let checks = checks
         .into_iter()
         .map(|(name, accumulator)| {
@@ -4666,13 +4692,19 @@ fn smoke_compatibility_summary(
             })
         })
         .collect::<Vec<_>>();
+    let checked_count = passed_count + failed_count;
 
     serde_json::json!({
         "profile": vectorize_profile_name(profile),
+        "passed": failed_count == 0,
         "case_count": records.len(),
+        "checked_count": checked_count,
         "passed_count": passed_count,
         "failed_count": failed_count,
         "skipped_count": skipped_count,
+        "check_count": check_count,
+        "failed_check_count": failed_check_count,
+        "total_issue_count": total_issue_count,
         "checks": checks,
     })
 }
@@ -5975,7 +6007,7 @@ fn push_vectorize_compatibility_summary(
     }
 
     html.push_str(&format!(
-        "<details class=\"compatibility-summary\" open><summary>SVG compatibility: {} / {} cases, {} failed, {} skipped</summary>\n",
+        "<details class=\"compatibility-summary\" open><summary>SVG compatibility: {} / {} cases, {} failed, {} failed checks, {} issues, {} skipped</summary>\n",
         escape_html(&deterministic_report_display_value(
             compatibility_summary.get("passed_count")
         )),
@@ -5984,6 +6016,12 @@ fn push_vectorize_compatibility_summary(
         )),
         escape_html(&deterministic_report_display_value(
             compatibility_summary.get("failed_count")
+        )),
+        escape_html(&deterministic_report_display_value(
+            compatibility_summary.get("failed_check_count")
+        )),
+        escape_html(&deterministic_report_display_value(
+            compatibility_summary.get("total_issue_count")
         )),
         escape_html(&deterministic_report_display_value(
             compatibility_summary.get("skipped_count")
@@ -8511,10 +8549,15 @@ mod tests {
             },
             "compatibility_summary": {
                 "profile": "editable_conservative",
+                "passed": true,
                 "case_count": 227,
+                "checked_count": 217,
                 "passed_count": 217,
                 "failed_count": 0,
                 "skipped_count": 10,
+                "check_count": 2,
+                "failed_check_count": 0,
+                "total_issue_count": 0,
                 "checks": [
                     {
                         "name": "svg_root",
@@ -8861,9 +8904,14 @@ mod tests {
             summary["compatibility_summary"]["profile"],
             "editable_conservative"
         );
+        assert_eq!(summary["compatibility_summary"]["passed"], true);
         assert_eq!(summary["compatibility_summary"]["case_count"], 227);
+        assert_eq!(summary["compatibility_summary"]["checked_count"], 217);
         assert_eq!(summary["compatibility_summary"]["passed_count"], 217);
         assert_eq!(summary["compatibility_summary"]["skipped_count"], 10);
+        assert_eq!(summary["compatibility_summary"]["check_count"], 2);
+        assert_eq!(summary["compatibility_summary"]["failed_check_count"], 0);
+        assert_eq!(summary["compatibility_summary"]["total_issue_count"], 0);
         assert_eq!(
             summary["compatibility_summary"]["checks"][0]["name"],
             "svg_root"
@@ -9017,10 +9065,15 @@ mod tests {
             },
             "compatibility_summary": {
                 "profile": "editable_conservative",
+                "passed": true,
                 "case_count": 227,
+                "checked_count": 217,
                 "passed_count": 217,
                 "failed_count": 0,
                 "skipped_count": 10,
+                "check_count": 2,
+                "failed_check_count": 0,
+                "total_issue_count": 0,
                 "checks": [
                     {
                         "name": "svg_root",
@@ -9231,7 +9284,12 @@ mod tests {
             summary["compatibility_summary"]["profile"],
             "editable_conservative"
         );
+        assert_eq!(summary["compatibility_summary"]["passed"], true);
+        assert_eq!(summary["compatibility_summary"]["checked_count"], 217);
         assert_eq!(summary["compatibility_summary"]["passed_count"], 217);
+        assert_eq!(summary["compatibility_summary"]["check_count"], 2);
+        assert_eq!(summary["compatibility_summary"]["failed_check_count"], 0);
+        assert_eq!(summary["compatibility_summary"]["total_issue_count"], 0);
         assert_eq!(
             summary["compatibility_summary"]["checks"][0]["name"],
             "svg_root"
@@ -9370,10 +9428,15 @@ mod tests {
                     },
                     "compatibility_summary": {
                         "profile": "editable_conservative",
+                        "passed": true,
                         "case_count": 227,
+                        "checked_count": 217,
                         "passed_count": 217,
                         "failed_count": 0,
                         "skipped_count": 10,
+                        "check_count": 2,
+                        "failed_check_count": 0,
+                        "total_issue_count": 0,
                         "checks": [
                             {"name": "svg_root", "passed_count": 217, "failed_count": 0, "issue_count": 0},
                             {"name": "no_script", "passed_count": 217, "failed_count": 0, "issue_count": 0},
@@ -9782,10 +9845,15 @@ mod tests {
             },
             "compatibility_summary": {
                 "profile": "editable_conservative",
+                "passed": true,
                 "case_count": 227,
+                "checked_count": 217,
                 "passed_count": 217,
                 "failed_count": 0,
                 "skipped_count": 10,
+                "check_count": 2,
+                "failed_check_count": 0,
+                "total_issue_count": 0,
                 "checks": [
                     {
                         "name": "svg_root",
@@ -10033,8 +10101,13 @@ mod tests {
         assert!(html.contains("<li>render calls: 111</li>"));
         assert!(html.contains("<summary>227 cases, avg 203.5 ms, max 1809 ms</summary>"));
         assert!(html.contains("<li>skipped: 10</li>"));
-        assert!(html.contains("<summary>217 / 227 passed, 0 failed</summary>"));
+        assert!(
+            html.contains(
+                "<summary>217 / 227 passed, 0 failed, 0 failed checks, 0 issues</summary>"
+            )
+        );
         assert!(html.contains("<li>profile: editable_conservative</li>"));
+        assert!(html.contains("<li>checked: 217</li>"));
         assert!(html.contains("<li>no_script: 217 passed, 0 failed, 0 issues</li>"));
         assert!(html.contains("<th>construction</th>"));
         assert!(html.contains("<summary>168 decisions, 82 rejected</summary>"));
@@ -10528,10 +10601,15 @@ mod tests {
             "failed_count": 0,
         });
         let compatibility_summary = serde_json::json!({
+            "passed": true,
             "case_count": 217,
+            "checked_count": 207,
             "passed_count": 207,
             "failed_count": 0,
             "skipped_count": 10,
+            "check_count": 2,
+            "failed_check_count": 0,
+            "total_issue_count": 0,
             "checks": [
                 {
                     "name": "svg_root",
@@ -10704,7 +10782,9 @@ mod tests {
         assert!(html.contains(
             "<tr><td>render_pixel_error</td><td>217</td><td>217</td><td>0</td><td>10</td></tr>"
         ));
-        assert!(html.contains("SVG compatibility: 207 / 217 cases, 0 failed, 10 skipped"));
+        assert!(html.contains(
+            "SVG compatibility: 207 / 217 cases, 0 failed, 0 failed checks, 0 issues, 10 skipped"
+        ));
         assert!(html.contains("<tr><td>svg_root</td><td>207</td><td>0</td><td>0</td></tr>"));
         assert!(html.contains("<tr><td>no_script</td><td>207</td><td>0</td><td>0</td></tr>"));
         assert!(html.contains("Reconstruction and policy health"));
@@ -10747,10 +10827,15 @@ mod tests {
             "failed_count": 1,
         });
         let compatibility_summary = serde_json::json!({
+            "passed": false,
             "case_count": 2,
+            "checked_count": 2,
             "passed_count": 1,
             "failed_count": 1,
             "skipped_count": 0,
+            "check_count": 2,
+            "failed_check_count": 1,
+            "total_issue_count": 1,
             "checks": [
                 {
                     "name": "svg_root",
@@ -10901,7 +10986,9 @@ mod tests {
         assert!(html.contains(
             "<tr class=\"failed\"><td>compatibility</td><td>2</td><td>1</td><td>1</td><td>0</td></tr>"
         ));
-        assert!(html.contains("SVG compatibility: 1 / 2 cases, 1 failed, 0 skipped"));
+        assert!(html.contains(
+            "SVG compatibility: 1 / 2 cases, 1 failed, 1 failed checks, 1 issues, 0 skipped"
+        ));
         assert!(html.contains(
             "<tr class=\"failed\"><td>no_script</td><td>1</td><td>1</td><td>1</td></tr>"
         ));
@@ -12960,10 +13047,15 @@ mod tests {
         );
 
         assert_eq!(summary["profile"], "editable_conservative");
+        assert_eq!(summary["passed"], false);
         assert_eq!(summary["case_count"], 3);
+        assert_eq!(summary["checked_count"], 2);
         assert_eq!(summary["passed_count"], 1);
         assert_eq!(summary["failed_count"], 1);
         assert_eq!(summary["skipped_count"], 1);
+        assert_eq!(summary["check_count"], 2);
+        assert_eq!(summary["failed_check_count"], 1);
+        assert_eq!(summary["total_issue_count"], 2);
         assert_eq!(summary["checks"][0]["name"], "no_script");
         assert_eq!(summary["checks"][0]["passed_count"], 1);
         assert_eq!(summary["checks"][0]["failed_count"], 1);
