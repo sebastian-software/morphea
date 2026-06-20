@@ -1361,6 +1361,13 @@ pass/fail metrics in its top summary area, so API and product-through consumers
 can see deterministic-suite health without deriving it from the raw `phases`
 array.
 
+Current status update: `deterministic_test_report.json` now also includes a
+top-level `artifact_summary` that indexes the deterministic JSON/HTML reports,
+fixture and qualitative reports, smoke batch reports, and product-through HTML
+artifacts (`index.html`, `compatibility_sample.html`, and `demo_gallery.html`).
+API consumers can now discover stable report entry points without traversing
+the phase array first.
+
 ### Should the current CI path include clippy and generated fixtures?
 
 Yes. The GitHub Actions smoke workflow is now the authoritative cheap gate for

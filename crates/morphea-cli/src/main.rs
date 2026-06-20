@@ -1104,6 +1104,18 @@ fn deterministic_test_report(
     let eval_report = smoke_batch_report_path(paths.eval_output);
     let analyze_report = smoke_batch_report_path(paths.analyze_output);
     let vectorize_report = smoke_batch_report_path(paths.vectorize_output);
+    let vectorize_review_index = paths.vectorize_output.join("index.html");
+    let vectorize_compatibility_sample = paths.vectorize_output.join("compatibility_sample.html");
+    let vectorize_demo_gallery = paths.vectorize_output.join("demo_gallery.html");
+    let artifact_summary = deterministic_artifact_summary(
+        &paths,
+        &eval_report,
+        &analyze_report,
+        &vectorize_report,
+        &vectorize_review_index,
+        &vectorize_compatibility_sample,
+        &vectorize_demo_gallery,
+    );
     let phases = serde_json::json!([
         {
             "name": "fixtures_check",
@@ -1137,9 +1149,9 @@ fn deterministic_test_report(
             "elapsed_ms": phase_timings.vectorize_editable_smoke,
             "batch_report": vectorize_report,
             "summary": phase_summaries.vectorize,
-            "review_index": paths.vectorize_output.join("index.html"),
-            "compatibility_sample": paths.vectorize_output.join("compatibility_sample.html"),
-            "demo_gallery": paths.vectorize_output.join("demo_gallery.html"),
+            "review_index": vectorize_review_index,
+            "compatibility_sample": vectorize_compatibility_sample,
+            "demo_gallery": vectorize_demo_gallery,
             "demo_gallery_summary": vectorize_demo_gallery_summary,
         },
     ]);
@@ -1157,8 +1169,36 @@ fn deterministic_test_report(
         "html_report": paths.html_report_path,
         "qualitative_release_gate": qualitative_release_gate,
         "elapsed_ms": elapsed_ms,
+        "artifact_summary": artifact_summary,
         "phase_summary": phase_summary,
         "phases": phases,
+    })
+}
+
+fn deterministic_artifact_summary(
+    paths: &DeterministicTestReportPaths<'_>,
+    eval_report: &Path,
+    analyze_report: &Path,
+    vectorize_report: &Path,
+    vectorize_review_index: &Path,
+    vectorize_compatibility_sample: &Path,
+    vectorize_demo_gallery: &Path,
+) -> serde_json::Value {
+    serde_json::json!({
+        "reports": {
+            "deterministic_json": paths.report_path,
+            "deterministic_html": paths.html_report_path,
+            "fixtures_check": paths.fixtures_report,
+            "qualitative_review_manifest": paths.qualitative_report,
+            "eval_baseline_smoke": eval_report,
+            "analyze_smoke": analyze_report,
+            "vectorize_editable_smoke": vectorize_report,
+        },
+        "html_artifacts": {
+            "vectorize_review_index": vectorize_review_index,
+            "compatibility_sample": vectorize_compatibility_sample,
+            "demo_gallery": vectorize_demo_gallery,
+        },
     })
 }
 
@@ -9297,6 +9337,46 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .is_empty()
+        );
+        assert_eq!(
+            report["artifact_summary"]["reports"]["deterministic_json"],
+            "target/test/deterministic/deterministic_test_report.json"
+        );
+        assert_eq!(
+            report["artifact_summary"]["reports"]["deterministic_html"],
+            "target/test/deterministic/deterministic_test_report.html"
+        );
+        assert_eq!(
+            report["artifact_summary"]["reports"]["fixtures_check"],
+            "target/test/deterministic/fixtures/check-report.json"
+        );
+        assert_eq!(
+            report["artifact_summary"]["reports"]["qualitative_review_manifest"],
+            "target/test/deterministic/fixtures/qualitative-check-report.json"
+        );
+        assert_eq!(
+            report["artifact_summary"]["reports"]["eval_baseline_smoke"],
+            "target/test/deterministic/eval-baseline-smoke/batch_report.json"
+        );
+        assert_eq!(
+            report["artifact_summary"]["reports"]["analyze_smoke"],
+            "target/test/deterministic/analyze-smoke/batch_report.json"
+        );
+        assert_eq!(
+            report["artifact_summary"]["reports"]["vectorize_editable_smoke"],
+            "target/test/deterministic/vectorize-editable-smoke/batch_report.json"
+        );
+        assert_eq!(
+            report["artifact_summary"]["html_artifacts"]["vectorize_review_index"],
+            "target/test/deterministic/vectorize-editable-smoke/index.html"
+        );
+        assert_eq!(
+            report["artifact_summary"]["html_artifacts"]["compatibility_sample"],
+            "target/test/deterministic/vectorize-editable-smoke/compatibility_sample.html"
+        );
+        assert_eq!(
+            report["artifact_summary"]["html_artifacts"]["demo_gallery"],
+            "target/test/deterministic/vectorize-editable-smoke/demo_gallery.html"
         );
         let phases = report["phases"].as_array().unwrap();
         assert_eq!(phases.len(), 5);

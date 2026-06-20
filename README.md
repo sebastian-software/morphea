@@ -221,8 +221,9 @@ bundles fixture drift checking, qualitative manifest checking,
 baseline eval smoke, analyze smoke, and editable vectorize smoke behind one
 deterministic local/product verification command and writes
 `deterministic_test_report.json` with phase timings, phase report paths,
-top-level phase pass/fail counts plus failed phase names, mirrored smoke phase
-counts, failed-case lists, timing summaries, compatibility summaries,
+top-level phase pass/fail counts plus failed phase names, a top-level artifact
+index for report and HTML entry-point paths, mirrored smoke phase counts,
+failed-case lists, timing summaries, compatibility summaries,
 compatibility-sample summaries, construction summaries,
 primitive/group/instance/stroke/cutout recovery summaries, reconstruction,
 lettering, stroke-detail, same-color ambiguity, gate, review-index, and family
