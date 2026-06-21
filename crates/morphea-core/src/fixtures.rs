@@ -2132,6 +2132,41 @@ impl PrimitiveFixtureSpec {
                 .collect();
         }
 
+        if self.primitive_kind == "lettering_multicolor_mark" {
+            let shape_kinds = [
+                "rounded_rectangle",
+                "compound_path",
+                "polygon",
+                "rounded_rectangle",
+                "rectangle",
+                "ellipse",
+                "polygon",
+                "rounded_rectangle",
+            ];
+            return shape_kinds
+                .iter()
+                .enumerate()
+                .map(|(index, kind)| {
+                    let color = self
+                        .palette
+                        .get(index)
+                        .or_else(|| self.palette.last())
+                        .copied()
+                        .unwrap_or("#000000");
+                    ShapeTruth {
+                        shape_id: format!("shape_{index:03}"),
+                        kind: (*kind).to_owned(),
+                        expected_strategy: format!("primitive-{kind}"),
+                        params: Metadata::new(),
+                        fill: Some(color.to_owned()),
+                        stroke: None,
+                        visible_mask: Some(format!("masks/visible_shape_{index:03}.png")),
+                        amodal_mask: None,
+                    }
+                })
+                .collect();
+        }
+
         if self.primitive_kind == "lettering_curved_mark" {
             let shape_kinds = [
                 "rounded_rectangle",
@@ -4329,6 +4364,17 @@ impl PrimitiveFixtureSpec {
                 "ellipse".to_owned(),
                 "rounded_rectangle".to_owned(),
             ]
+        } else if self.primitive_kind == "lettering_multicolor_mark" {
+            vec![
+                "rounded_rectangle".to_owned(),
+                "compound_path".to_owned(),
+                "polygon".to_owned(),
+                "rounded_rectangle".to_owned(),
+                "rectangle".to_owned(),
+                "ellipse".to_owned(),
+                "polygon".to_owned(),
+                "rounded_rectangle".to_owned(),
+            ]
         } else if self.primitive_kind == "lettering_counter_mark" {
             let mut primitives = vec!["compound_path".to_owned()];
             primitives.extend((1..self.shape_count()).map(|_| "rectangle".to_owned()));
@@ -4577,6 +4623,32 @@ impl PrimitiveFixtureSpec {
                 .collect(),
             }];
         }
+        if self.primitive_kind == "lettering_multicolor_mark" {
+            return vec![
+                GroupTruth {
+                    group_id: "group_000".to_owned(),
+                    children: (0..4).map(|index| format!("shape_{index:03}")).collect(),
+                    kind: "lettering_like_group".to_owned(),
+                    metadata: [(
+                        "expected_lettering_group_kind".to_owned(),
+                        serde_json::json!("mixed_component_logotype"),
+                    )]
+                    .into_iter()
+                    .collect(),
+                },
+                GroupTruth {
+                    group_id: "group_001".to_owned(),
+                    children: (4..8).map(|index| format!("shape_{index:03}")).collect(),
+                    kind: "lettering_like_group".to_owned(),
+                    metadata: [(
+                        "expected_lettering_group_kind".to_owned(),
+                        serde_json::json!("mixed_component_logotype"),
+                    )]
+                    .into_iter()
+                    .collect(),
+                },
+            ];
+        }
         if self.primitive_kind == "lettering_slanted_mark" {
             return vec![GroupTruth {
                 group_id: "group_000".to_owned(),
@@ -4649,6 +4721,7 @@ impl PrimitiveFixtureSpec {
                 | "lettering_counter_mark"
                 | "lettering_curved_mark"
                 | "lettering_mixed_mark"
+                | "lettering_multicolor_mark"
                 | "lettering_slanted_mark"
                 | "lettering_tapered_mark"
                 | "icon_wordmark_mark"
@@ -7279,6 +7352,28 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 2,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "logotype-porto-works-multicolor-wordmark",
+            title: "Synthetic Logotype Porto Works Multicolor Wordmark",
+            primitive_kind: "lettering_multicolor_mark",
+            family: "synthetic-logo",
+            svg_body: r##"  <rect id="shape_000" x="42" y="188" width="28" height="140" rx="14" fill="#111827"/>
+  <path id="shape_001" fill="#111827" fill-rule="evenodd" d="M98 198 H154 V328 H98 Z M126 241 A20 20 0 1 0 126 281 A20 20 0 1 0 126 241 Z"/>
+  <path id="shape_002" fill="#111827" d="M184 328 L210 214 L252 214 L282 328 Z"/>
+  <rect id="shape_003" x="314" y="188" width="34" height="140" rx="17" fill="#111827"/>
+  <rect id="shape_004" x="366" y="228" width="22" height="100" fill="#0ea5e9"/>
+  <ellipse id="shape_005" cx="416" cy="258" rx="22" ry="70" fill="#0ea5e9"/>
+  <path id="shape_006" fill="#0ea5e9" d="M448 328 L464 230 L486 230 L492 328 Z"/>
+  <rect id="shape_007" x="496" y="208" width="16" height="120" rx="8" fill="#0ea5e9"/>"##,
+            palette: &[
+                "#111827", "#111827", "#111827", "#111827", "#0ea5e9", "#0ea5e9", "#0ea5e9",
+                "#0ea5e9",
+            ],
+            fill: None,
+            stroke: None,
+            connected_components: 8,
+            holes: 1,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "logotype-liora-curved-wordmark",
             title: "Synthetic Logotype Liora Curved Wordmark",
             primitive_kind: "lettering_curved_mark",
@@ -8304,7 +8399,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 203);
+        assert_eq!(summary.fixture_count, 204);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
