@@ -6,9 +6,9 @@ Status: Open near-term work
 ## Next Work
 
 - Continue beyond segmented, curved-component, mixed-component, slanted,
-  tapered, counter-rich icon/wordmark, multicolor wordmark, and contrast
-  wordmark, and stacked wordmark logotypes toward broader synthetic wordmark
-  variation.
+  tapered, counter-rich icon/wordmark, multicolor icon/wordmark, multicolor
+  wordmark, contrast wordmark, and stacked wordmark logotypes toward broader
+  synthetic wordmark variation.
 - Add generated or authored fictional wordmark fixtures with broader
   stroke-contrast-like glyph geometry, less template-like spacing, additional
   curved/tapered components, counters, icon/wordmark separation, and multi-color
@@ -22,7 +22,8 @@ Status: Open near-term work
   primitive-family, or grouping failure mode beyond the current contrast and
   stacked wordmark seeds.
 - Add broader multicolor wordmark variants only when they introduce a new
-  primitive-family or spacing failure mode.
+  primitive-family, icon separation, or spacing failure mode beyond the current
+  multicolor icon/wordmark seed.
 - Add a generated fictional logo batch once the authored synthetic cases cover
   enough primitive families to make failures easy to diagnose.
 

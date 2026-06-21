@@ -11136,6 +11136,153 @@ mod tests {
     }
 
     #[test]
+    fn editable_color_segments_recover_icon_and_multicolor_wordmark_groups() {
+        let width = 224;
+        let height = 72;
+        let icon = Ellipse {
+            cx: 18.0,
+            cy: 36.0,
+            rx: 10.0,
+            ry: 9.0,
+        };
+        let dark_round = RoundedRect {
+            rect: Rect {
+                x: 42,
+                y: 16,
+                width: 12,
+                height: 42,
+            },
+            rx: 6.0,
+            ry: 6.0,
+        };
+        let dark_counter = RectCircleCutout {
+            rect: Rect {
+                x: 62,
+                y: 22,
+                width: 22,
+                height: 36,
+            },
+            circle: Ellipse {
+                cx: 73.0,
+                cy: 40.0,
+                rx: 6.0,
+                ry: 6.0,
+            },
+        };
+        let dark_taper = vec![
+            Point { x: 94, y: 58 },
+            Point { x: 104, y: 24 },
+            Point { x: 116, y: 24 },
+            Point { x: 122, y: 58 },
+        ];
+        let dark_right_round = RoundedRect {
+            rect: Rect {
+                x: 132,
+                y: 16,
+                width: 12,
+                height: 42,
+            },
+            rx: 6.0,
+            ry: 6.0,
+        };
+        let accent_rect = Rect {
+            x: 154,
+            y: 28,
+            width: 8,
+            height: 30,
+        };
+        let accent_ellipse = Ellipse {
+            cx: 178.0,
+            cy: 38.0,
+            rx: 7.0,
+            ry: 20.0,
+        };
+        let accent_taper = vec![
+            Point { x: 190, y: 58 },
+            Point { x: 196, y: 28 },
+            Point { x: 204, y: 28 },
+            Point { x: 210, y: 58 },
+        ];
+        let accent_round = RoundedRect {
+            rect: Rect {
+                x: 214,
+                y: 22,
+                width: 8,
+                height: 36,
+            },
+            rx: 4.0,
+            ry: 4.0,
+        };
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let px = f64::from(x) + 0.5;
+                let py = f64::from(y) + 0.5;
+                let inside_dark_counter = x >= dark_counter.rect.x
+                    && y >= dark_counter.rect.y
+                    && x < dark_counter.rect.x + dark_counter.rect.width
+                    && y < dark_counter.rect.y + dark_counter.rect.height
+                    && !point_inside_ellipse(x, y, dark_counter.circle, 0.0);
+                let inside_accent_rect = x >= accent_rect.x
+                    && y >= accent_rect.y
+                    && x < accent_rect.x + accent_rect.width
+                    && y < accent_rect.y + accent_rect.height;
+                if point_inside_ellipse(x, y, icon, 0.0) {
+                    raw.extend_from_slice(&[37, 99, 235, 255]);
+                } else if point_inside_rounded_rect(x, y, dark_round, 0.0)
+                    || inside_dark_counter
+                    || point_inside_polygon(px, py, &dark_taper)
+                    || point_inside_rounded_rect(x, y, dark_right_round, 0.0)
+                {
+                    raw.extend_from_slice(&[17, 24, 39, 255]);
+                } else if inside_accent_rect
+                    || point_inside_ellipse(x, y, accent_ellipse, 0.0)
+                    || point_inside_polygon(px, py, &accent_taper)
+                    || point_inside_rounded_rect(x, y, accent_round, 0.0)
+                {
+                    raw.extend_from_slice(&[5, 150, 105, 255]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+
+        assert_eq!(vectorization.path_count, 9);
+        assert_eq!(
+            vectorization
+                .scene_graph
+                .groups
+                .iter()
+                .filter(|group| group.metadata["relationship"] == "icon_group")
+                .count(),
+            1
+        );
+        let lettering_groups = vectorization
+            .scene_graph
+            .groups
+            .iter()
+            .filter(|group| group.metadata["relationship"] == "lettering_like_group")
+            .collect::<Vec<_>>();
+        assert_eq!(lettering_groups.len(), 2);
+        assert!(
+            lettering_groups.iter().all(|group| {
+                group.metadata["lettering_group_kind"] == "mixed_component_logotype"
+                    && group.metadata["glyph_component_count"] == 4
+                    && group.metadata["polygon_component_count"] == 1
+                    && group.metadata["ocr_text"] == serde_json::Value::Null
+            }),
+            "{lettering_groups:#?}"
+        );
+        assert!(
+            lettering_groups
+                .iter()
+                .any(|group| group.metadata["counter_count"] == 1)
+        );
+    }
+
+    #[test]
     fn editable_color_segments_recover_contrast_wordmark_group() {
         let width = 192;
         let height = 72;

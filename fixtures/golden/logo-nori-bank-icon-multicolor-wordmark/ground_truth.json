@@ -1,0 +1,133 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "logo-nori-bank-icon-multicolor-wordmark",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#2563eb",
+    "#111827",
+    "#111827",
+    "#111827",
+    "#111827",
+    "#059669",
+    "#059669",
+    "#059669",
+    "#059669"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "ellipse",
+      "expected_strategy": "primitive-ellipse",
+      "params": {},
+      "fill": "#2563eb",
+      "visible_mask": "masks/visible_shape_000.png"
+    },
+    {
+      "shape_id": "shape_001",
+      "kind": "rounded_rectangle",
+      "expected_strategy": "primitive-rounded_rectangle",
+      "params": {},
+      "fill": "#111827",
+      "visible_mask": "masks/visible_shape_001.png"
+    },
+    {
+      "shape_id": "shape_002",
+      "kind": "compound_path",
+      "expected_strategy": "primitive-compound_path",
+      "params": {},
+      "fill": "#111827",
+      "visible_mask": "masks/visible_shape_002.png"
+    },
+    {
+      "shape_id": "shape_003",
+      "kind": "polygon",
+      "expected_strategy": "primitive-polygon",
+      "params": {},
+      "fill": "#111827",
+      "visible_mask": "masks/visible_shape_003.png"
+    },
+    {
+      "shape_id": "shape_004",
+      "kind": "rounded_rectangle",
+      "expected_strategy": "primitive-rounded_rectangle",
+      "params": {},
+      "fill": "#111827",
+      "visible_mask": "masks/visible_shape_004.png"
+    },
+    {
+      "shape_id": "shape_005",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#059669",
+      "visible_mask": "masks/visible_shape_005.png"
+    },
+    {
+      "shape_id": "shape_006",
+      "kind": "ellipse",
+      "expected_strategy": "primitive-ellipse",
+      "params": {},
+      "fill": "#059669",
+      "visible_mask": "masks/visible_shape_006.png"
+    },
+    {
+      "shape_id": "shape_007",
+      "kind": "polygon",
+      "expected_strategy": "primitive-polygon",
+      "params": {},
+      "fill": "#059669",
+      "visible_mask": "masks/visible_shape_007.png"
+    },
+    {
+      "shape_id": "shape_008",
+      "kind": "rounded_rectangle",
+      "expected_strategy": "primitive-rounded_rectangle",
+      "params": {},
+      "fill": "#059669",
+      "visible_mask": "masks/visible_shape_008.png"
+    }
+  ],
+  "groups": [
+    {
+      "group_id": "group_000",
+      "children": [
+        "shape_000"
+      ],
+      "kind": "icon_group"
+    },
+    {
+      "group_id": "group_001",
+      "children": [
+        "shape_001",
+        "shape_002",
+        "shape_003",
+        "shape_004"
+      ],
+      "kind": "lettering_like_group",
+      "metadata": {
+        "expected_lettering_group_kind": "mixed_component_logotype"
+      }
+    },
+    {
+      "group_id": "group_002",
+      "children": [
+        "shape_005",
+        "shape_006",
+        "shape_007",
+        "shape_008"
+      ],
+      "kind": "lettering_like_group",
+      "metadata": {
+        "expected_lettering_group_kind": "mixed_component_logotype"
+      }
+    }
+  ],
+  "topology": {
+    "connected_components": 9,
+    "holes": 1
+  },
+  "metadata": {}
+}
