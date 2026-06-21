@@ -36,8 +36,41 @@
       "value": 0.0,
       "family": "topology",
       "blocking": true
+    },
+    {
+      "metric": "node_count",
+      "direction": "max",
+      "family": "editability",
+      "blocking": true
+    },
+    {
+      "metric": "primitive_recovery",
+      "direction": "min",
+      "family": "structure",
+      "blocking": true
+    },
+    {
+      "metric": "group_recovery",
+      "direction": "min",
+      "family": "structure",
+      "blocking": true
+    },
+    {
+      "metric": "stroke_recovery",
+      "direction": "min",
+      "family": "structure",
+      "blocking": true
+    },
+    {
+      "metric": "cutout_recovery",
+      "direction": "min",
+      "family": "structure",
+      "blocking": true
     }
   ],
-  "expected_primitives": [],
+  "expected_primitives": [
+    "shadow_material",
+    "rounded_rectangle"
+  ],
   "metadata": {}
 }

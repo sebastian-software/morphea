@@ -3085,6 +3085,41 @@ impl PrimitiveFixtureSpec {
                 "deferred_transparency_material" => "transparency",
                 _ => "gradient",
             };
+            if self.is_reconstructable_shadow_material() {
+                return vec![
+                    ShapeTruth {
+                        shape_id: "shape_000".to_owned(),
+                        kind: "shadow_material".to_owned(),
+                        expected_strategy: "reconstruct_material-shadow".to_owned(),
+                        params: [
+                            ("material_kind".to_owned(), serde_json::json!("shadow")),
+                            (
+                                "strategy".to_owned(),
+                                serde_json::json!("reconstruct_material"),
+                            ),
+                            ("z_order".to_owned(), serde_json::json!(0)),
+                        ]
+                        .into_iter()
+                        .collect(),
+                        fill: None,
+                        stroke: None,
+                        visible_mask: None,
+                        amodal_mask: None,
+                    },
+                    ShapeTruth {
+                        shape_id: "shape_001".to_owned(),
+                        kind: "rounded_rectangle".to_owned(),
+                        expected_strategy: "foreground-rounded-rectangle-layer".to_owned(),
+                        params: [("z_order".to_owned(), serde_json::json!(1))]
+                            .into_iter()
+                            .collect(),
+                        fill: None,
+                        stroke: None,
+                        visible_mask: None,
+                        amodal_mask: None,
+                    },
+                ];
+            }
             let strategy = if self.is_reconstructable_material() {
                 "reconstruct_material"
             } else if self.primitive_kind == "deferred_raster_island_material" {
@@ -3460,7 +3495,11 @@ impl PrimitiveFixtureSpec {
             primitives.extend((1..self.shape_count()).map(|_| "rectangle".to_owned()));
             primitives
         } else if self.is_reconstructable_material() {
-            vec![self.material_shape_kind().to_owned()]
+            if self.is_reconstructable_shadow_material() {
+                vec!["shadow_material".to_owned(), "rounded_rectangle".to_owned()]
+            } else {
+                vec![self.material_shape_kind().to_owned()]
+            }
         } else if self.is_deferred_material() {
             vec![]
         } else if self.is_multi_shape() {
@@ -3599,9 +3638,14 @@ impl PrimitiveFixtureSpec {
         self.primitive_kind == "deferred_transparency_material"
     }
 
+    fn is_reconstructable_shadow_material(&self) -> bool {
+        self.primitive_kind == "deferred_shadow_material"
+    }
+
     fn is_reconstructable_material(&self) -> bool {
         self.is_reconstructable_gradient_material()
             || self.is_reconstructable_transparency_material()
+            || self.is_reconstructable_shadow_material()
     }
 
     fn material_shape_kind(&self) -> &'static str {

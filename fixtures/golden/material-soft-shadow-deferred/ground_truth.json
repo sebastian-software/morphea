@@ -12,11 +12,20 @@
   "shapes": [
     {
       "shape_id": "shape_000",
-      "kind": "deferred_material",
-      "expected_strategy": "defer_material-shadow",
+      "kind": "shadow_material",
+      "expected_strategy": "reconstruct_material-shadow",
       "params": {
         "material_kind": "shadow",
-        "strategy": "defer_material"
+        "strategy": "reconstruct_material",
+        "z_order": 0
+      }
+    },
+    {
+      "shape_id": "shape_001",
+      "kind": "rounded_rectangle",
+      "expected_strategy": "foreground-rounded-rectangle-layer",
+      "params": {
+        "z_order": 1
       }
     }
   ],

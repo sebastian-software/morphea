@@ -320,5 +320,5 @@ Quality gates must include:
 - Working language is English for durable artifacts.
 - Clean `512x512` and `256x256` inputs define the early quality bar.
 - `resvg` is the canonical renderer for MVP evaluation.
-- Low-resolution ambiguity, photos, gradients, and shadows are later robustness phases.
+- Low-resolution ambiguity, photos, broad/freeform gradients, broad shadows, and texture-like material effects are later robustness phases.
 - Commits should remain small and use Conventional Commits.

@@ -4378,7 +4378,7 @@ fn vectorize_smoke_skips_material_fixture(bundle: &FixtureBundle) -> bool {
         && !bundle.ground_truth.shapes.iter().any(|shape| {
             matches!(
                 shape.kind.as_str(),
-                "gradient_material" | "transparency_material"
+                "gradient_material" | "transparency_material" | "shadow_material"
             )
         })
 }

@@ -728,6 +728,11 @@ fn material_vectorization_from_rgba(
     let regions = detect_deferred_material_regions(raw, width, height, visible_pixels);
     let region = regions.first()?;
     if region.kind == "shadow" {
+        if let Some(vectorization) =
+            shadow_material_vectorization_from_rgba(raw, width, height, region, regions.len())
+        {
+            return Some(vectorization);
+        }
         return None;
     }
     if ratio_u64(region.pixel_count, visible_pixels) < 0.90 {
@@ -799,6 +804,95 @@ fn material_vectorization_from_rgba(
         svg,
         path_count: 1,
         node_count,
+        scene_graph,
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ShadowMaterialFit {
+    ellipse: Ellipse,
+    color: [u8; 3],
+    max_opacity: f64,
+    pixel_count: u64,
+    bbox: BoundingBox,
+}
+
+fn shadow_material_vectorization_from_rgba(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    region: &MaterialRegion,
+    material_region_count: usize,
+) -> Option<BaselineVectorization> {
+    let shadow = infer_shadow_material_fit(raw, width, height)?;
+    let (foreground_mask, foreground_fill) = high_alpha_foreground_mask_and_fill(raw)?;
+    let (foreground_element, foreground_node_count, foreground_kind, foreground_bbox) =
+        detected_material_shape_element(foreground_fill, &foreground_mask, width, height)?;
+    let defs = radial_alpha_gradient_defs("shadow_000", shadow.color, shadow.max_opacity);
+    let shadow_element = shadow_ellipse_element("url(#shadow_000)", shadow.ellipse);
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}"><defs>{defs}</defs>{shadow_element}{foreground_element}</svg>
+"#
+    );
+    let mut shadow_node = scene_node_with_metadata(
+        "node_000",
+        "shadow_material",
+        [
+            ("material_kind", serde_json::json!("shadow")),
+            ("strategy", serde_json::json!("reconstruct_material")),
+            ("shadow_kind", serde_json::json!("radial_alpha_ellipse")),
+            ("bbox", serde_json::json!(shadow.bbox)),
+            ("center_x", serde_json::json!(shadow.ellipse.cx)),
+            ("center_y", serde_json::json!(shadow.ellipse.cy)),
+            ("radius_x", serde_json::json!(shadow.ellipse.rx)),
+            ("radius_y", serde_json::json!(shadow.ellipse.ry)),
+            ("sampled_color", serde_json::json!(shadow.color)),
+            ("max_opacity", serde_json::json!(shadow.max_opacity)),
+            ("confidence", serde_json::json!(region.confidence)),
+            ("pixel_count", serde_json::json!(shadow.pixel_count)),
+            ("construction", serde_json::json!("shadow_reconstruction")),
+            (
+                "rejected_alternative",
+                serde_json::json!("deferred_material_placeholder"),
+            ),
+        ],
+    );
+    shadow_node.metadata.extend(
+        region
+            .metadata
+            .clone()
+            .into_iter()
+            .map(|(key, value)| (format!("material_{key}"), value)),
+    );
+    let foreground_node = scene_node_with_metadata(
+        "node_001",
+        foreground_kind,
+        [
+            ("bbox", serde_json::json!(foreground_bbox)),
+            ("fill", serde_json::json!(rgba_to_css(foreground_fill))),
+            (
+                "construction",
+                serde_json::json!("foreground_material_shape"),
+            ),
+        ],
+    );
+    let mut scene_graph = scene_graph(
+        "editable_shadow_material_layers",
+        vec![shadow_node, foreground_node],
+    );
+    scene_graph.metadata.insert(
+        "material_export".to_owned(),
+        serde_json::json!("shadow_reconstruction"),
+    );
+    scene_graph.metadata.insert(
+        "material_region_count".to_owned(),
+        serde_json::json!(material_region_count),
+    );
+
+    Some(BaselineVectorization {
+        svg,
+        path_count: 2,
+        node_count: 4 + foreground_node_count,
         scene_graph,
     })
 }
@@ -1007,6 +1101,25 @@ fn radial_gradient_defs(id: &str, center: [u8; 3], edge: [u8; 3]) -> String {
     )
 }
 
+fn radial_alpha_gradient_defs(id: &str, color: [u8; 3], opacity: f64) -> String {
+    format!(
+        r#"<radialGradient id="{id}" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="{}" stop-opacity="{}"/><stop offset="100%" stop-color="{}" stop-opacity="0"/></radialGradient>"#,
+        rgb_to_css(color),
+        format_number(opacity),
+        rgb_to_css(color),
+    )
+}
+
+fn shadow_ellipse_element(fill_url: &str, ellipse: Ellipse) -> String {
+    format!(
+        r#"<ellipse cx="{}" cy="{}" rx="{}" ry="{}" fill="{fill_url}"/>"#,
+        format_number(ellipse.cx),
+        format_number(ellipse.cy),
+        format_number(ellipse.rx),
+        format_number(ellipse.ry),
+    )
+}
+
 fn mean_visible_rgb_for_column(raw: &[u8], width: u32, rect: Rect, x: u32) -> Option<[u8; 3]> {
     mean_visible_rgb_for_area(raw, width, x, rect.y, 1, rect.height)
 }
@@ -1111,6 +1224,103 @@ fn mean_rgb_from_sums(sums: [u64; 3], count: u64) -> Option<[u8; 3]> {
 
 fn rgb_to_css(rgb: [u8; 3]) -> String {
     format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])
+}
+
+fn infer_shadow_material_fit(raw: &[u8], width: u32, height: u32) -> Option<ShadowMaterialFit> {
+    let mut min_x = width;
+    let mut min_y = height;
+    let mut max_x = 0_u32;
+    let mut max_y = 0_u32;
+    let mut count = 0_u64;
+    let mut sums = [0_u64; 3];
+    let mut max_alpha = 0_u8;
+    let mut max_alpha_center_x_sum = 0.0;
+    let mut max_alpha_center_y_sum = 0.0;
+    let mut max_alpha_count = 0_u64;
+
+    for y in 0..height {
+        for x in 0..width {
+            let index = ((y * width + x) * 4) as usize;
+            let Some(pixel) = raw.get(index..index + 4) else {
+                continue;
+            };
+            if !is_dark_partial_alpha_pixel(pixel) {
+                continue;
+            }
+            min_x = min_x.min(x);
+            min_y = min_y.min(y);
+            max_x = max_x.max(x);
+            max_y = max_y.max(y);
+            sums[0] += u64::from(pixel[0]);
+            sums[1] += u64::from(pixel[1]);
+            sums[2] += u64::from(pixel[2]);
+            count += 1;
+
+            match pixel[3].cmp(&max_alpha) {
+                std::cmp::Ordering::Greater => {
+                    max_alpha = pixel[3];
+                    max_alpha_center_x_sum = f64::from(x) + 0.5;
+                    max_alpha_center_y_sum = f64::from(y) + 0.5;
+                    max_alpha_count = 1;
+                }
+                std::cmp::Ordering::Equal => {
+                    max_alpha_center_x_sum += f64::from(x) + 0.5;
+                    max_alpha_center_y_sum += f64::from(y) + 0.5;
+                    max_alpha_count += 1;
+                }
+                std::cmp::Ordering::Less => {}
+            }
+        }
+    }
+
+    if count < 1024 || max_alpha_count == 0 {
+        return None;
+    }
+    let cx = max_alpha_center_x_sum / max_alpha_count as f64;
+    let cy = max_alpha_center_y_sum / max_alpha_count as f64;
+    let right = f64::from(max_x + 1);
+    let bottom = f64::from(max_y + 1);
+    let rx = (cx - f64::from(min_x)).max(right - cx) + 1.0;
+    let ry = (cy - f64::from(min_y)).max(bottom - cy) + 1.0;
+    if rx < 8.0 || ry < 8.0 {
+        return None;
+    }
+    let color = mean_rgb_from_sums(sums, count)?;
+    Some(ShadowMaterialFit {
+        ellipse: Ellipse { cx, cy, rx, ry },
+        color,
+        max_opacity: f64::from(max_alpha) / 255.0,
+        pixel_count: count,
+        bbox: BoundingBox {
+            x: min_x,
+            y: min_y,
+            width: max_x - min_x + 1,
+            height: max_y - min_y + 1,
+        },
+    })
+}
+
+fn is_dark_partial_alpha_pixel(pixel: &[u8]) -> bool {
+    pixel[3] != 0 && pixel[3] < 220 && pixel[0].max(pixel[1]).max(pixel[2]) <= 64
+}
+
+fn high_alpha_foreground_mask_and_fill(raw: &[u8]) -> Option<(Vec<u8>, [u8; 4])> {
+    let mut mask = Vec::with_capacity(raw.len() / 4);
+    let mut sums = [0_u64; 3];
+    let mut count = 0_u64;
+    for pixel in raw.chunks_exact(4) {
+        if pixel[3] >= 220 {
+            mask.push(255);
+            sums[0] += u64::from(pixel[0]);
+            sums[1] += u64::from(pixel[1]);
+            sums[2] += u64::from(pixel[2]);
+            count += 1;
+        } else {
+            mask.push(0);
+        }
+    }
+    let rgb = mean_rgb_from_sums(sums, count)?;
+    Some((mask, [rgb[0], rgb[1], rgb[2], 255]))
 }
 
 fn rect_matches_bbox(rect: Rect, bbox: BoundingBox) -> bool {
@@ -9437,6 +9647,64 @@ mod tests {
         );
         assert!(!vectorization.svg.contains("<linearGradient"));
         assert!(vectorization.svg.contains("fill-opacity"));
+        assert!(vectorization.svg.contains("<rect"));
+    }
+
+    #[test]
+    fn material_shadow_uses_svg_shadow_and_foreground_shapes() {
+        let width = 128;
+        let height = 112;
+        let shadow = Ellipse {
+            cx: 64.0,
+            cy: 74.0,
+            rx: 44.0,
+            ry: 20.0,
+        };
+        let foreground = RoundedRect {
+            rect: Rect {
+                x: 36,
+                y: 36,
+                width: 56,
+                height: 36,
+            },
+            rx: 8.0,
+            ry: 8.0,
+        };
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                if point_inside_rounded_rect(x, y, foreground, 0.0) {
+                    raw.extend_from_slice(&[31, 111, 235, 255]);
+                } else {
+                    let px = (f64::from(x) + 0.5 - shadow.cx) / shadow.rx;
+                    let py = (f64::from(y) + 0.5 - shadow.cy) / shadow.ry;
+                    let distance = (px * px + py * py).sqrt();
+                    if distance <= 1.0 {
+                        let alpha = ((1.0 - distance) * 72.0).round().max(1.0) as u8;
+                        raw.extend_from_slice(&[0, 0, 0, alpha]);
+                    } else {
+                        raw.extend_from_slice(&[0, 0, 0, 0]);
+                    }
+                }
+            }
+        }
+
+        let vectorization = material_vectorization_from_rgba(&raw, width, height).unwrap();
+
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_shadow_material_layers"
+        );
+        assert_eq!(vectorization.path_count, 2);
+        assert_eq!(vectorization.node_count, 12);
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "shadow_material");
+        assert_eq!(vectorization.scene_graph.nodes[1].kind, "rounded_rectangle");
+        assert_eq!(
+            vectorization.scene_graph.metadata["material_export"],
+            "shadow_reconstruction"
+        );
+        assert!(vectorization.svg.contains("<radialGradient"));
+        assert!(vectorization.svg.contains("<ellipse"));
         assert!(vectorization.svg.contains("<rect"));
     }
 
