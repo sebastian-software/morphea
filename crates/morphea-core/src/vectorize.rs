@@ -10607,6 +10607,104 @@ mod tests {
     }
 
     #[test]
+    fn editable_color_segments_separate_icon_and_mixed_wordmark_groups() {
+        let width = 160;
+        let height = 64;
+        let icon = Ellipse {
+            cx: 18.0,
+            cy: 34.0,
+            rx: 10.0,
+            ry: 10.0,
+        };
+        let left_taper = vec![
+            Point { x: 40, y: 54 },
+            Point { x: 44, y: 16 },
+            Point { x: 54, y: 16 },
+            Point { x: 60, y: 54 },
+        ];
+        let counter = RectCircleCutout {
+            rect: Rect {
+                x: 70,
+                y: 22,
+                width: 20,
+                height: 32,
+            },
+            circle: Ellipse {
+                cx: 80.0,
+                cy: 38.0,
+                rx: 6.0,
+                ry: 6.0,
+            },
+        };
+        let right_taper = vec![
+            Point { x: 100, y: 54 },
+            Point { x: 106, y: 24 },
+            Point { x: 118, y: 24 },
+            Point { x: 126, y: 54 },
+        ];
+        let rounded = RoundedRect {
+            rect: Rect {
+                x: 136,
+                y: 18,
+                width: 14,
+                height: 36,
+            },
+            rx: 7.0,
+            ry: 7.0,
+        };
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let px = f64::from(x) + 0.5;
+                let py = f64::from(y) + 0.5;
+                let inside_counter = x >= counter.rect.x
+                    && y >= counter.rect.y
+                    && x < counter.rect.x + counter.rect.width
+                    && y < counter.rect.y + counter.rect.height
+                    && !point_inside_ellipse(x, y, counter.circle, 0.0);
+                if point_inside_ellipse(x, y, icon, 0.0) {
+                    raw.extend_from_slice(&[37, 99, 235, 255]);
+                } else if point_inside_polygon(px, py, &left_taper)
+                    || inside_counter
+                    || point_inside_polygon(px, py, &right_taper)
+                    || point_inside_rounded_rect(x, y, rounded, 0.0)
+                {
+                    raw.extend_from_slice(&[23, 32, 42, 255]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+
+        assert_eq!(vectorization.path_count, 5);
+        assert!(
+            vectorization
+                .scene_graph
+                .groups
+                .iter()
+                .any(|group| group.metadata["relationship"] == "icon_group")
+        );
+        let lettering_group = vectorization
+            .scene_graph
+            .groups
+            .iter()
+            .find(|group| group.metadata["relationship"] == "lettering_like_group")
+            .unwrap();
+        assert_eq!(
+            lettering_group.metadata["lettering_group_kind"],
+            "mixed_component_logotype"
+        );
+        assert_eq!(lettering_group.metadata["polygon_component_count"], 2);
+        assert_eq!(lettering_group.metadata["tapered_component_count"], 2);
+        assert_eq!(
+            lettering_group.metadata["ocr_text"],
+            serde_json::Value::Null
+        );
+    }
+
+    #[test]
     fn lettering_counter_components_create_lettering_group_with_cutout() {
         let width = 128;
         let height = 48;

@@ -9,7 +9,8 @@ Status: Open near-term work
   tapered logotypes toward broader synthetic wordmark variation.
 - Add generated or authored fictional wordmark fixtures with broader
   stroke-contrast-like glyph geometry, less template-like spacing, additional
-  curved/tapered components, counters, and icon/wordmark separation.
+  curved/tapered components, counters, icon/wordmark separation, and multi-color
+  mixed-component marks.
 - Gate recovery as `lettering_like_group` or wordmark grouping while preserving
   primitive geometry.
 

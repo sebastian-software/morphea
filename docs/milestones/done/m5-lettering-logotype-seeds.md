@@ -9,6 +9,8 @@ Status: Seeded
 - Symmetry, repetition, and instance-candidate evidence.
 - Pseudo-lettering groups with baseline, spacing, and counter evidence.
 - Icon/wordmark separation.
+- Mixed-component icon/wordmark separation with a distinct icon color and
+  tapered/counter wordmark color.
 - Segmented synthetic logotype groups for rectangle stem/bar logos.
 - Curved synthetic wordmark groups with rounded-rectangle, ellipse, and
   compound-counter glyph components.
@@ -21,8 +23,8 @@ Status: Seeded
 
 ## Current Synthetic Logo Corpus
 
-Eight synthetic logo/logotype Golden fixtures are gated: two segment logotypes,
-two icon/wordmark logos, one curved wordmark, one mixed-component wordmark, and
+Nine synthetic logo/logotype Golden fixtures are gated: two segment logotypes,
+three icon/wordmark logos, one curved wordmark, one mixed-component wordmark,
 one slanted wordmark, and one tapered wordmark.
 
 ## Still Not Claimed

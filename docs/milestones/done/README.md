@@ -20,11 +20,11 @@ the state-sorted companion to the long-form
 
 ## Latest Done Slice
 
-The latest validated slice adds the tapered synthetic wordmark gate:
+The latest validated slice adds the mixed icon-wordmark gate:
 
-- `logotype-velin-tapered-wordmark` brings the Golden fixture corpus to 201
+- `logo-karo-form-icon-mixed-wordmark` brings the Golden fixture corpus to 202
   committed fixture bundles.
-- Tapered quadrilateral glyph components now participate in conservative
-  lettering-like groups.
-- Recovered groups record `tapered_component_count` metadata while preserving
-  primitive geometry and `ocr_text: null`.
+- A fictional two-color logo now gates efficient color-segment separation into
+  an `icon_group` plus a mixed-component `lettering_like_group`.
+- The recovered wordmark keeps primitive geometry, `tapered_component_count`
+  metadata, and `ocr_text: null`.
