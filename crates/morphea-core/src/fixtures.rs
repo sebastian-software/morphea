@@ -2090,6 +2090,31 @@ impl PrimitiveFixtureSpec {
                 .collect();
         }
 
+        if self.primitive_kind == "lettering_mixed_mark" {
+            let shape_kinds = [
+                "rectangle",
+                "compound_path",
+                "polygon",
+                "rounded_rectangle",
+                "ellipse",
+                "rectangle",
+            ];
+            return shape_kinds
+                .iter()
+                .enumerate()
+                .map(|(index, kind)| ShapeTruth {
+                    shape_id: format!("shape_{index:03}"),
+                    kind: (*kind).to_owned(),
+                    expected_strategy: format!("primitive-{kind}"),
+                    params: Metadata::new(),
+                    fill: self.palette.first().map(|color| (*color).to_owned()),
+                    stroke: None,
+                    visible_mask: Some(format!("masks/visible_shape_{index:03}.png")),
+                    amodal_mask: None,
+                })
+                .collect();
+        }
+
         if self.primitive_kind == "foreground_circle_on_rectangle" {
             return vec![
                 ShapeTruth {
@@ -4184,6 +4209,15 @@ impl PrimitiveFixtureSpec {
                 "rounded_rectangle".to_owned(),
                 "rounded_rectangle".to_owned(),
             ]
+        } else if self.primitive_kind == "lettering_mixed_mark" {
+            vec![
+                "rectangle".to_owned(),
+                "compound_path".to_owned(),
+                "polygon".to_owned(),
+                "rounded_rectangle".to_owned(),
+                "ellipse".to_owned(),
+                "rectangle".to_owned(),
+            ]
         } else if self.is_reconstructable_material() {
             if self.is_reconstructable_gradient_foreground_material() {
                 let mut primitives = vec!["gradient_material".to_owned()];
@@ -4334,6 +4368,21 @@ impl PrimitiveFixtureSpec {
                 .collect(),
             }];
         }
+        if self.primitive_kind == "lettering_mixed_mark" {
+            return vec![GroupTruth {
+                group_id: "group_000".to_owned(),
+                children: (0..self.shape_count())
+                    .map(|index| format!("shape_{index:03}"))
+                    .collect(),
+                kind: "lettering_like_group".to_owned(),
+                metadata: [(
+                    "expected_lettering_group_kind".to_owned(),
+                    serde_json::json!("mixed_component_logotype"),
+                )]
+                .into_iter()
+                .collect(),
+            }];
+        }
         vec![]
     }
 
@@ -4375,6 +4424,7 @@ impl PrimitiveFixtureSpec {
                 | "lettering_like_mark"
                 | "lettering_counter_mark"
                 | "lettering_curved_mark"
+                | "lettering_mixed_mark"
                 | "icon_wordmark_mark"
         )
     }
@@ -6981,6 +7031,23 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 1,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "logotype-meren-mixed-wordmark",
+            title: "Synthetic Logotype Meren Mixed Wordmark",
+            primitive_kind: "lettering_mixed_mark",
+            family: "synthetic-logo",
+            svg_body: r##"  <rect id="shape_000" x="54" y="160" width="34" height="168" fill="#111827"/>
+  <path id="shape_001" fill="#111827" fill-rule="evenodd" d="M110 200 H182 V328 H110 Z M146 240 A24 24 0 1 0 146 288 A24 24 0 1 0 146 240 Z"/>
+  <path id="shape_002" fill="#111827" d="M200 328 L232 200 L264 328 Z"/>
+  <rect id="shape_003" x="292" y="190" width="46" height="138" rx="23" fill="#111827"/>
+  <ellipse id="shape_004" cx="378" cy="264" rx="26" ry="64" fill="#111827"/>
+  <rect id="shape_005" x="432" y="236" width="28" height="92" fill="#111827"/>"##,
+            palette: &["#111827"],
+            fill: None,
+            stroke: None,
+            connected_components: 6,
+            holes: 1,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "primitive-circle-solid",
             title: "Solid Circle",
             primitive_kind: "circle",
@@ -7941,7 +8008,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 198);
+        assert_eq!(summary.fixture_count, 199);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());

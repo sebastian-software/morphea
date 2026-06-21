@@ -93,12 +93,26 @@ impl CutoutShape {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PolygonPrimitive {
+    bounds: Rect,
+    points: [Point; 10],
+    point_count: usize,
+}
+
+impl PolygonPrimitive {
+    fn points(&self) -> &[Point] {
+        &self.points[..self.point_count]
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum ComponentPrimitive {
     Rectangle(Rect),
     RoundedRect(RoundedRect),
     Ellipse(Ellipse),
     RectCircleCutout(RectCircleCutout),
+    Polygon(PolygonPrimitive),
 }
 
 impl ComponentPrimitive {
@@ -113,6 +127,7 @@ impl ComponentPrimitive {
                 height: (ellipse.ry * 2.0).round() as u32,
             },
             ComponentPrimitive::RectCircleCutout(cutout) => cutout.rect,
+            ComponentPrimitive::Polygon(polygon) => polygon.bounds,
         }
     }
 }
@@ -3878,6 +3893,7 @@ fn component_primitive_element(fill: [u8; 4], component: ComponentPrimitive) -> 
         }
         ComponentPrimitive::Ellipse(ellipse) => ellipse_element(fill, ellipse),
         ComponentPrimitive::RectCircleCutout(cutout) => rect_circle_cutout_element(fill, cutout),
+        ComponentPrimitive::Polygon(polygon) => polygon_element(fill, polygon.points()),
     }
 }
 
@@ -3910,6 +3926,18 @@ fn component_primitive_scene_node(
         ComponentPrimitive::RectCircleCutout(cutout) => {
             rect_circle_cutout_scene_node(node_id, cutout, parent_group)
         }
+        ComponentPrimitive::Polygon(polygon) => {
+            let mut node = if let Some(parent_group) = parent_group {
+                scene_node_in_group(node_id, "polygon", parent_group)
+            } else {
+                scene_node(node_id, "polygon")
+            };
+            node.metadata.insert(
+                "point_count".to_owned(),
+                serde_json::json!(polygon.point_count),
+            );
+            node
+        }
     }
 }
 
@@ -3919,6 +3947,7 @@ fn component_primitive_node_count(component: ComponentPrimitive) -> u32 {
         ComponentPrimitive::RoundedRect(_) => 4,
         ComponentPrimitive::Ellipse(_) => 4,
         ComponentPrimitive::RectCircleCutout(_) => 8,
+        ComponentPrimitive::Polygon(polygon) => polygon.point_count as u32,
     }
 }
 
@@ -5892,6 +5921,10 @@ fn lettering_component_group(
             )
         })
         .count();
+    let polygon_component_count = components
+        .iter()
+        .filter(|component| matches!(component, ComponentPrimitive::Polygon(_)))
+        .count();
     let mut group = scene_group_with_metadata(
         group_id,
         children,
@@ -5902,7 +5935,20 @@ fn lettering_component_group(
         ],
     );
     annotate_lettering_like_group(&mut group, &bounds);
-    if curved_component_count > 0 && counter_count > 0 {
+    if polygon_component_count > 0 {
+        group.metadata.insert(
+            "lettering_group_kind".to_owned(),
+            serde_json::json!("mixed_component_logotype"),
+        );
+        group.metadata.insert(
+            "polygon_component_count".to_owned(),
+            serde_json::json!(polygon_component_count),
+        );
+        group.metadata.insert(
+            "curved_component_count".to_owned(),
+            serde_json::json!(curved_component_count),
+        );
+    } else if curved_component_count > 0 && counter_count > 0 {
         group.metadata.insert(
             "lettering_group_kind".to_owned(),
             serde_json::json!("curved_logotype"),
@@ -5914,7 +5960,11 @@ fn lettering_component_group(
     }
     group.metadata.insert(
         "source_components".to_owned(),
-        serde_json::json!("axis_aligned_lettering_components"),
+        serde_json::json!(if polygon_component_count > 0 {
+            "mixed_lettering_components"
+        } else {
+            "axis_aligned_lettering_components"
+        }),
     );
     group
 }
@@ -6509,6 +6559,11 @@ fn detect_lettering_component_primitives(
             primitives.push(ComponentPrimitive::Ellipse(ellipse));
             continue;
         }
+        if let Some(polygon) = detect_lettering_polygon_component(&component_mask, width, height) {
+            has_expressive_component = true;
+            primitives.push(ComponentPrimitive::Polygon(polygon));
+            continue;
+        }
         let cutout = detect_rect_with_circle_cutout(&component_mask, width, height)?;
         has_expressive_component = true;
         primitives.push(ComponentPrimitive::RectCircleCutout(cutout));
@@ -6527,6 +6582,32 @@ fn detect_lettering_component_primitives(
         .map(|component| component.bounds())
         .collect::<Vec<_>>();
     is_lettering_like_rectangle_group(&bounds).then_some(primitives)
+}
+
+fn detect_lettering_polygon_component(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<PolygonPrimitive> {
+    let points = detect_upright_triangle(mask, width, height)
+        .or_else(|| detect_upright_pentagon(mask, width, height))
+        .or_else(|| detect_upright_hexagon(mask, width, height))
+        .or_else(|| detect_upright_star(mask, width, height))?;
+    polygon_primitive_from_points(&points)
+}
+
+fn polygon_primitive_from_points(points: &[Point]) -> Option<PolygonPrimitive> {
+    if points.is_empty() || points.len() > 10 {
+        return None;
+    }
+    let bounds = polygon_bounds(points)?;
+    let mut polygon_points = [Point { x: 0, y: 0 }; 10];
+    polygon_points[..points.len()].copy_from_slice(points);
+    Some(PolygonPrimitive {
+        bounds,
+        points: polygon_points,
+        point_count: points.len(),
+    })
 }
 
 fn mask_for_rect(mask: &[u8], width: u32, height: u32, rect: Rect) -> Vec<u8> {
@@ -13007,6 +13088,122 @@ mod tests {
         assert_eq!(
             vectorization.scene_graph.groups[0].metadata["curved_component_count"],
             4
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["ocr_text"],
+            serde_json::Value::Null
+        );
+    }
+
+    #[test]
+    fn mixed_lettering_components_create_mixed_logotype_group() {
+        let width = 512;
+        let height = 512;
+        let tall_stem = Rect {
+            x: 54,
+            y: 160,
+            width: 34,
+            height: 168,
+        };
+        let counter = RectCircleCutout {
+            rect: Rect {
+                x: 110,
+                y: 200,
+                width: 72,
+                height: 128,
+            },
+            circle: Ellipse {
+                cx: 146.0,
+                cy: 264.0,
+                rx: 24.0,
+                ry: 24.0,
+            },
+        };
+        let triangle = vec![
+            Point { x: 200, y: 328 },
+            Point { x: 232, y: 200 },
+            Point { x: 264, y: 328 },
+        ];
+        let rounded = RoundedRect {
+            rect: Rect {
+                x: 292,
+                y: 190,
+                width: 46,
+                height: 138,
+            },
+            rx: 23.0,
+            ry: 23.0,
+        };
+        let ellipse = Ellipse {
+            cx: 378.0,
+            cy: 264.0,
+            rx: 26.0,
+            ry: 64.0,
+        };
+        let short_stem = Rect {
+            x: 432,
+            y: 236,
+            width: 28,
+            height: 92,
+        };
+        let mut mask = vec![0; (width * height) as usize];
+        for y in 0..height {
+            for x in 0..width {
+                let inside_tall_stem = x >= tall_stem.x
+                    && y >= tall_stem.y
+                    && x < tall_stem.x + tall_stem.width
+                    && y < tall_stem.y + tall_stem.height;
+                let inside_counter = x >= counter.rect.x
+                    && y >= counter.rect.y
+                    && x < counter.rect.x + counter.rect.width
+                    && y < counter.rect.y + counter.rect.height
+                    && !point_inside_ellipse(x, y, counter.circle, 0.0);
+                let inside_triangle =
+                    point_inside_polygon(f64::from(x) + 0.5, f64::from(y) + 0.5, &triangle);
+                let inside_short_stem = x >= short_stem.x
+                    && y >= short_stem.y
+                    && x < short_stem.x + short_stem.width
+                    && y < short_stem.y + short_stem.height;
+                if inside_tall_stem
+                    || inside_counter
+                    || inside_triangle
+                    || point_inside_rounded_rect(x, y, rounded, 0.0)
+                    || point_inside_ellipse(x, y, ellipse, 0.0)
+                    || inside_short_stem
+                {
+                    mask[(y * width + x) as usize] = 255;
+                }
+            }
+        }
+
+        let components = detect_lettering_component_primitives(&mask, width, height).unwrap();
+        let vectorization = lettering_component_primitives_vectorization(
+            width,
+            height,
+            [17, 24, 39, 255],
+            &components,
+        );
+
+        assert_eq!(components.len(), 6);
+        assert!(matches!(components[0], ComponentPrimitive::Rectangle(_)));
+        assert!(matches!(
+            components[1],
+            ComponentPrimitive::RectCircleCutout(_)
+        ));
+        assert!(matches!(components[2], ComponentPrimitive::Polygon(_)));
+        assert!(matches!(components[3], ComponentPrimitive::RoundedRect(_)));
+        assert!(matches!(components[4], ComponentPrimitive::Ellipse(_)));
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["relationship"],
+            "lettering_like_group"
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["lettering_group_kind"],
+            "mixed_component_logotype"
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["polygon_component_count"],
+            1
         );
         assert_eq!(
             vectorization.scene_graph.groups[0].metadata["ocr_text"],

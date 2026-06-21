@@ -19,15 +19,16 @@ Rationale:
 
 Next work:
 
-- Continue beyond the current segmented and curved-component logotypes toward
-  broader synthetic wordmark variation while still avoiding OCR, text
-  recognition, or font reconstruction claims until separately justified.
+- Continue beyond the current segmented, curved-component, and
+  mixed-component logotypes toward broader synthetic wordmark variation while
+  still avoiding OCR, text recognition, or font reconstruction claims until
+  separately justified.
 
 Useful first slices:
 
 - Add generated or authored fictional wordmark fixtures that introduce broader
-  font-like stroke contrast, mixed case proportions, and less axis-aligned
-  component geometry.
+  stroke-contrast-like glyph geometry, diagonal joins, and less template-like
+  spacing.
 - Keep grouping evidence focused on baseline, spacing, counters, icon/wordmark
   separation, and structural editability.
 - Gate recovery as `lettering_like_group`/wordmark grouping, not live SVG text.

@@ -27,9 +27,12 @@ Implemented or seeded:
 - Curved synthetic wordmark groups with rounded-rectangle, ellipse, and
   compound-counter glyph components, still exporting primitive geometry instead
   of live SVG text.
+- Mixed-component synthetic wordmark groups with varied glyph heights,
+  polygon components, rounded rectangles, ellipses, and compound counters,
+  still preserving primitive geometry.
 
 Open M5 logotype realism work remains in the todo view for broader generated
-variation and font-like stroke contrast.
+variation and more stroke-contrast-like glyph geometry.
 
 ## M6 AI Proposal Layer
 
