@@ -3662,17 +3662,19 @@ fn polyline_stroke_vectorization(
             ),
         ],
     );
-    if let Some(symmetry) = polyline_vertical_reflection_symmetry(stroke) {
+    if let Some(symmetry) = point_list_reflection_symmetry(&stroke.points) {
         node.metadata
             .insert("symmetry_candidate".to_owned(), serde_json::json!(true));
-        node.metadata.insert(
-            "symmetry_kind".to_owned(),
-            serde_json::json!("vertical_reflection"),
-        );
-        node.metadata.insert(
-            "symmetry_axis_x".to_owned(),
-            serde_json::json!(symmetry.axis_x),
-        );
+        node.metadata
+            .insert("symmetry_kind".to_owned(), serde_json::json!(symmetry.kind));
+        if let Some(axis_x) = symmetry.axis_x {
+            node.metadata
+                .insert("symmetry_axis_x".to_owned(), serde_json::json!(axis_x));
+        }
+        if let Some(axis_y) = symmetry.axis_y {
+            node.metadata
+                .insert("symmetry_axis_y".to_owned(), serde_json::json!(axis_y));
+        }
         node.metadata.insert(
             "symmetry_point_pairs".to_owned(),
             serde_json::json!(symmetry.point_pairs),
@@ -3741,17 +3743,19 @@ fn arc_stroke_vectorization(
             ),
         ],
     );
-    if let Some(symmetry) = point_list_vertical_reflection_symmetry(&centerline_points) {
+    if let Some(symmetry) = point_list_reflection_symmetry(&centerline_points) {
         node.metadata
             .insert("symmetry_candidate".to_owned(), serde_json::json!(true));
-        node.metadata.insert(
-            "symmetry_kind".to_owned(),
-            serde_json::json!("vertical_reflection"),
-        );
-        node.metadata.insert(
-            "symmetry_axis_x".to_owned(),
-            serde_json::json!(symmetry.axis_x),
-        );
+        node.metadata
+            .insert("symmetry_kind".to_owned(), serde_json::json!(symmetry.kind));
+        if let Some(axis_x) = symmetry.axis_x {
+            node.metadata
+                .insert("symmetry_axis_x".to_owned(), serde_json::json!(axis_x));
+        }
+        if let Some(axis_y) = symmetry.axis_y {
+            node.metadata
+                .insert("symmetry_axis_y".to_owned(), serde_json::json!(axis_y));
+        }
         node.metadata.insert(
             "symmetry_point_pairs".to_owned(),
             serde_json::json!(symmetry.point_pairs),
@@ -3788,8 +3792,23 @@ struct PolylineSymmetry {
     point_pairs: usize,
 }
 
-fn polyline_vertical_reflection_symmetry(stroke: &PolylineStroke) -> Option<PolylineSymmetry> {
-    point_list_vertical_reflection_symmetry(&stroke.points)
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct PointListSymmetry {
+    kind: &'static str,
+    axis_x: Option<f64>,
+    axis_y: Option<f64>,
+    point_pairs: usize,
+}
+
+fn point_list_reflection_symmetry(points: &[(f64, f64)]) -> Option<PointListSymmetry> {
+    point_list_vertical_reflection_symmetry(points)
+        .map(|symmetry| PointListSymmetry {
+            kind: "vertical_reflection",
+            axis_x: Some(symmetry.axis_x),
+            axis_y: None,
+            point_pairs: symmetry.point_pairs,
+        })
+        .or_else(|| point_list_horizontal_reflection_symmetry(points))
 }
 
 fn point_list_vertical_reflection_symmetry(points: &[(f64, f64)]) -> Option<PolylineSymmetry> {
@@ -3825,6 +3844,45 @@ fn point_list_vertical_reflection_symmetry(points: &[(f64, f64)]) -> Option<Poly
 
     Some(PolylineSymmetry {
         axis_x,
+        point_pairs,
+    })
+}
+
+fn point_list_horizontal_reflection_symmetry(points: &[(f64, f64)]) -> Option<PointListSymmetry> {
+    if points.len() < 3 {
+        return None;
+    }
+
+    let mut axis_y: Option<f64> = None;
+    let point_pairs = points.len() / 2;
+    for index in 0..point_pairs {
+        let top = points[index];
+        let bottom = points[points.len() - 1 - index];
+        if (top.0 - bottom.0).abs() > 0.001 {
+            return None;
+        }
+        let pair_axis = (top.1 + bottom.1) / 2.0;
+        if let Some(axis_y) = axis_y {
+            if (axis_y - pair_axis).abs() > 0.001 {
+                return None;
+            }
+        } else {
+            axis_y = Some(pair_axis);
+        }
+    }
+
+    let axis_y = axis_y?;
+    if points.len() % 2 == 1 {
+        let center = points[points.len() / 2];
+        if (center.1 - axis_y).abs() > 0.001 {
+            return None;
+        }
+    }
+
+    Some(PointListSymmetry {
+        kind: "horizontal_reflection",
+        axis_x: None,
+        axis_y: Some(axis_y),
         point_pairs,
     })
 }
@@ -11183,6 +11241,14 @@ mod tests {
             vectorization.scene_graph.nodes[0].metadata["arc_direction"],
             "right"
         );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["symmetry_kind"],
+            "horizontal_reflection"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["symmetry_axis_y"],
+            256.0
+        );
         assert!(vectorization.svg.contains(r#" A "#));
         assert!(vectorization.svg.contains(r#"stroke-linecap="round""#));
     }
@@ -11206,7 +11272,10 @@ mod tests {
             "detected width: {}",
             detected.width
         );
-        assert!(polyline_vertical_reflection_symmetry(&detected).is_some());
+        assert_eq!(
+            point_list_reflection_symmetry(&detected.points).map(|symmetry| symmetry.kind),
+            Some("vertical_reflection")
+        );
 
         let vectorization =
             polyline_stroke_vectorization(width, height, [45, 164, 78, 255], &detected);
@@ -11229,7 +11298,7 @@ mod tests {
     }
 
     #[test]
-    fn detects_non_symmetric_round_join_polyline_strokes() {
+    fn detects_round_join_polyline_strokes() {
         let width = 512;
         let height = 512;
         let l_stroke = PolylineStroke {
@@ -11308,6 +11377,41 @@ mod tests {
                 detected.points
             );
         }
+    }
+
+    #[test]
+    fn detects_horizontal_reflection_for_c_polyline_stroke() {
+        let width = 512;
+        let height = 512;
+        let stroke = PolylineStroke {
+            points: vec![
+                (368.0, 160.0),
+                (144.0, 160.0),
+                (144.0, 352.0),
+                (368.0, 352.0),
+            ],
+            width: 36.0,
+            linecap: StrokeLineCap::Round,
+            linejoin: StrokeLineJoin::Round,
+        };
+        let mask = polyline_stroke_mask(width, height, &stroke);
+
+        let detected = detect_round_join_polyline_stroke(&mask, width, height).unwrap();
+        let vectorization =
+            polyline_stroke_vectorization(width, height, [45, 164, 78, 255], &detected);
+
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["symmetry_kind"],
+            "horizontal_reflection"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["symmetry_axis_y"],
+            256.0
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["symmetry_point_pairs"],
+            2
+        );
     }
 
     #[test]

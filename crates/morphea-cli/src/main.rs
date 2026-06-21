@@ -7622,10 +7622,16 @@ fn expected_symmetry_records(
                 .get("symmetry_axis_x")
                 .and_then(|value| value.as_f64())
                 .map(|axis| axis * scale);
+            let axis_y = shape
+                .params
+                .get("symmetry_axis_y")
+                .and_then(|value| value.as_f64())
+                .map(|axis| axis * scale);
             serde_json::json!({
                 "shape_id": shape.shape_id.as_str(),
                 "symmetry_kind": shape.params.get("symmetry_kind").cloned(),
                 "symmetry_axis_x": axis_x,
+                "symmetry_axis_y": axis_y,
                 "symmetry_axis_tolerance": centerline_tolerance(scale),
                 "symmetry_point_pairs": shape.params.get("symmetry_point_pairs").cloned(),
             })
@@ -7666,6 +7672,7 @@ fn recovered_symmetry_records(scene_nodes: &[SceneNode]) -> Vec<serde_json::Valu
                 "node_id": node.node_id.as_str(),
                 "symmetry_kind": node.metadata.get("symmetry_kind").cloned(),
                 "symmetry_axis_x": node.metadata.get("symmetry_axis_x").cloned(),
+                "symmetry_axis_y": node.metadata.get("symmetry_axis_y").cloned(),
                 "symmetry_point_pairs": node.metadata.get("symmetry_point_pairs").cloned(),
             })
         })
@@ -7755,16 +7762,19 @@ fn symmetry_record_matches(expected: &serde_json::Value, recovered: &serde_json:
     if !optional_u64_matches(expected, recovered, "symmetry_point_pairs") {
         return false;
     }
-    let Some(expected_axis) = expected
-        .get("symmetry_axis_x")
-        .and_then(|value| value.as_f64())
-    else {
+    symmetry_axis_matches(expected, recovered, "symmetry_axis_x")
+        && symmetry_axis_matches(expected, recovered, "symmetry_axis_y")
+}
+
+fn symmetry_axis_matches(
+    expected: &serde_json::Value,
+    recovered: &serde_json::Value,
+    axis_key: &str,
+) -> bool {
+    let Some(expected_axis) = expected.get(axis_key).and_then(|value| value.as_f64()) else {
         return true;
     };
-    let Some(recovered_axis) = recovered
-        .get("symmetry_axis_x")
-        .and_then(|value| value.as_f64())
-    else {
+    let Some(recovered_axis) = recovered.get(axis_key).and_then(|value| value.as_f64()) else {
         return false;
     };
     let tolerance = expected
@@ -12271,6 +12281,67 @@ mod tests {
     }
 
     #[test]
+    fn symmetry_recovery_matches_scaled_horizontal_axis() {
+        let ground_truth = GroundTruth {
+            schema_version: SCHEMA_VERSION.to_owned(),
+            fixture_id: "stroke-horizontal-symmetry-test".to_owned(),
+            viewport: morphea_core::fixtures::Viewport {
+                width: 512,
+                height: 512,
+            },
+            palette: vec![],
+            shapes: vec![morphea_core::fixtures::ShapeTruth {
+                shape_id: "shape_000".to_owned(),
+                kind: "centerline_stroke".to_owned(),
+                expected_strategy: "primitive-centerline_stroke".to_owned(),
+                params: [
+                    ("symmetry_candidate".to_owned(), serde_json::json!(true)),
+                    (
+                        "symmetry_kind".to_owned(),
+                        serde_json::json!("horizontal_reflection"),
+                    ),
+                    ("symmetry_axis_y".to_owned(), serde_json::json!(256.0)),
+                    ("symmetry_point_pairs".to_owned(), serde_json::json!(4)),
+                ]
+                .into_iter()
+                .collect(),
+                fill: None,
+                stroke: Some("#000000".to_owned()),
+                visible_mask: None,
+                amodal_mask: None,
+            }],
+            groups: vec![],
+            topology: Default::default(),
+            metadata: Default::default(),
+        };
+        let recovered = vec![SceneNode {
+            node_id: "node_000".to_owned(),
+            kind: "stroke".to_owned(),
+            parent_group: None,
+            metadata: [
+                ("symmetry_candidate".to_owned(), serde_json::json!(true)),
+                (
+                    "symmetry_kind".to_owned(),
+                    serde_json::json!("horizontal_reflection"),
+                ),
+                ("symmetry_axis_y".to_owned(), serde_json::json!(128.0)),
+                ("symmetry_point_pairs".to_owned(), serde_json::json!(4)),
+            ]
+            .into_iter()
+            .collect(),
+        }];
+
+        let expected = expected_symmetry_records(&ground_truth, 256, 256);
+        let recovered = recovered_symmetry_records(&recovered);
+        let matched = matched_symmetry_records(&expected, &recovered);
+
+        assert_eq!(expected.len(), 1);
+        assert_eq!(expected[0]["symmetry_axis_y"], 128.0);
+        assert_eq!(matched, 1);
+        assert_eq!(symmetry_recovery(expected.len(), matched), 1.0);
+    }
+
+    #[test]
     fn symmetry_recovery_rejects_wrong_kind_axis_or_pair_count() {
         let expected = vec![serde_json::json!({
             "symmetry_kind": "vertical_reflection",
@@ -12293,10 +12364,25 @@ mod tests {
             "symmetry_axis_x": 256.0,
             "symmetry_point_pairs": 2,
         })];
+        let expected_horizontal = vec![serde_json::json!({
+            "symmetry_kind": "horizontal_reflection",
+            "symmetry_axis_y": 256.0,
+            "symmetry_axis_tolerance": 1.0,
+            "symmetry_point_pairs": 1,
+        })];
+        let wrong_horizontal_axis = vec![serde_json::json!({
+            "symmetry_kind": "horizontal_reflection",
+            "symmetry_axis_y": 260.0,
+            "symmetry_point_pairs": 1,
+        })];
 
         assert_eq!(matched_symmetry_records(&expected, &wrong_kind), 0);
         assert_eq!(matched_symmetry_records(&expected, &wrong_axis), 0);
         assert_eq!(matched_symmetry_records(&expected, &wrong_pairs), 0);
+        assert_eq!(
+            matched_symmetry_records(&expected_horizontal, &wrong_horizontal_axis),
+            0
+        );
     }
 
     #[test]

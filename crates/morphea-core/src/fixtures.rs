@@ -3497,16 +3497,15 @@ impl PrimitiveFixtureSpec {
         if let Some(linejoin) = self.svg_attribute("stroke-linejoin") {
             params.insert("linejoin".to_owned(), serde_json::json!(linejoin));
         }
-        if let Some(symmetry) = vertical_reflection_symmetry(&centerline_points) {
+        if let Some(symmetry) = reflection_symmetry(&centerline_points) {
             params.insert("symmetry_candidate".to_owned(), serde_json::json!(true));
-            params.insert(
-                "symmetry_kind".to_owned(),
-                serde_json::json!("vertical_reflection"),
-            );
-            params.insert(
-                "symmetry_axis_x".to_owned(),
-                serde_json::json!(symmetry.axis_x),
-            );
+            params.insert("symmetry_kind".to_owned(), serde_json::json!(symmetry.kind));
+            if let Some(axis_x) = symmetry.axis_x {
+                params.insert("symmetry_axis_x".to_owned(), serde_json::json!(axis_x));
+            }
+            if let Some(axis_y) = symmetry.axis_y {
+                params.insert("symmetry_axis_y".to_owned(), serde_json::json!(axis_y));
+            }
             params.insert(
                 "symmetry_point_pairs".to_owned(),
                 serde_json::json!(symmetry.point_pairs),
@@ -4110,8 +4109,14 @@ impl PrimitiveFixtureSpec {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct StrokeSymmetry {
-    axis_x: f64,
+    kind: &'static str,
+    axis_x: Option<f64>,
+    axis_y: Option<f64>,
     point_pairs: usize,
+}
+
+fn reflection_symmetry(points: &[[f64; 2]]) -> Option<StrokeSymmetry> {
+    vertical_reflection_symmetry(points).or_else(|| horizontal_reflection_symmetry(points))
 }
 
 fn vertical_reflection_symmetry(points: &[[f64; 2]]) -> Option<StrokeSymmetry> {
@@ -4146,7 +4151,48 @@ fn vertical_reflection_symmetry(points: &[[f64; 2]]) -> Option<StrokeSymmetry> {
     }
 
     Some(StrokeSymmetry {
-        axis_x,
+        kind: "vertical_reflection",
+        axis_x: Some(axis_x),
+        axis_y: None,
+        point_pairs,
+    })
+}
+
+fn horizontal_reflection_symmetry(points: &[[f64; 2]]) -> Option<StrokeSymmetry> {
+    if points.len() < 3 {
+        return None;
+    }
+
+    let mut axis_y: Option<f64> = None;
+    let point_pairs = points.len() / 2;
+    for index in 0..point_pairs {
+        let top = points[index];
+        let bottom = points[points.len() - 1 - index];
+        if (top[0] - bottom[0]).abs() > 0.001 {
+            return None;
+        }
+        let pair_axis = (top[1] + bottom[1]) / 2.0;
+        if let Some(axis_y) = axis_y {
+            if (axis_y - pair_axis).abs() > 0.001 {
+                return None;
+            }
+        } else {
+            axis_y = Some(pair_axis);
+        }
+    }
+
+    let axis_y = axis_y?;
+    if points.len() % 2 == 1 {
+        let center = points[points.len() / 2];
+        if (center[1] - axis_y).abs() > 0.001 {
+            return None;
+        }
+    }
+
+    Some(StrokeSymmetry {
+        kind: "horizontal_reflection",
+        axis_x: None,
+        axis_y: Some(axis_y),
         point_pairs,
     })
 }
