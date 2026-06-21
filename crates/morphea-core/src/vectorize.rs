@@ -1165,9 +1165,12 @@ fn gradient_material_foreground_vectorization_from_rgba(
     if !(0.03..=0.35).contains(&foreground_ratio) {
         return None;
     }
-    let foreground_shape =
-        detected_material_shape_element(foreground_fill, &foreground_mask, width, height)?;
-    if !bbox_inside_rect(foreground_shape.bbox, base_rect) {
+    let foreground_shapes =
+        detected_material_shape_elements(foreground_fill, &foreground_mask, width, height)?;
+    if !foreground_shapes
+        .iter()
+        .all(|shape| bbox_inside_rect(shape.bbox, base_rect))
+    {
         return None;
     }
     let paint = gradient_material_paint_for_rect(raw, width, base_rect, axis_hint)?;
@@ -1175,11 +1178,15 @@ fn gradient_material_foreground_vectorization_from_rgba(
         r#"<rect x="{}" y="{}" width="{}" height="{}" fill="{}"/>"#,
         base_rect.x, base_rect.y, base_rect.width, base_rect.height, paint.fill_url,
     );
+    let foreground_elements = foreground_shapes
+        .iter()
+        .map(|shape| shape.element.as_str())
+        .collect::<Vec<_>>()
+        .join("");
     let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}"><defs>{defs}</defs>{base_element}{foreground_element}</svg>
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}"><defs>{defs}</defs>{base_element}{foreground_elements}</svg>
 "#,
         defs = paint.defs,
-        foreground_element = foreground_shape.element.as_str(),
     );
     let mut gradient_node = scene_node_with_metadata(
         "node_000",
@@ -1207,24 +1214,31 @@ fn gradient_material_foreground_vectorization_from_rgba(
             .into_iter()
             .map(|(key, value)| (format!("material_{key}"), value)),
     );
-    let mut foreground_node = scene_node_with_metadata(
-        "node_001",
-        foreground_shape.kind,
-        [
-            ("bbox", serde_json::json!(foreground_shape.bbox)),
-            ("fill", serde_json::json!(rgba_to_css(foreground_fill))),
-            ("foreground_ratio", serde_json::json!(foreground_ratio)),
-            (
-                "construction",
-                serde_json::json!("foreground_material_shape"),
-            ),
-        ],
-    );
-    foreground_node.metadata.extend(foreground_shape.metadata);
-    let mut scene_graph = scene_graph(
-        "editable_gradient_material_layers",
-        vec![gradient_node, foreground_node],
-    );
+    let foreground_node_count = foreground_shapes
+        .iter()
+        .map(|shape| shape.node_count)
+        .sum::<u32>();
+    let foreground_shape_count = foreground_shapes.len() as u32;
+    let mut nodes = vec![gradient_node];
+    for (index, shape) in foreground_shapes.into_iter().enumerate() {
+        let node_id = format!("node_{:03}", index + 1);
+        let mut foreground_node = scene_node_with_metadata(
+            &node_id,
+            shape.kind,
+            [
+                ("bbox", serde_json::json!(shape.bbox)),
+                ("fill", serde_json::json!(rgba_to_css(foreground_fill))),
+                ("foreground_ratio", serde_json::json!(foreground_ratio)),
+                (
+                    "construction",
+                    serde_json::json!("foreground_material_shape"),
+                ),
+            ],
+        );
+        foreground_node.metadata.extend(shape.metadata);
+        nodes.push(foreground_node);
+    }
+    let mut scene_graph = scene_graph("editable_gradient_material_layers", nodes);
     scene_graph.metadata.insert(
         "material_export".to_owned(),
         serde_json::json!("gradient_reconstruction_with_foreground"),
@@ -1236,8 +1250,8 @@ fn gradient_material_foreground_vectorization_from_rgba(
 
     Some(BaselineVectorization {
         svg,
-        path_count: 2,
-        node_count: 4 + foreground_shape.node_count,
+        path_count: 1 + foreground_shape_count,
+        node_count: 4 + foreground_node_count,
         scene_graph,
     })
 }
@@ -1662,6 +1676,70 @@ fn detected_material_shape_element(
         bbox: bounding_box_from_rect(rect),
         metadata: Metadata::new(),
     })
+}
+
+fn detected_material_shape_elements(
+    fill: [u8; 4],
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<Vec<MaterialShapeElement>> {
+    if let Some(rects) = detect_axis_aligned_rectangle_components(mask, width, height) {
+        return Some(
+            rects
+                .into_iter()
+                .map(|rect| MaterialShapeElement {
+                    element: material_rect_element(fill, rect),
+                    node_count: 4,
+                    kind: "rectangle",
+                    bbox: bounding_box_from_rect(rect),
+                    metadata: Metadata::new(),
+                })
+                .collect(),
+        );
+    }
+    if let Some(circles) = detect_axis_aligned_circle_components(mask, width, height) {
+        return Some(
+            circles
+                .into_iter()
+                .map(|circle| MaterialShapeElement {
+                    element: ellipse_element(fill, circle),
+                    node_count: 4,
+                    kind: "circle",
+                    bbox: bounding_box_from_ellipse(circle),
+                    metadata: [
+                        ("center_x".to_owned(), serde_json::json!(circle.cx)),
+                        ("center_y".to_owned(), serde_json::json!(circle.cy)),
+                        ("radius".to_owned(), serde_json::json!(circle.rx)),
+                    ]
+                    .into_iter()
+                    .collect(),
+                })
+                .collect(),
+        );
+    }
+    if let Some(ellipses) = detect_axis_aligned_ellipse_components(mask, width, height) {
+        return Some(
+            ellipses
+                .into_iter()
+                .map(|ellipse| MaterialShapeElement {
+                    element: ellipse_element(fill, ellipse),
+                    node_count: 4,
+                    kind: "ellipse",
+                    bbox: bounding_box_from_ellipse(ellipse),
+                    metadata: [
+                        ("center_x".to_owned(), serde_json::json!(ellipse.cx)),
+                        ("center_y".to_owned(), serde_json::json!(ellipse.cy)),
+                        ("radius_x".to_owned(), serde_json::json!(ellipse.rx)),
+                        ("radius_y".to_owned(), serde_json::json!(ellipse.ry)),
+                    ]
+                    .into_iter()
+                    .collect(),
+                })
+                .collect(),
+        );
+    }
+    detected_material_shape_element(fill, mask, width, height).map(|shape| vec![shape])
 }
 
 fn count_visible_pixels(raw: &[u8]) -> u64 {
