@@ -1,0 +1,53 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "layer-occlusion-ellipse-behind-circle",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#1f6feb",
+    "#d73a49"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "ellipse",
+      "expected_strategy": "amodal-ellipse-under-circle",
+      "params": {
+        "cx": 224.0,
+        "cy": 256.0,
+        "layer_index": 0,
+        "occluded_by": [
+          "shape_001"
+        ],
+        "rx": 144.0,
+        "ry": 96.0,
+        "z_order": 0
+      },
+      "fill": "#1f6feb",
+      "visible_mask": "masks/visible_shape_000.png",
+      "amodal_mask": "masks/amodal_shape_000.png"
+    },
+    {
+      "shape_id": "shape_001",
+      "kind": "circle",
+      "expected_strategy": "foreground-circle-layer",
+      "params": {
+        "cx": 320.0,
+        "cy": 184.0,
+        "layer_index": 1,
+        "r": 80.0,
+        "z_order": 1
+      },
+      "fill": "#d73a49",
+      "visible_mask": "masks/visible_shape_001.png"
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 0
+  },
+  "metadata": {}
+}
