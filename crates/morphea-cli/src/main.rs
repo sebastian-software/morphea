@@ -890,6 +890,8 @@ fn compact_same_color_ambiguity_stdout_summary(
             "recovered_split_candidate_kinds",
             "expected_split_candidate_primitive_fits",
             "recovered_split_candidate_primitive_fits",
+            "expected_split_candidate_evidence",
+            "recovered_split_candidate_evidence",
         ],
     )
 }
@@ -5543,10 +5545,12 @@ fn smoke_same_color_ambiguity_summary(
     let mut passed_report_only_export_policy_case_count = 0;
     let mut expected_split_candidate_kinds = BTreeMap::<String, usize>::new();
     let mut expected_split_candidate_primitive_fits = BTreeMap::<String, usize>::new();
+    let mut expected_split_candidate_evidence = BTreeMap::<String, usize>::new();
     let mut recovered_verified_split_candidate_count = 0;
     let mut recovered_verified_split_candidate_case_count = 0;
     let mut recovered_split_candidate_kinds = BTreeMap::<String, usize>::new();
     let mut recovered_split_candidate_primitive_fits = BTreeMap::<String, usize>::new();
+    let mut recovered_split_candidate_evidence = BTreeMap::<String, usize>::new();
     let mut recovered_export_policies = BTreeMap::<String, usize>::new();
     let mut recovered_selected_constructions = BTreeMap::<String, usize>::new();
     let mut exported_same_color_split_node_count = 0;
@@ -5614,6 +5618,11 @@ fn smoke_same_color_ambiguity_summary(
                     .entry(primitive_fit.to_owned())
                     .or_default() += 1;
             }
+            for evidence in same_color_split_candidate_evidence(candidate) {
+                *expected_split_candidate_evidence
+                    .entry(evidence.to_owned())
+                    .or_default() += 1;
+            }
         }
         for candidate in &record.recovered_split_candidates {
             if let Some(kind) = candidate
@@ -5630,6 +5639,11 @@ fn smoke_same_color_ambiguity_summary(
             {
                 *recovered_split_candidate_primitive_fits
                     .entry(primitive_fit.to_owned())
+                    .or_default() += 1;
+            }
+            for evidence in same_color_split_candidate_evidence(candidate) {
+                *recovered_split_candidate_evidence
+                    .entry(evidence.to_owned())
                     .or_default() += 1;
             }
         }
@@ -5702,9 +5716,11 @@ fn smoke_same_color_ambiguity_summary(
     let expected_split_candidate_kinds = summarize_counts(expected_split_candidate_kinds);
     let expected_split_candidate_primitive_fits =
         summarize_counts(expected_split_candidate_primitive_fits);
+    let expected_split_candidate_evidence = summarize_counts(expected_split_candidate_evidence);
     let recovered_split_candidate_kinds = summarize_counts(recovered_split_candidate_kinds);
     let recovered_split_candidate_primitive_fits =
         summarize_counts(recovered_split_candidate_primitive_fits);
+    let recovered_split_candidate_evidence = summarize_counts(recovered_split_candidate_evidence);
     let recovered_export_policies = summarize_counts(recovered_export_policies);
     let recovered_selected_constructions = summarize_counts(recovered_selected_constructions);
 
@@ -5730,10 +5746,12 @@ fn smoke_same_color_ambiguity_summary(
         "failed_report_only_export_policy_case_count": expected_report_only_export_policy_case_count - passed_report_only_export_policy_case_count,
         "expected_split_candidate_kinds": expected_split_candidate_kinds,
         "expected_split_candidate_primitive_fits": expected_split_candidate_primitive_fits,
+        "expected_split_candidate_evidence": expected_split_candidate_evidence,
         "recovered_verified_split_candidate_count": recovered_verified_split_candidate_count,
         "recovered_verified_split_candidate_case_count": recovered_verified_split_candidate_case_count,
         "recovered_split_candidate_kinds": recovered_split_candidate_kinds,
         "recovered_split_candidate_primitive_fits": recovered_split_candidate_primitive_fits,
+        "recovered_split_candidate_evidence": recovered_split_candidate_evidence,
         "recovered_export_policies": recovered_export_policies,
         "recovered_selected_constructions": recovered_selected_constructions,
         "exported_same_color_split_node_count": exported_same_color_split_node_count,
@@ -8690,6 +8708,17 @@ fn same_color_split_candidate_matches(
     expected_fields
         .iter()
         .all(|(field, expected_value)| recovered.get(field) == Some(expected_value))
+}
+
+fn same_color_split_candidate_evidence(
+    candidate: &serde_json::Value,
+) -> impl Iterator<Item = &str> {
+    candidate
+        .get("evidence")
+        .and_then(|value| value.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|value| value.as_str())
 }
 
 fn same_color_report_only_export_policy_recovery(
@@ -13562,6 +13591,13 @@ mod tests {
                             "editability_non_regression",
                         ],
                         "decision_rationale": "strong_evidence_candidate_export_deferred_until_blocking_gates",
+                        "evidence": [
+                            "exact_rectangular_union",
+                            "axis_alignment",
+                            "positive_overlap",
+                            "single_connected_component",
+                            "render_equivalent_candidate",
+                        ],
                     }),
                 ),
             ]
@@ -13600,6 +13636,13 @@ mod tests {
                             "editability_non_regression",
                         ],
                         "decision_rationale": "strong_evidence_candidate_export_deferred_until_blocking_gates",
+                        "evidence": [
+                            "exact_rectangular_union",
+                            "axis_alignment",
+                            "positive_overlap",
+                            "single_connected_component",
+                            "render_equivalent_candidate",
+                        ],
                     },
                     {
                         "candidate_kind": "same_color_three_rectangle_split",
@@ -13724,6 +13767,11 @@ mod tests {
                     "candidate_kind": "same_color_two_rectangle_split",
                     "primitive_fit": "two_axis_aligned_rectangles",
                     "status": "verified_report_only",
+                    "evidence": [
+                        "exact_rectangular_union",
+                        "axis_alignment",
+                        "positive_overlap",
+                    ],
                 })],
                 recovered_strategy: Some("fallback_visible_union".to_owned()),
                 recovered_rejected_alternatives: vec![
@@ -13734,6 +13782,11 @@ mod tests {
                     "candidate_kind": "same_color_two_rectangle_split",
                     "primitive_fit": "two_axis_aligned_rectangles",
                     "status": "verified_report_only",
+                    "evidence": [
+                        "exact_rectangular_union",
+                        "axis_alignment",
+                        "positive_overlap",
+                    ],
                 })],
                 recovered_export_policy: Some("report_only_visible_union_export".to_owned()),
                 recovered_selected_construction: Some("visible_union".to_owned()),
@@ -13753,6 +13806,10 @@ mod tests {
                     "candidate_kind": "same_color_three_rectangle_split",
                     "primitive_fit": "three_axis_aligned_rectangles",
                     "status": "verified_report_only",
+                    "evidence": [
+                        "exact_rectangular_union",
+                        "axis_alignment",
+                    ],
                 })],
                 recovered_strategy: None,
                 recovered_rejected_alternatives: Vec::new(),
@@ -13863,6 +13920,21 @@ mod tests {
             summary["expected_split_candidate_primitive_fits"][1]["count"],
             1
         );
+        assert_eq!(
+            summary["expected_split_candidate_evidence"][0]["name"],
+            "axis_alignment"
+        );
+        assert_eq!(summary["expected_split_candidate_evidence"][0]["count"], 2);
+        assert_eq!(
+            summary["expected_split_candidate_evidence"][1]["name"],
+            "exact_rectangular_union"
+        );
+        assert_eq!(summary["expected_split_candidate_evidence"][1]["count"], 2);
+        assert_eq!(
+            summary["expected_split_candidate_evidence"][2]["name"],
+            "positive_overlap"
+        );
+        assert_eq!(summary["expected_split_candidate_evidence"][2]["count"], 1);
         assert_eq!(summary["recovered_verified_split_candidate_count"], 1);
         assert_eq!(summary["recovered_verified_split_candidate_case_count"], 1);
         assert_eq!(
@@ -13878,6 +13950,21 @@ mod tests {
             summary["recovered_split_candidate_primitive_fits"][0]["count"],
             1
         );
+        assert_eq!(
+            summary["recovered_split_candidate_evidence"][0]["name"],
+            "axis_alignment"
+        );
+        assert_eq!(summary["recovered_split_candidate_evidence"][0]["count"], 1);
+        assert_eq!(
+            summary["recovered_split_candidate_evidence"][1]["name"],
+            "exact_rectangular_union"
+        );
+        assert_eq!(summary["recovered_split_candidate_evidence"][1]["count"], 1);
+        assert_eq!(
+            summary["recovered_split_candidate_evidence"][2]["name"],
+            "positive_overlap"
+        );
+        assert_eq!(summary["recovered_split_candidate_evidence"][2]["count"], 1);
     }
 
     #[test]

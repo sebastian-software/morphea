@@ -10565,6 +10565,13 @@ mod tests {
         );
         assert_eq!(candidates[0]["primitives"].as_array().unwrap().len(), 2);
         assert_eq!(candidates[0]["primitives"][0]["kind"], "rectangle");
+        assert!(
+            candidates[0]["evidence"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|evidence| evidence == "axis_alignment")
+        );
     }
 
     #[test]

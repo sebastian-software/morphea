@@ -1420,6 +1420,8 @@ impl PrimitiveFixtureSpec {
             if let Some((candidate_kind, primitive_fit)) =
                 self.expected_same_color_split_candidate()
             {
+                let evidence =
+                    expected_same_color_split_candidate_evidence(candidate_kind, primitive_fit);
                 metadata.insert(
                     "expected_same_color_split_candidate".to_owned(),
                     serde_json::json!({
@@ -1437,6 +1439,7 @@ impl PrimitiveFixtureSpec {
                             "editability_non_regression",
                         ],
                         "decision_rationale": "strong_evidence_candidate_export_deferred_until_blocking_gates",
+                        "evidence": evidence,
                     }),
                 );
             }
@@ -4132,6 +4135,38 @@ impl PrimitiveFixtureSpec {
         } else {
             1400.0
         }
+    }
+}
+
+fn expected_same_color_split_candidate_evidence(
+    candidate_kind: &str,
+    primitive_fit: &str,
+) -> Vec<&'static str> {
+    if candidate_kind == "same_color_two_orthogonal_polygon_split" {
+        vec![
+            "orthogonal_polygon_fit",
+            "bridge_overlap_separates_two_lobes",
+            "positive_overlap",
+            "single_connected_component",
+            "render_equivalent_candidate",
+        ]
+    } else if primitive_fit == "two_axis_aligned_circles"
+        || primitive_fit == "two_axis_aligned_ellipses"
+    {
+        vec![
+            "axis_aligned_ellipse_fit",
+            "positive_overlap",
+            "single_connected_component",
+            "render_equivalent_candidate",
+        ]
+    } else {
+        vec![
+            "exact_rectangular_union",
+            "axis_alignment",
+            "positive_overlap",
+            "single_connected_component",
+            "render_equivalent_candidate",
+        ]
     }
 }
 

@@ -51,6 +51,12 @@
       "blocked_export_reason": "requires_blocking_render_topology_editability_gates",
       "candidate_kind": "same_color_two_ellipse_split",
       "decision_rationale": "strong_evidence_candidate_export_deferred_until_blocking_gates",
+      "evidence": [
+        "axis_aligned_ellipse_fit",
+        "positive_overlap",
+        "single_connected_component",
+        "render_equivalent_candidate"
+      ],
       "export_policy": "visible_union_until_gated",
       "primitive_fit": "two_axis_aligned_ellipses",
       "report_only_alternative": "same_color_split",
