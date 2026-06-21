@@ -11433,6 +11433,59 @@ mod tests {
     }
 
     #[test]
+    fn material_gradient_with_colored_foreground_circle_preserves_fill() {
+        let width = 160;
+        let height = 128;
+        let base = Rect {
+            x: 16,
+            y: 16,
+            width: 128,
+            height: 96,
+        };
+        let foreground = Ellipse {
+            cx: 80.0,
+            cy: 64.0,
+            rx: 24.0,
+            ry: 24.0,
+        };
+        let foreground_fill = [245, 158, 11, 255];
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                if point_inside_ellipse(x, y, foreground, 0.0) {
+                    raw.extend_from_slice(&foreground_fill);
+                } else if x >= base.x
+                    && x < base.x + base.width
+                    && y >= base.y
+                    && y < base.y + base.height
+                {
+                    let t = (x - base.x) as f64 / f64::from(base.width - 1);
+                    let red = (31.0 + (191.0 - 31.0) * t).round() as u8;
+                    let green = (111.0 + (57.0 - 111.0) * t).round() as u8;
+                    let blue = (235.0 + (137.0 - 235.0) * t).round() as u8;
+                    raw.extend_from_slice(&[red, green, blue, 255]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+
+        let vectorization = material_vectorization_from_rgba(&raw, width, height).unwrap();
+
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_gradient_material_layers"
+        );
+        assert_eq!(vectorization.path_count, 2);
+        assert_eq!(vectorization.scene_graph.nodes[1].kind, "circle");
+        assert_eq!(
+            vectorization.scene_graph.nodes[1].metadata["fill"],
+            "#f59e0b"
+        );
+        assert!(vectorization.svg.contains(r##"fill="#f59e0b""##));
+    }
+
+    #[test]
     fn material_gradient_with_foreground_ellipse_uses_layered_svg() {
         let width = 512;
         let height = 512;
