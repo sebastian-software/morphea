@@ -1,0 +1,40 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "material-linear-gradient-foreground-rectangle",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#1f6feb",
+    "#bf3989",
+    "#ffffff"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "gradient_material",
+      "expected_strategy": "reconstruct_material-gradient",
+      "params": {
+        "material_kind": "gradient",
+        "strategy": "reconstruct_material",
+        "z_order": 0
+      }
+    },
+    {
+      "shape_id": "shape_001",
+      "kind": "rectangle",
+      "expected_strategy": "foreground-rectangle-layer",
+      "params": {
+        "z_order": 1
+      },
+      "fill": "#ffffff"
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 0
+  },
+  "metadata": {}
+}

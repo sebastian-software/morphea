@@ -3662,6 +3662,41 @@ impl PrimitiveFixtureSpec {
                 "deferred_transparency_material" => "transparency",
                 _ => "gradient",
             };
+            if self.is_reconstructable_gradient_foreground_material() {
+                return vec![
+                    ShapeTruth {
+                        shape_id: "shape_000".to_owned(),
+                        kind: "gradient_material".to_owned(),
+                        expected_strategy: "reconstruct_material-gradient".to_owned(),
+                        params: [
+                            ("material_kind".to_owned(), serde_json::json!("gradient")),
+                            (
+                                "strategy".to_owned(),
+                                serde_json::json!("reconstruct_material"),
+                            ),
+                            ("z_order".to_owned(), serde_json::json!(0)),
+                        ]
+                        .into_iter()
+                        .collect(),
+                        fill: None,
+                        stroke: None,
+                        visible_mask: None,
+                        amodal_mask: None,
+                    },
+                    ShapeTruth {
+                        shape_id: "shape_001".to_owned(),
+                        kind: "rectangle".to_owned(),
+                        expected_strategy: "foreground-rectangle-layer".to_owned(),
+                        params: [("z_order".to_owned(), serde_json::json!(1))]
+                            .into_iter()
+                            .collect(),
+                        fill: Some("#ffffff".to_owned()),
+                        stroke: None,
+                        visible_mask: None,
+                        amodal_mask: None,
+                    },
+                ];
+            }
             if self.is_reconstructable_shadow_material() {
                 return vec![
                     ShapeTruth {
@@ -4109,7 +4144,9 @@ impl PrimitiveFixtureSpec {
             primitives.extend((1..self.shape_count()).map(|_| "rectangle".to_owned()));
             primitives
         } else if self.is_reconstructable_material() {
-            if self.is_reconstructable_shadow_material() {
+            if self.is_reconstructable_gradient_foreground_material() {
+                vec!["gradient_material".to_owned(), "rectangle".to_owned()]
+            } else if self.is_reconstructable_shadow_material() {
                 vec!["shadow_material".to_owned(), "rounded_rectangle".to_owned()]
             } else {
                 vec![self.material_shape_kind().to_owned()]
@@ -4238,6 +4275,7 @@ impl PrimitiveFixtureSpec {
         matches!(
             self.primitive_kind,
             "deferred_gradient_material"
+                | "deferred_gradient_foreground_rectangle_material"
                 | "deferred_raster_island_material"
                 | "deferred_shadow_material"
                 | "deferred_transparency_material"
@@ -4246,6 +4284,11 @@ impl PrimitiveFixtureSpec {
 
     fn is_reconstructable_gradient_material(&self) -> bool {
         self.primitive_kind == "deferred_gradient_material"
+            || self.is_reconstructable_gradient_foreground_material()
+    }
+
+    fn is_reconstructable_gradient_foreground_material(&self) -> bool {
+        self.primitive_kind == "deferred_gradient_foreground_rectangle_material"
     }
 
     fn is_reconstructable_transparency_material(&self) -> bool {
@@ -6445,6 +6488,25 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "material-linear-gradient-foreground-rectangle",
+            title: "Linear Gradient Material With Foreground Rectangle",
+            primitive_kind: "deferred_gradient_foreground_rectangle_material",
+            family: "material",
+            svg_body: r##"  <defs>
+    <linearGradient id="gradient_000" x1="96" y1="0" x2="416" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1f6feb"/>
+      <stop offset="100%" stop-color="#bf3989"/>
+    </linearGradient>
+  </defs>
+  <rect id="shape_000" x="96" y="128" width="320" height="256" fill="url(#gradient_000)"/>
+  <rect id="shape_001" x="200" y="216" width="112" height="80" fill="#ffffff"/>"##,
+            palette: &["#1f6feb", "#bf3989", "#ffffff"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "material-radial-gradient-deferred",
             title: "Deferred Radial Gradient Material",
             primitive_kind: "deferred_gradient_material",
@@ -7517,7 +7579,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 188);
+        assert_eq!(summary.fixture_count, 189);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());

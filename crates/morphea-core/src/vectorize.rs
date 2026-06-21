@@ -818,6 +818,15 @@ fn material_vectorization_from_rgba(
         return None;
     }
     if region.kind == "gradient" {
+        if let Some(vectorization) = gradient_material_foreground_vectorization_from_rgba(
+            raw,
+            width,
+            height,
+            region,
+            regions.len(),
+        ) {
+            return Some(vectorization);
+        }
         if let Some(vectorization) =
             gradient_material_vectorization_from_rgba(raw, width, height, region, regions.len())
         {
@@ -894,6 +903,14 @@ struct ShadowMaterialFit {
     max_opacity: f64,
     pixel_count: u64,
     bbox: BoundingBox,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct GradientMaterialPaint {
+    gradient_kind: &'static str,
+    defs: String,
+    fill_url: &'static str,
+    sampled_stops: Vec<[u8; 3]>,
 }
 
 fn shadow_material_vectorization_from_rgba(
@@ -1061,52 +1078,19 @@ fn gradient_material_vectorization_from_rgba(
         return None;
     }
     let axis_hint = region.metadata.get("axis_hint")?.as_str()?;
-    let (gradient_kind, defs, fill_url, sampled_stops) = match axis_hint {
-        "linear_x" => {
-            let start = mean_visible_rgb_for_column(raw, width, rect, rect.x)?;
-            let end = mean_visible_rgb_for_column(raw, width, rect, rect.x + rect.width - 1)?;
-            let y = f64::from(rect.y) + f64::from(rect.height) / 2.0;
-            let x1 = f64::from(rect.x) + 0.5;
-            let x2 = f64::from(rect.x + rect.width) - 0.5;
-            (
-                "linear_x",
-                linear_gradient_defs("gradient_000", x1, y, x2, y, start, end),
-                "url(#gradient_000)",
-                vec![start, end],
-            )
-        }
-        "linear_y" => {
-            let start = mean_visible_rgb_for_row(raw, width, rect, rect.y)?;
-            let end = mean_visible_rgb_for_row(raw, width, rect, rect.y + rect.height - 1)?;
-            let x = f64::from(rect.x) + f64::from(rect.width) / 2.0;
-            let y1 = f64::from(rect.y) + 0.5;
-            let y2 = f64::from(rect.y + rect.height) - 0.5;
-            (
-                "linear_y",
-                linear_gradient_defs("gradient_000", x, y1, x, y2, start, end),
-                "url(#gradient_000)",
-                vec![start, end],
-            )
-        }
-        "radial" => {
-            let center = mean_visible_rgb_for_center_area(raw, width, rect, 2)?;
-            let edge = mean_visible_rgb_for_corner_areas(raw, width, rect, 1)?;
-            (
-                "radial",
-                radial_gradient_defs("gradient_000", center, edge),
-                "url(#gradient_000)",
-                vec![center, edge],
-            )
-        }
-        _ => return None,
-    };
+    let paint = gradient_material_paint_for_rect(raw, width, rect, axis_hint)?;
     let element = format!(
         r#"<rect x="{}" y="{}" width="{}" height="{}" fill="{fill_url}"/>"#,
-        rect.x, rect.y, rect.width, rect.height,
+        rect.x,
+        rect.y,
+        rect.width,
+        rect.height,
+        fill_url = paint.fill_url,
     );
     let svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}"><defs>{defs}</defs>{element}</svg>
-"#
+"#,
+        defs = paint.defs,
     );
     let mut node = scene_node_with_metadata(
         "node_000",
@@ -1114,10 +1098,10 @@ fn gradient_material_vectorization_from_rgba(
         [
             ("material_kind", serde_json::json!("gradient")),
             ("strategy", serde_json::json!("reconstruct_material")),
-            ("gradient_kind", serde_json::json!(gradient_kind)),
+            ("gradient_kind", serde_json::json!(paint.gradient_kind)),
             ("shape_hint", serde_json::json!("rectangle")),
             ("bbox", serde_json::json!(rect_bbox(rect))),
-            ("sampled_stops", serde_json::json!(sampled_stops)),
+            ("sampled_stops", serde_json::json!(paint.sampled_stops)),
             ("confidence", serde_json::json!(region.confidence)),
             ("pixel_count", serde_json::json!(region.pixel_count)),
             ("construction", serde_json::json!("gradient_reconstruction")),
@@ -1150,6 +1134,143 @@ fn gradient_material_vectorization_from_rgba(
         node_count: 4,
         scene_graph,
     })
+}
+
+fn gradient_material_foreground_vectorization_from_rgba(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    region: &MaterialRegion,
+    material_region_count: usize,
+) -> Option<BaselineVectorization> {
+    let base_rect = rect_from_bbox(region.bbox);
+    let axis_hint = region.metadata.get("axis_hint")?.as_str()?;
+    let (foreground_mask, foreground_fill, foreground_pixels) =
+        dominant_opaque_foreground_mask(raw, width, region.bbox, region.pixel_count)?;
+    let foreground_ratio = ratio_u64(foreground_pixels, region.pixel_count);
+    if !(0.03..=0.35).contains(&foreground_ratio) {
+        return None;
+    }
+    let (foreground_element, foreground_node_count, foreground_kind, foreground_bbox) =
+        detected_material_shape_element(foreground_fill, &foreground_mask, width, height)?;
+    if !bbox_inside_rect(foreground_bbox, base_rect) {
+        return None;
+    }
+    let paint = gradient_material_paint_for_rect(raw, width, base_rect, axis_hint)?;
+    let base_element = format!(
+        r#"<rect x="{}" y="{}" width="{}" height="{}" fill="{}"/>"#,
+        base_rect.x, base_rect.y, base_rect.width, base_rect.height, paint.fill_url,
+    );
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}"><defs>{defs}</defs>{base_element}{foreground_element}</svg>
+"#,
+        defs = paint.defs,
+    );
+    let mut gradient_node = scene_node_with_metadata(
+        "node_000",
+        "gradient_material",
+        [
+            ("material_kind", serde_json::json!("gradient")),
+            ("strategy", serde_json::json!("reconstruct_material")),
+            ("gradient_kind", serde_json::json!(paint.gradient_kind)),
+            ("shape_hint", serde_json::json!("rectangle")),
+            ("bbox", serde_json::json!(rect_bbox(base_rect))),
+            ("sampled_stops", serde_json::json!(paint.sampled_stops)),
+            ("confidence", serde_json::json!(region.confidence)),
+            ("pixel_count", serde_json::json!(region.pixel_count)),
+            ("construction", serde_json::json!("gradient_reconstruction")),
+            (
+                "rejected_alternative",
+                serde_json::json!("deferred_material_placeholder"),
+            ),
+        ],
+    );
+    gradient_node.metadata.extend(
+        region
+            .metadata
+            .clone()
+            .into_iter()
+            .map(|(key, value)| (format!("material_{key}"), value)),
+    );
+    let foreground_node = scene_node_with_metadata(
+        "node_001",
+        foreground_kind,
+        [
+            ("bbox", serde_json::json!(foreground_bbox)),
+            ("fill", serde_json::json!(rgba_to_css(foreground_fill))),
+            ("foreground_ratio", serde_json::json!(foreground_ratio)),
+            (
+                "construction",
+                serde_json::json!("foreground_material_shape"),
+            ),
+        ],
+    );
+    let mut scene_graph = scene_graph(
+        "editable_gradient_material_layers",
+        vec![gradient_node, foreground_node],
+    );
+    scene_graph.metadata.insert(
+        "material_export".to_owned(),
+        serde_json::json!("gradient_reconstruction_with_foreground"),
+    );
+    scene_graph.metadata.insert(
+        "material_region_count".to_owned(),
+        serde_json::json!(material_region_count),
+    );
+
+    Some(BaselineVectorization {
+        svg,
+        path_count: 2,
+        node_count: 4 + foreground_node_count,
+        scene_graph,
+    })
+}
+
+fn gradient_material_paint_for_rect(
+    raw: &[u8],
+    width: u32,
+    rect: Rect,
+    axis_hint: &str,
+) -> Option<GradientMaterialPaint> {
+    match axis_hint {
+        "linear_x" => {
+            let start = mean_visible_rgb_for_column(raw, width, rect, rect.x)?;
+            let end = mean_visible_rgb_for_column(raw, width, rect, rect.x + rect.width - 1)?;
+            let y = f64::from(rect.y) + f64::from(rect.height) / 2.0;
+            let x1 = f64::from(rect.x) + 0.5;
+            let x2 = f64::from(rect.x + rect.width) - 0.5;
+            Some(GradientMaterialPaint {
+                gradient_kind: "linear_x",
+                defs: linear_gradient_defs("gradient_000", x1, y, x2, y, start, end),
+                fill_url: "url(#gradient_000)",
+                sampled_stops: vec![start, end],
+            })
+        }
+        "linear_y" => {
+            let start = mean_visible_rgb_for_row(raw, width, rect, rect.y)?;
+            let end = mean_visible_rgb_for_row(raw, width, rect, rect.y + rect.height - 1)?;
+            let x = f64::from(rect.x) + f64::from(rect.width) / 2.0;
+            let y1 = f64::from(rect.y) + 0.5;
+            let y2 = f64::from(rect.y + rect.height) - 0.5;
+            Some(GradientMaterialPaint {
+                gradient_kind: "linear_y",
+                defs: linear_gradient_defs("gradient_000", x, y1, x, y2, start, end),
+                fill_url: "url(#gradient_000)",
+                sampled_stops: vec![start, end],
+            })
+        }
+        "radial" => {
+            let center = mean_visible_rgb_for_center_area(raw, width, rect, 2)?;
+            let edge = mean_visible_rgb_for_corner_areas(raw, width, rect, 1)?;
+            Some(GradientMaterialPaint {
+                gradient_kind: "radial",
+                defs: radial_gradient_defs("gradient_000", center, edge),
+                fill_url: "url(#gradient_000)",
+                sampled_stops: vec![center, edge],
+            })
+        }
+        _ => None,
+    }
 }
 
 fn linear_gradient_defs(
@@ -1402,8 +1523,67 @@ fn high_alpha_foreground_mask_and_fill(raw: &[u8]) -> Option<(Vec<u8>, [u8; 4])>
     Some((mask, [rgb[0], rgb[1], rgb[2], 255]))
 }
 
+fn dominant_opaque_foreground_mask(
+    raw: &[u8],
+    width: u32,
+    bbox: BoundingBox,
+    material_pixels: u64,
+) -> Option<(Vec<u8>, [u8; 4], u64)> {
+    let mut counts: BTreeMap<[u8; 4], u64> = BTreeMap::new();
+    let image_pixels = raw.len() / 4;
+    for y in bbox.y..bbox.y + bbox.height {
+        for x in bbox.x..bbox.x + bbox.width {
+            let pixel_index = (y as usize * width as usize) + x as usize;
+            let byte_index = pixel_index * 4;
+            if pixel_index >= image_pixels {
+                continue;
+            }
+            let pixel = &raw[byte_index..byte_index + 4];
+            if pixel[3] != 255 {
+                continue;
+            }
+            *counts
+                .entry([pixel[0], pixel[1], pixel[2], pixel[3]])
+                .or_default() += 1;
+        }
+    }
+    let (foreground, foreground_pixels) =
+        counts
+            .into_iter()
+            .max_by(|(left_color, left_count), (right_color, right_count)| {
+                left_count
+                    .cmp(right_count)
+                    .then_with(|| right_color.cmp(left_color))
+            })?;
+    if foreground_pixels < 1024 || material_pixels == 0 {
+        return None;
+    }
+    let mut mask = vec![0; image_pixels];
+    for y in bbox.y..bbox.y + bbox.height {
+        for x in bbox.x..bbox.x + bbox.width {
+            let pixel_index = (y as usize * width as usize) + x as usize;
+            let byte_index = pixel_index * 4;
+            if pixel_index >= image_pixels {
+                continue;
+            }
+            let pixel = &raw[byte_index..byte_index + 4];
+            if [pixel[0], pixel[1], pixel[2], pixel[3]] == foreground {
+                mask[pixel_index] = 255;
+            }
+        }
+    }
+    Some((mask, foreground, foreground_pixels))
+}
+
 fn rect_matches_bbox(rect: Rect, bbox: BoundingBox) -> bool {
     rect.x == bbox.x && rect.y == bbox.y && rect.width == bbox.width && rect.height == bbox.height
+}
+
+fn bbox_inside_rect(bbox: BoundingBox, rect: Rect) -> bool {
+    bbox.x >= rect.x
+        && bbox.y >= rect.y
+        && bbox.x + bbox.width <= rect.x + rect.width
+        && bbox.y + bbox.height <= rect.y + rect.height
 }
 
 fn detected_material_shape_element(
@@ -11046,6 +11226,69 @@ mod tests {
         assert!(vectorization.svg.contains("<linearGradient"));
         assert!(vectorization.svg.contains("<rect"));
         assert!(!vectorization.svg.contains("<path"));
+    }
+
+    #[test]
+    fn material_gradient_with_foreground_rectangle_uses_layered_svg() {
+        let width = 160;
+        let height = 128;
+        let base = Rect {
+            x: 16,
+            y: 16,
+            width: 128,
+            height: 96,
+        };
+        let foreground = Rect {
+            x: 56,
+            y: 48,
+            width: 48,
+            height: 32,
+        };
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                if x >= foreground.x
+                    && x < foreground.x + foreground.width
+                    && y >= foreground.y
+                    && y < foreground.y + foreground.height
+                {
+                    raw.extend_from_slice(&[255, 255, 255, 255]);
+                } else if x >= base.x
+                    && x < base.x + base.width
+                    && y >= base.y
+                    && y < base.y + base.height
+                {
+                    let t = (x - base.x) as f64 / f64::from(base.width - 1);
+                    let red = (31.0 + (191.0 - 31.0) * t).round() as u8;
+                    let green = (111.0 + (57.0 - 111.0) * t).round() as u8;
+                    let blue = (235.0 + (137.0 - 235.0) * t).round() as u8;
+                    raw.extend_from_slice(&[red, green, blue, 255]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+
+        let vectorization = material_vectorization_from_rgba(&raw, width, height).unwrap();
+
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_gradient_material_layers"
+        );
+        assert_eq!(vectorization.path_count, 2);
+        assert_eq!(vectorization.node_count, 8);
+        assert_eq!(
+            vectorization.scene_graph.metadata["material_export"],
+            "gradient_reconstruction_with_foreground"
+        );
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "gradient_material");
+        assert_eq!(vectorization.scene_graph.nodes[1].kind, "rectangle");
+        assert_eq!(
+            vectorization.scene_graph.nodes[1].metadata["construction"],
+            "foreground_material_shape"
+        );
+        assert!(vectorization.svg.contains("<linearGradient"));
+        assert_eq!(vectorization.svg.matches("<rect").count(), 2);
     }
 
     #[test]
