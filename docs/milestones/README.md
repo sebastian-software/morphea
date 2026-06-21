@@ -15,6 +15,16 @@ implementation evidence remains in
   validation evidence.
 - [Todo](todo/README.md): open near-term and later milestone work.
 
+## Current Inventory
+
+| State | Scope | Detail |
+| --- | --- | --- |
+| Done | M0-M1 foundations | Golden fixtures, drift gates, reports, and qualitative gate contract. |
+| Done | M2-M3 vectorization | Raster evidence, normalization, deterministic vector output, and generated-logo smoke. |
+| Done | M4-M7 seeds | Topology families, lettering groups, AI proposal plumbing, robustness, and product-report seeds. |
+| Todo | Near term | Qualitative sample provenance and broader synthetic wordmark/logotype coverage. |
+| Todo | Later | Deeper topology/layer policies, real AI providers, materials, and product-surface expansion. |
+
 ## Maintenance Rule
 
 Move work from `todo/` to `done/` only after the relevant fixtures, gates,

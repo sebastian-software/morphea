@@ -33,7 +33,9 @@ long-form evidence remains in
   with max normalized pixel error 0.00055, max edge error 0.00427, max path
   count 13, and max node count 10022 against gates of 0.001, 0.005, 16, and
   12000.
-- Added four synthetic logo/logotype Golden fixtures: two segment logotypes and
-  two icon/wordmark logos.
+- Added five synthetic logo/logotype Golden fixtures: two segment logotypes,
+  two icon/wordmark logos, and one curved wordmark with counters.
 - Promoted those synthetic logo/logotype fixtures from loose rectangle
   components to gated segmented wordmark groups without OCR or SVG text output.
+- Added curved wordmark grouping for rounded-rectangle, ellipse, and
+  compound-counter glyph components.

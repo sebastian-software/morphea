@@ -24,8 +24,12 @@ Implemented or seeded:
 - Pseudo-lettering groups, counters, and icon/wordmark separation.
 - Segmented synthetic logotype/wordmark groups for rectangle stem/bar logos,
   preserving primitive geometry and recording `ocr_text: null`.
+- Curved synthetic wordmark groups with rounded-rectangle, ellipse, and
+  compound-counter glyph components, still exporting primitive geometry instead
+  of live SVG text.
 
-Open M5 logotype realism work remains in the todo view.
+Open M5 logotype realism work remains in the todo view for broader generated
+variation and font-like stroke contrast.
 
 ## M6 AI Proposal Layer
 

@@ -16,7 +16,7 @@ Implemented:
 
 Seeded:
 
-- The Golden generator emits 197 committed fixture bundles.
+- The Golden generator emits 198 committed fixture bundles.
 - Covered families include primitives, strokes, repetition, same-color
   ambiguity, export equivalence, lettering/icon-wordmark groups, configured
   backgrounds, materials, cutouts, foreground/background layers, degradation

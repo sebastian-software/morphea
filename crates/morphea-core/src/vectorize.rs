@@ -96,6 +96,8 @@ impl CutoutShape {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum ComponentPrimitive {
     Rectangle(Rect),
+    RoundedRect(RoundedRect),
+    Ellipse(Ellipse),
     RectCircleCutout(RectCircleCutout),
 }
 
@@ -103,6 +105,13 @@ impl ComponentPrimitive {
     fn bounds(self) -> Rect {
         match self {
             ComponentPrimitive::Rectangle(rect) => rect,
+            ComponentPrimitive::RoundedRect(rounded_rect) => rounded_rect.rect,
+            ComponentPrimitive::Ellipse(ellipse) => Rect {
+                x: (ellipse.cx - ellipse.rx).round() as u32,
+                y: (ellipse.cy - ellipse.ry).round() as u32,
+                width: (ellipse.rx * 2.0).round() as u32,
+                height: (ellipse.ry * 2.0).round() as u32,
+            },
             ComponentPrimitive::RectCircleCutout(cutout) => cutout.rect,
         }
     }
@@ -594,7 +603,7 @@ pub fn vectorize_visible_alpha_editable_with_options(
                 .with_editability_metadata(),
         );
     }
-    if let Some(components) = detect_lettering_counter_components(&mask, width, height) {
+    if let Some(components) = detect_lettering_component_primitives(&mask, width, height) {
         return Ok(
             lettering_component_primitives_vectorization(width, height, fill, &components)
                 .with_editability_metadata(),
@@ -2109,7 +2118,7 @@ fn color_segment_editable_visible_regions_from_rgba(
     let mut node_index = 0_u32;
     for seed in seeds {
         let mask = color_family_mask(raw, seed, color_tolerance);
-        if let Some(components) = detect_lettering_counter_components(&mask, width, height) {
+        if let Some(components) = detect_lettering_component_primitives(&mask, width, height) {
             let group_id = format!("group_{:03}", groups.len());
             let mut child_ids = vec![];
             for component in &components {
@@ -3864,6 +3873,10 @@ fn polygon_points_data(points: &[Point]) -> String {
 fn component_primitive_element(fill: [u8; 4], component: ComponentPrimitive) -> String {
     match component {
         ComponentPrimitive::Rectangle(rect) => rect_element(fill, rect),
+        ComponentPrimitive::RoundedRect(rounded_rect) => {
+            material_rounded_rect_element(fill, rounded_rect)
+        }
+        ComponentPrimitive::Ellipse(ellipse) => ellipse_element(fill, ellipse),
         ComponentPrimitive::RectCircleCutout(cutout) => rect_circle_cutout_element(fill, cutout),
     }
 }
@@ -3881,6 +3894,19 @@ fn component_primitive_scene_node(
                 scene_node(node_id, "rectangle")
             }
         }
+        ComponentPrimitive::RoundedRect(rounded_rect) => {
+            let mut node = if let Some(parent_group) = parent_group {
+                scene_node_in_group(node_id, "rounded_rectangle", parent_group)
+            } else {
+                scene_node(node_id, "rounded_rectangle")
+            };
+            node.metadata
+                .insert("rx".to_owned(), serde_json::json!(rounded_rect.rx));
+            node.metadata
+                .insert("ry".to_owned(), serde_json::json!(rounded_rect.ry));
+            node
+        }
+        ComponentPrimitive::Ellipse(ellipse) => ellipse_scene_node(node_id, ellipse, parent_group),
         ComponentPrimitive::RectCircleCutout(cutout) => {
             rect_circle_cutout_scene_node(node_id, cutout, parent_group)
         }
@@ -3890,6 +3916,8 @@ fn component_primitive_scene_node(
 fn component_primitive_node_count(component: ComponentPrimitive) -> u32 {
     match component {
         ComponentPrimitive::Rectangle(_) => 4,
+        ComponentPrimitive::RoundedRect(_) => 4,
+        ComponentPrimitive::Ellipse(_) => 4,
         ComponentPrimitive::RectCircleCutout(_) => 8,
     }
 }
@@ -5855,6 +5883,15 @@ fn lettering_component_group(
         .iter()
         .filter(|component| matches!(component, ComponentPrimitive::RectCircleCutout(_)))
         .count();
+    let curved_component_count = components
+        .iter()
+        .filter(|component| {
+            matches!(
+                component,
+                ComponentPrimitive::RoundedRect(_) | ComponentPrimitive::Ellipse(_)
+            )
+        })
+        .count();
     let mut group = scene_group_with_metadata(
         group_id,
         children,
@@ -5865,6 +5902,16 @@ fn lettering_component_group(
         ],
     );
     annotate_lettering_like_group(&mut group, &bounds);
+    if curved_component_count > 0 && counter_count > 0 {
+        group.metadata.insert(
+            "lettering_group_kind".to_owned(),
+            serde_json::json!("curved_logotype"),
+        );
+        group.metadata.insert(
+            "curved_component_count".to_owned(),
+            serde_json::json!(curved_component_count),
+        );
+    }
     group.metadata.insert(
         "source_components".to_owned(),
         serde_json::json!("axis_aligned_lettering_components"),
@@ -6431,7 +6478,7 @@ fn polygon_origins(polygons: &[Vec<Point>]) -> Option<Vec<(u32, u32)>> {
         .collect()
 }
 
-fn detect_lettering_counter_components(
+fn detect_lettering_component_primitives(
     mask: &[u8],
     width: u32,
     height: u32,
@@ -6442,7 +6489,7 @@ fn detect_lettering_counter_components(
     }
 
     let mut primitives = Vec::with_capacity(components.len());
-    let mut has_counter = false;
+    let mut has_expressive_component = false;
     for (rect, visible) in components {
         if visible == u64::from(rect.width) * u64::from(rect.height) {
             primitives.push(ComponentPrimitive::Rectangle(rect));
@@ -6450,12 +6497,24 @@ fn detect_lettering_counter_components(
         }
 
         let component_mask = mask_for_rect(mask, width, height, rect);
+        if let Some(rounded_rect) =
+            detect_solid_axis_aligned_rounded_rect(&component_mask, width, height)
+        {
+            has_expressive_component = true;
+            primitives.push(ComponentPrimitive::RoundedRect(rounded_rect));
+            continue;
+        }
+        if let Some(ellipse) = detect_solid_axis_aligned_ellipse(&component_mask, width, height) {
+            has_expressive_component = true;
+            primitives.push(ComponentPrimitive::Ellipse(ellipse));
+            continue;
+        }
         let cutout = detect_rect_with_circle_cutout(&component_mask, width, height)?;
-        has_counter = true;
+        has_expressive_component = true;
         primitives.push(ComponentPrimitive::RectCircleCutout(cutout));
     }
 
-    if !has_counter {
+    if !has_expressive_component {
         return None;
     }
 
@@ -10459,7 +10518,7 @@ mod tests {
         let raw = lettering_counter_rgba(width, height, counter_rect, counter, &word_rects);
         let (mask, fill) = alpha_mask_and_dominant_fill(&raw);
 
-        let components = detect_lettering_counter_components(&mask, width, height).unwrap();
+        let components = detect_lettering_component_primitives(&mask, width, height).unwrap();
         let vectorization =
             lettering_component_primitives_vectorization(width, height, fill, &components);
 
@@ -12842,6 +12901,112 @@ mod tests {
         assert_eq!(
             vectorization.scene_graph.groups[0].metadata["lettering_group_kind"],
             "segmented_logotype"
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["ocr_text"],
+            serde_json::Value::Null
+        );
+    }
+
+    #[test]
+    fn curved_lettering_components_create_curved_logotype_group() {
+        let width = 512;
+        let height = 512;
+        let rounded_left = RoundedRect {
+            rect: Rect {
+                x: 56,
+                y: 176,
+                width: 32,
+                height: 152,
+            },
+            rx: 16.0,
+            ry: 16.0,
+        };
+        let counter = RectCircleCutout {
+            rect: Rect {
+                x: 112,
+                y: 176,
+                width: 72,
+                height: 152,
+            },
+            circle: Ellipse {
+                cx: 148.0,
+                cy: 252.0,
+                rx: 28.0,
+                ry: 28.0,
+            },
+        };
+        let ellipse = Ellipse {
+            cx: 238.0,
+            cy: 252.0,
+            rx: 28.0,
+            ry: 76.0,
+        };
+        let rounded_mid = RoundedRect {
+            rect: Rect {
+                x: 294,
+                y: 188,
+                width: 48,
+                height: 140,
+            },
+            rx: 24.0,
+            ry: 24.0,
+        };
+        let rounded_right = RoundedRect {
+            rect: Rect {
+                x: 372,
+                y: 176,
+                width: 40,
+                height: 152,
+            },
+            rx: 20.0,
+            ry: 20.0,
+        };
+        let mut mask = vec![0; (width * height) as usize];
+        for y in 0..height {
+            for x in 0..width {
+                let inside_counter = x >= counter.rect.x
+                    && y >= counter.rect.y
+                    && x < counter.rect.x + counter.rect.width
+                    && y < counter.rect.y + counter.rect.height
+                    && !point_inside_ellipse(x, y, counter.circle, 0.0);
+                if point_inside_rounded_rect(x, y, rounded_left, 0.0)
+                    || inside_counter
+                    || point_inside_ellipse(x, y, ellipse, 0.0)
+                    || point_inside_rounded_rect(x, y, rounded_mid, 0.0)
+                    || point_inside_rounded_rect(x, y, rounded_right, 0.0)
+                {
+                    mask[(y * width + x) as usize] = 255;
+                }
+            }
+        }
+
+        let components = detect_lettering_component_primitives(&mask, width, height).unwrap();
+        let vectorization = lettering_component_primitives_vectorization(
+            width,
+            height,
+            [31, 41, 55, 255],
+            &components,
+        );
+
+        assert_eq!(components.len(), 5);
+        assert!(matches!(components[0], ComponentPrimitive::RoundedRect(_)));
+        assert!(matches!(
+            components[1],
+            ComponentPrimitive::RectCircleCutout(_)
+        ));
+        assert!(matches!(components[2], ComponentPrimitive::Ellipse(_)));
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["relationship"],
+            "lettering_like_group"
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["lettering_group_kind"],
+            "curved_logotype"
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["curved_component_count"],
+            4
         );
         assert_eq!(
             vectorization.scene_graph.groups[0].metadata["ocr_text"],
