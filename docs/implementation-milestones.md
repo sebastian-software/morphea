@@ -6,8 +6,9 @@ Status: Active plan
 This document defines the engineering milestone plan for implementing Morphea. The implementation should start with reproducible fixtures and evaluation before attempting full vectorization.
 
 Current completion state is tracked in [Implementation Progress](implementation-progress.md).
-For a shorter working view, see [Milestone Done](milestones/done.md) and
-[Milestone Todo](milestones/todo.md). This document describes the intended
+For a shorter sorted working view, see [Milestone Plan](milestones/README.md),
+[Milestone Done](milestones/done/README.md), and
+[Milestone Todo](milestones/todo/README.md). This document describes the intended
 milestone order and acceptance bars, not a claim that every listed item is still
 unimplemented.
 
