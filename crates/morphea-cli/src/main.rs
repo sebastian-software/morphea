@@ -298,6 +298,9 @@ struct AnalyzeInputArgs {
     /// Optional background RGB color to ignore, e.g. #ffffff.
     #[arg(long)]
     background: Option<String>,
+    /// Optional raster normalization mode before analysis.
+    #[arg(long, value_enum, default_value_t = RasterNormalizeMode::None)]
+    normalize_raster: RasterNormalizeMode,
 }
 
 #[derive(Debug, Args)]
@@ -3315,11 +3318,15 @@ fn analyze_input(args: AnalyzeInputArgs) -> anyhow::Result<()> {
         args.background.as_deref().map(parse_rgb_hex).transpose()?,
         args.ground_truth.as_ref(),
         args.ground_truth_root.as_ref(),
+        args.normalize_raster,
     )?;
     println!(
         "{}",
         serde_json::to_string_pretty(&serde_json::json!({
             "bundle": bundle_path,
+            "input": input,
+            "effective_input": bundle.metadata.get("effective_input"),
+            "raster_normalization": bundle.metadata.get("raster_normalization"),
             "segments": bundle.segments.len(),
             "visible_pixels": bundle.image.visible_pixels,
             "max_visible_iou": max_visible_iou(&bundle),
@@ -3363,6 +3370,7 @@ fn analyze_smoke(args: AnalyzeSmokeArgs) -> anyhow::Result<()> {
                 input.background.as_deref().map(parse_rgb_hex).transpose()?,
                 Some(&ground_truth_path),
                 Some(&fixture.path),
+                RasterNormalizeMode::None,
             )?;
             timing_records.push(SmokeTimingRecord::measured(
                 started.elapsed().as_millis(),
@@ -3493,19 +3501,51 @@ fn analyze_to_output(
     background: Option<[u8; 3]>,
     ground_truth: Option<&PathBuf>,
     ground_truth_root: Option<&PathBuf>,
+    normalize_raster: RasterNormalizeMode,
 ) -> anyhow::Result<(PathBuf, LayerMaskBundle)> {
     fs::create_dir_all(output).with_context(|| format!("failed to create {}", output.display()))?;
+    let mut normalization_report: Option<LogoRasterNormalizeReport> = None;
+    let mut effective_input = input.clone();
+    let mut effective_background = background;
+    if normalize_raster == RasterNormalizeMode::Logo {
+        let normalized_input_path = output.join("normalized-input.png");
+        let report = normalize_logo_raster_file(
+            input,
+            &normalized_input_path,
+            LogoRasterNormalizeOptions {
+                background,
+                color_tolerance: 8,
+                ..LogoRasterNormalizeOptions::default()
+            },
+        )
+        .with_context(|| format!("failed to normalize logo raster {}", input.display()))?;
+        effective_background = effective_background.or_else(|| report.background_rgb());
+        effective_input = normalized_input_path;
+        normalization_report = Some(report);
+    }
     let mut bundle = analyze_raster_to_layer_mask_bundle(
         input.display().to_string(),
-        input,
+        &effective_input,
         Some(output),
         LayerMaskOptions {
             max_palette_entries,
-            background,
+            background: effective_background,
             ..LayerMaskOptions::default()
         },
     )
-    .with_context(|| format!("failed to analyze {}", input.display()))?;
+    .with_context(|| format!("failed to analyze {}", effective_input.display()))?;
+    bundle
+        .metadata
+        .insert("input".to_owned(), serde_json::json!(input));
+    bundle.metadata.insert(
+        "effective_input".to_owned(),
+        serde_json::json!(effective_input),
+    );
+    if let Some(report) = normalization_report {
+        bundle
+            .metadata
+            .insert("raster_normalization".to_owned(), serde_json::json!(report));
+    }
     if let Some(ground_truth_path) = ground_truth {
         let ground_truth: GroundTruth = read_json(ground_truth_path)
             .with_context(|| format!("failed to read {}", ground_truth_path.display()))?;
@@ -9640,6 +9680,34 @@ mod tests {
         assert_eq!(args.max_edge_error, 0.005);
         assert_eq!(args.max_path_count, 16);
         assert_eq!(args.max_node_count, 12_000);
+    }
+
+    #[test]
+    fn analyze_input_cli_keeps_normalization_explicit() {
+        let cli = Cli::parse_from(["morphea", "analyze", "input.png"]);
+        let Command::Analyze(command) = cli.command else {
+            panic!("expected analyze command");
+        };
+        assert!(command.command.is_none());
+        assert_eq!(
+            command.input_args.normalize_raster,
+            RasterNormalizeMode::None
+        );
+
+        let cli = Cli::parse_from([
+            "morphea",
+            "analyze",
+            "input.png",
+            "--normalize-raster",
+            "logo",
+        ]);
+        let Command::Analyze(command) = cli.command else {
+            panic!("expected analyze command");
+        };
+        assert_eq!(
+            command.input_args.normalize_raster,
+            RasterNormalizeMode::Logo
+        );
     }
 
     #[test]

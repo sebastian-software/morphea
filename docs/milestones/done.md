@@ -22,6 +22,8 @@ long-form evidence remains in [Implementation Progress](../implementation-progre
 
 ## Recent Validated Slice
 
+- Added `morphea analyze --normalize-raster logo` for single-raster LayerMaskBundle analysis through the same Rust-core logo normalizer used by vectorization.
+- Normalized analysis writes `normalized-input.png`, analyzes that effective input without downscaling, and records original input, effective input, and raster-normalization provenance in bundle metadata.
 - Added `morphea vectorize logo-smoke`, a repeatable generated-logo robustness smoke over the committed `fixtures/generated/ai-logos` PNG inputs.
 - The logo smoke gates normalized render pixel error, normalized edge error, path count, node count, and SVG compatibility, while keeping raw-input render comparison as non-blocking diagnostic evidence.
 - Current generated-logo smoke is green on 10 fictional bank/trade/salon logos with max normalized pixel error 0.00055, max edge error 0.00427, max path count 13, and max node count 10022 against gates of 0.001, 0.005, 16, and 12000.
