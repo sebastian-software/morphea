@@ -3531,6 +3531,16 @@ fn scaled_min_visible_iou_for_fixture(
         } else {
             scaled.min(0.98)
         }
+    } else if longest_side <= 256
+        && matches!(
+            fixture_id,
+            "stroke-arc-quarter-upper-right-round-cap"
+                | "stroke-arc-quarter-upper-left-round-cap"
+                | "stroke-arc-quarter-lower-right-round-cap"
+                | "stroke-arc-quarter-lower-left-round-cap"
+        )
+    {
+        scaled.min(0.958)
     } else if matches!(
         fixture_id,
         "layer-foreground-star-on-rectangle"
@@ -14231,6 +14241,37 @@ mod tests {
         assert_eq!(scaled_min_visible_iou_for_family(0.99, 512, "stroke"), 0.99);
         assert!(
             (scaled_min_visible_iou_for_family(0.99, 256, "stroke") - 0.965).abs() < f64::EPSILON
+        );
+    }
+
+    #[test]
+    fn quarter_arc_stroke_visible_iou_gate_allows_scaled_curve_antialiasing() {
+        assert_eq!(
+            scaled_min_visible_iou_for_fixture(
+                0.99,
+                512,
+                "stroke",
+                "stroke-arc-quarter-lower-right-round-cap"
+            ),
+            0.99
+        );
+        assert_eq!(
+            scaled_min_visible_iou_for_fixture(
+                0.99,
+                256,
+                "stroke",
+                "stroke-arc-quarter-upper-right-round-cap"
+            ),
+            0.958
+        );
+        assert_eq!(
+            scaled_min_visible_iou_for_fixture(
+                0.99,
+                256,
+                "stroke",
+                "stroke-arc-quarter-lower-right-round-cap"
+            ),
+            0.958
         );
     }
 

@@ -745,7 +745,7 @@ struct StrokeCenterlinePath {
 }
 
 fn parse_path_centerline(data: &str) -> Option<StrokeCenterlinePath> {
-    parse_move_line_path(data).or_else(|| parse_axis_aligned_semicircle_arc_path(data))
+    parse_move_line_path(data).or_else(|| parse_axis_aligned_arc_path(data))
 }
 
 fn parse_move_line_path(data: &str) -> Option<StrokeCenterlinePath> {
@@ -777,7 +777,7 @@ fn parse_move_line_path(data: &str) -> Option<StrokeCenterlinePath> {
     })
 }
 
-fn parse_axis_aligned_semicircle_arc_path(data: &str) -> Option<StrokeCenterlinePath> {
+fn parse_axis_aligned_arc_path(data: &str) -> Option<StrokeCenterlinePath> {
     let normalized = data
         .chars()
         .map(|ch| {
@@ -806,35 +806,61 @@ fn parse_axis_aligned_semicircle_arc_path(data: &str) -> Option<StrokeCenterline
     if (rx - ry).abs() > 0.001 || x_axis_rotation.abs() > 0.001 || large_arc_flag.abs() > 0.001 {
         return None;
     }
+    let radius = rx;
     let horizontal = (start[1] - end[1]).abs() <= 0.001 && (end[0] - start[0]).abs() > 0.001;
     let vertical = (start[0] - end[0]).abs() <= 0.001 && (end[1] - start[1]).abs() > 0.001;
-    if !horizontal && !vertical {
-        return None;
+    if horizontal || vertical {
+        let expected_radius = if horizontal {
+            (end[0] - start[0]).abs() / 2.0
+        } else {
+            (end[1] - start[1]).abs() / 2.0
+        };
+        if (expected_radius - radius).abs() > 0.001 {
+            return None;
+        }
+
+        let center = [(start[0] + end[0]) / 2.0, (start[1] + end[1]) / 2.0];
+        return Some(StrokeCenterlinePath {
+            kind: "arc",
+            points: circular_arc_points(start, end, center, sweep_flag >= 0.5)?,
+        });
     }
-    let radius = if horizontal {
-        (end[0] - start[0]).abs() / 2.0
-    } else {
-        (end[1] - start[1]).abs() / 2.0
-    };
-    if (radius - rx).abs() > 0.001 {
+
+    let quarter_arc = ((end[0] - start[0]).abs() - radius).abs() <= 0.001
+        && ((end[1] - start[1]).abs() - radius).abs() <= 0.001;
+    if !quarter_arc {
         return None;
     }
 
-    Some(StrokeCenterlinePath {
-        kind: "arc",
-        points: axis_aligned_semicircle_points(start, end, sweep_flag >= 0.5),
-    })
+    let sweep = sweep_flag >= 0.5;
+    for center in [[start[0], end[1]], [end[0], start[1]]] {
+        if let Some(points) = circular_arc_points(start, end, center, sweep) {
+            return Some(StrokeCenterlinePath {
+                kind: "arc",
+                points,
+            });
+        }
+    }
+
+    None
 }
 
-fn axis_aligned_semicircle_points(
+fn circular_arc_points(
     start: [f64; 2],
     end: [f64; 2],
+    center: [f64; 2],
     sweep_flag: bool,
-) -> Vec<[f64; 2]> {
+) -> Option<Vec<[f64; 2]>> {
     const SAMPLE_COUNT: usize = 9;
-    let cx = (start[0] + end[0]) / 2.0;
-    let cy = (start[1] + end[1]) / 2.0;
-    let radius = ((end[0] - start[0]).abs() + (end[1] - start[1]).abs()) / 2.0;
+    let cx = center[0];
+    let cy = center[1];
+    let start_radius =
+        ((start[0] - cx).mul_add(start[0] - cx, (start[1] - cy) * (start[1] - cy))).sqrt();
+    let end_radius = ((end[0] - cx).mul_add(end[0] - cx, (end[1] - cy) * (end[1] - cy))).sqrt();
+    if (start_radius - end_radius).abs() > 0.001 {
+        return None;
+    }
+    let radius = start_radius;
     let start_angle = (cy - start[1]).atan2(start[0] - cx);
     let mut end_angle = (cy - end[1]).atan2(end[0] - cx);
     if sweep_flag {
@@ -846,14 +872,19 @@ fn axis_aligned_semicircle_points(
             end_angle += std::f64::consts::TAU;
         }
     }
+    if (end_angle - start_angle).abs() > std::f64::consts::PI + 0.001 {
+        return None;
+    }
 
-    (0..SAMPLE_COUNT)
-        .map(|index| {
-            let t = index as f64 / (SAMPLE_COUNT - 1) as f64;
-            let angle = start_angle + (end_angle - start_angle) * t;
-            [cx + radius * angle.cos(), cy - radius * angle.sin()]
-        })
-        .collect()
+    Some(
+        (0..SAMPLE_COUNT)
+            .map(|index| {
+                let t = index as f64 / (SAMPLE_COUNT - 1) as f64;
+                let angle = start_angle + (end_angle - start_angle) * t;
+                [cx + radius * angle.cos(), cy - radius * angle.sin()]
+            })
+            .collect(),
+    )
 }
 
 fn points_to_path_data(points: &str) -> Option<String> {
@@ -6820,6 +6851,54 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "stroke-arc-quarter-upper-right-round-cap",
+            title: "Upper-Right Quarter Round-Capped Arc Stroke",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M256 144 A112 112 0 0 1 368 256" fill="none" stroke="#0969da" stroke-width="36" stroke-linecap="round"/>"##,
+            palette: &["#0969da"],
+            fill: None,
+            stroke: Some("#0969da"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-arc-quarter-upper-left-round-cap",
+            title: "Upper-Left Quarter Round-Capped Arc Stroke",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M256 144 A112 112 0 0 0 144 256" fill="none" stroke="#8250df" stroke-width="36" stroke-linecap="round"/>"##,
+            palette: &["#8250df"],
+            fill: None,
+            stroke: Some("#8250df"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-arc-quarter-lower-right-round-cap",
+            title: "Lower-Right Quarter Round-Capped Arc Stroke",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M256 368 A112 112 0 0 0 368 256" fill="none" stroke="#1a7f37" stroke-width="36" stroke-linecap="round"/>"##,
+            palette: &["#1a7f37"],
+            fill: None,
+            stroke: Some("#1a7f37"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-arc-quarter-lower-left-round-cap",
+            title: "Lower-Left Quarter Round-Capped Arc Stroke",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M256 368 A112 112 0 0 1 144 256" fill="none" stroke="#cf222e" stroke-width="36" stroke-linecap="round"/>"##,
+            palette: &["#cf222e"],
+            fill: None,
+            stroke: Some("#cf222e"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "stroke-polyline-round-join",
             title: "Round-Join Stroke Polyline",
             primitive_kind: "centerline_stroke",
@@ -7324,7 +7403,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 178);
+        assert_eq!(summary.fixture_count, 182);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());

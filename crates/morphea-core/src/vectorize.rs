@@ -246,6 +246,10 @@ enum ArcStrokeDirection {
     Lower,
     Left,
     Right,
+    UpperRight,
+    UpperLeft,
+    LowerRight,
+    LowerLeft,
 }
 
 impl ArcStrokeDirection {
@@ -255,6 +259,10 @@ impl ArcStrokeDirection {
             ArcStrokeDirection::Lower => 0,
             ArcStrokeDirection::Left => 0,
             ArcStrokeDirection::Right => 1,
+            ArcStrokeDirection::UpperRight => 1,
+            ArcStrokeDirection::UpperLeft => 0,
+            ArcStrokeDirection::LowerRight => 0,
+            ArcStrokeDirection::LowerLeft => 1,
         }
     }
 
@@ -264,6 +272,10 @@ impl ArcStrokeDirection {
             ArcStrokeDirection::Lower => std::f64::consts::PI * (1.0 + t),
             ArcStrokeDirection::Left => std::f64::consts::FRAC_PI_2 * (1.0 + 2.0 * t),
             ArcStrokeDirection::Right => std::f64::consts::FRAC_PI_2 * (1.0 - 2.0 * t),
+            ArcStrokeDirection::UpperRight => std::f64::consts::FRAC_PI_2 * (1.0 - t),
+            ArcStrokeDirection::UpperLeft => std::f64::consts::FRAC_PI_2 * (1.0 + t),
+            ArcStrokeDirection::LowerRight => std::f64::consts::FRAC_PI_2 * (t - 1.0),
+            ArcStrokeDirection::LowerLeft => -std::f64::consts::FRAC_PI_2 * (1.0 + t),
         }
     }
 
@@ -273,6 +285,10 @@ impl ArcStrokeDirection {
             ArcStrokeDirection::Lower => "lower",
             ArcStrokeDirection::Left => "left",
             ArcStrokeDirection::Right => "right",
+            ArcStrokeDirection::UpperRight => "upper_right",
+            ArcStrokeDirection::UpperLeft => "upper_left",
+            ArcStrokeDirection::LowerRight => "lower_right",
+            ArcStrokeDirection::LowerLeft => "lower_left",
         }
     }
 }
@@ -567,7 +583,7 @@ pub fn vectorize_visible_alpha_editable_with_options(
                 .with_editability_metadata(),
         );
     }
-    if let Some(stroke) = detect_semicircle_arc_round_cap_stroke(&mask, width, height) {
+    if let Some(stroke) = detect_arc_round_cap_stroke(&mask, width, height) {
         return Ok(
             arc_stroke_vectorization(width, height, fill, stroke).with_editability_metadata()
         );
@@ -6276,6 +6292,11 @@ fn detect_diagonal_round_cap_stroke(mask: &[u8], width: u32, height: u32) -> Opt
     })
 }
 
+fn detect_arc_round_cap_stroke(mask: &[u8], width: u32, height: u32) -> Option<ArcStroke> {
+    detect_quarter_arc_round_cap_stroke(mask, width, height)
+        .or_else(|| detect_semicircle_arc_round_cap_stroke(mask, width, height))
+}
+
 fn detect_semicircle_arc_round_cap_stroke(
     mask: &[u8],
     width: u32,
@@ -6307,7 +6328,7 @@ fn detect_semicircle_arc_round_cap_stroke(
                             f64::from(rect.y) + rect_height - stroke_width / 2.0
                         }
                         ArcStrokeDirection::Lower => f64::from(rect.y) + stroke_width / 2.0,
-                        ArcStrokeDirection::Left | ArcStrokeDirection::Right => unreachable!(),
+                        _ => unreachable!(),
                     };
                     consider_arc_stroke_candidate(
                         &mut best,
@@ -6339,7 +6360,7 @@ fn detect_semicircle_arc_round_cap_stroke(
                             f64::from(rect.x) + rect_width - stroke_width / 2.0
                         }
                         ArcStrokeDirection::Right => f64::from(rect.x) + stroke_width / 2.0,
-                        ArcStrokeDirection::Upper | ArcStrokeDirection::Lower => unreachable!(),
+                        _ => unreachable!(),
                     };
                     consider_arc_stroke_candidate(
                         &mut best,
@@ -6362,6 +6383,111 @@ fn detect_semicircle_arc_round_cap_stroke(
     }
 
     best.and_then(|(stroke, mismatch)| (mismatch <= 0.085).then_some(stroke))
+}
+
+fn detect_quarter_arc_round_cap_stroke(mask: &[u8], width: u32, height: u32) -> Option<ArcStroke> {
+    let (rect, visible) = visible_bounding_rect(mask, width, height)?;
+    if rect.width < 64 || rect.height < 64 {
+        return None;
+    }
+
+    let rect_width = f64::from(rect.width);
+    let rect_height = f64::from(rect.height);
+    let aspect = rect_width / rect_height;
+    if !(0.82..=1.18).contains(&aspect) {
+        return None;
+    }
+
+    let visible_ratio = visible as f64 / (rect_width * rect_height);
+    if !(0.20..=0.46).contains(&visible_ratio) {
+        return None;
+    }
+
+    let mut best: Option<(ArcStroke, f64)> = None;
+    for stroke_width in quarter_arc_stroke_width_candidates(rect, visible) {
+        if stroke_width < 8.0 || stroke_width > rect_width.min(rect_height) * 0.45 {
+            continue;
+        }
+
+        let radius_x = rect_width - stroke_width;
+        let radius_y = rect_height - stroke_width;
+        if radius_x < 24.0 || radius_y < 24.0 || (radius_x - radius_y).abs() > 4.0 {
+            continue;
+        }
+
+        let radius = (radius_x + radius_y) / 2.0;
+        for direction in [
+            ArcStrokeDirection::UpperRight,
+            ArcStrokeDirection::UpperLeft,
+            ArcStrokeDirection::LowerRight,
+            ArcStrokeDirection::LowerLeft,
+        ] {
+            let (cx, cy) = match direction {
+                ArcStrokeDirection::UpperRight => (
+                    f64::from(rect.x) + stroke_width / 2.0,
+                    f64::from(rect.y) + rect_height - stroke_width / 2.0,
+                ),
+                ArcStrokeDirection::UpperLeft => (
+                    f64::from(rect.x) + rect_width - stroke_width / 2.0,
+                    f64::from(rect.y) + rect_height - stroke_width / 2.0,
+                ),
+                ArcStrokeDirection::LowerRight => (
+                    f64::from(rect.x) + stroke_width / 2.0,
+                    f64::from(rect.y) + stroke_width / 2.0,
+                ),
+                ArcStrokeDirection::LowerLeft => (
+                    f64::from(rect.x) + rect_width - stroke_width / 2.0,
+                    f64::from(rect.y) + stroke_width / 2.0,
+                ),
+                _ => unreachable!(),
+            };
+            consider_arc_stroke_candidate(
+                &mut best,
+                mask,
+                width,
+                height,
+                rect,
+                ArcStroke {
+                    cx,
+                    cy,
+                    radius,
+                    width: stroke_width,
+                    linecap: StrokeLineCap::Round,
+                    direction,
+                },
+            );
+        }
+    }
+
+    best.and_then(|(stroke, mismatch)| (mismatch <= 0.075).then_some(stroke))
+}
+
+fn quarter_arc_stroke_width_candidates(rect: Rect, visible: u64) -> Vec<f64> {
+    let bbox_side = (f64::from(rect.width) + f64::from(rect.height)) / 2.0;
+    let area = visible as f64;
+    let mut candidates = Vec::new();
+    let a = std::f64::consts::FRAC_PI_4;
+    let b = -std::f64::consts::FRAC_PI_2 * bbox_side;
+    let discriminant = b.mul_add(b, -4.0 * a * area);
+    if discriminant >= 0.0 {
+        let estimated = (-b - discriminant.sqrt()) / (2.0 * a);
+        if estimated.is_finite() && estimated > 0.0 {
+            candidates.extend([
+                estimated - 2.0,
+                estimated - 1.0,
+                estimated,
+                estimated + 1.0,
+                estimated + 2.0,
+            ]);
+        }
+    }
+
+    candidates.extend(
+        [0.18, 0.22, 0.26, 0.30, 0.34]
+            .into_iter()
+            .map(|scale| bbox_side * scale),
+    );
+    candidates
 }
 
 fn consider_arc_stroke_candidate(
@@ -12000,6 +12126,48 @@ mod tests {
         );
         assert!(vectorization.svg.contains(r#" A "#));
         assert!(vectorization.svg.contains(r#"stroke-linecap="round""#));
+    }
+
+    #[test]
+    fn detects_quarter_arc_round_cap_strokes() {
+        let width = 512;
+        let height = 512;
+        for direction in [
+            ArcStrokeDirection::UpperRight,
+            ArcStrokeDirection::UpperLeft,
+            ArcStrokeDirection::LowerRight,
+            ArcStrokeDirection::LowerLeft,
+        ] {
+            let source = ArcStroke {
+                cx: 256.0,
+                cy: 256.0,
+                radius: 112.0,
+                width: 36.0,
+                linecap: StrokeLineCap::Round,
+                direction,
+            };
+            let mask = arc_stroke_mask(width, height, source);
+
+            let detected = detect_arc_round_cap_stroke(&mask, width, height).unwrap();
+            assert_eq!(detected.linecap, StrokeLineCap::Round);
+            assert_eq!(detected.direction, direction);
+            assert!((detected.width - 36.0).abs() < 3.0);
+            assert!((detected.radius - 112.0).abs() < 3.0);
+
+            let vectorization =
+                arc_stroke_vectorization(width, height, [9, 105, 218, 255], detected);
+            assert_eq!(vectorization.scene_graph.scene_id, "editable_arc_stroke");
+            assert_eq!(
+                vectorization.scene_graph.nodes[0].metadata["centerline_kind"],
+                "arc"
+            );
+            assert_eq!(
+                vectorization.scene_graph.nodes[0].metadata["arc_direction"],
+                direction.as_str()
+            );
+            assert!(vectorization.svg.contains(r#" A "#));
+            assert!(vectorization.svg.contains(r#"stroke-linecap="round""#));
+        }
     }
 
     #[test]
