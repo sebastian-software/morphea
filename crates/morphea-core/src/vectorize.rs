@@ -6002,6 +6002,8 @@ fn lettering_component_group(
         .iter()
         .filter(|component| matches!(component, ComponentPrimitive::Polygon(_)))
         .count();
+    let (baseline_component_count, accent_component_count) =
+        lettering_baseline_and_accent_counts(&bounds);
     let diagonal_component_count = components
         .iter()
         .filter(|component| match component {
@@ -6026,6 +6028,20 @@ fn lettering_component_group(
         ],
     );
     annotate_lettering_like_group(&mut group, &bounds);
+    if accent_component_count > 0 {
+        group.metadata.insert(
+            "accent_component_count".to_owned(),
+            serde_json::json!(accent_component_count),
+        );
+        group.metadata.insert(
+            "baseline_component_count".to_owned(),
+            serde_json::json!(baseline_component_count),
+        );
+        group.metadata.insert(
+            "accented_baseline_group".to_owned(),
+            serde_json::json!(true),
+        );
+    }
     if polygon_component_count > 0 {
         group.metadata.insert(
             "lettering_group_kind".to_owned(),
@@ -6066,6 +6082,24 @@ fn lettering_component_group(
         }),
     );
     group
+}
+
+fn lettering_baseline_and_accent_counts(rects: &[Rect]) -> (usize, usize) {
+    if rects.is_empty() {
+        return (0, 0);
+    }
+    let Some(baseline) = dominant_component_baseline(rects) else {
+        return (0, 0);
+    };
+    let baseline_count = rects
+        .iter()
+        .filter(|rect| (rect.y + rect.height).abs_diff(baseline) <= 4)
+        .count();
+    let accent_count = rects
+        .iter()
+        .filter(|rect| (rect.y + rect.height).abs_diff(baseline) > 4)
+        .count();
+    (baseline_count, accent_count)
 }
 
 fn circle_component_group(
@@ -6111,7 +6145,8 @@ fn ellipse_component_group(
 }
 
 fn annotate_lettering_like_group(group: &mut SceneGroup, rects: &[Rect]) {
-    let ordered = rects_ordered_by_x(rects);
+    let ordered_all = rects_ordered_by_x(rects);
+    let ordered = lettering_annotation_rects(&ordered_all);
     let Some(first_rect) = ordered.first() else {
         return;
     };
@@ -6150,6 +6185,33 @@ fn annotate_lettering_like_group(group: &mut SceneGroup, rects: &[Rect]) {
     group
         .metadata
         .insert("ocr_text".to_owned(), serde_json::Value::Null);
+}
+
+fn lettering_annotation_rects(rects: &[Rect]) -> Vec<Rect> {
+    let Some(baseline) = dominant_component_baseline(rects) else {
+        return rects.to_vec();
+    };
+    let baseline_rects = rects
+        .iter()
+        .copied()
+        .filter(|rect| (rect.y + rect.height).abs_diff(baseline) <= 4)
+        .collect::<Vec<_>>();
+    if baseline_rects.len() >= 4 && baseline_rects.len() < rects.len() {
+        rects_ordered_by_x(&baseline_rects)
+    } else {
+        rects.to_vec()
+    }
+}
+
+fn dominant_component_baseline(rects: &[Rect]) -> Option<u32> {
+    let mut baseline_counts = BTreeMap::<u32, usize>::new();
+    for rect in rects {
+        *baseline_counts.entry(rect.y + rect.height).or_default() += 1;
+    }
+    baseline_counts
+        .into_iter()
+        .max_by_key(|(baseline, count)| (*count, *baseline))
+        .map(|(baseline, _count)| baseline)
 }
 
 fn is_lettering_like_rectangle_group(rects: &[Rect]) -> bool {
@@ -6641,7 +6703,10 @@ fn detect_lettering_component_primitives(
         .iter()
         .map(|component| component.bounds())
         .collect::<Vec<_>>();
-    is_lettering_like_rectangle_group(&bounds).then_some(primitives)
+    if is_lettering_like_rectangle_group(&bounds) {
+        return Some(primitives);
+    }
+    detect_accented_lettering_components(primitives)
 }
 
 fn detect_lettering_component_primitive_rows(
@@ -6704,6 +6769,87 @@ fn row_has_expressive_component(components: &[ComponentPrimitive]) -> bool {
                 | ComponentPrimitive::Polygon(_)
         )
     })
+}
+
+fn detect_accented_lettering_components(
+    mut primitives: Vec<ComponentPrimitive>,
+) -> Option<Vec<ComponentPrimitive>> {
+    if primitives.len() < 5 {
+        return None;
+    }
+    primitives.sort_by_key(|component| {
+        let rect = component.bounds();
+        (rect.y + rect.height, rect.x)
+    });
+
+    let mut baseline_counts = BTreeMap::<u32, usize>::new();
+    for component in &primitives {
+        let rect = component.bounds();
+        *baseline_counts.entry(rect.y + rect.height).or_default() += 1;
+    }
+    let baseline = baseline_counts
+        .into_iter()
+        .max_by_key(|(baseline, count)| (*count, *baseline))
+        .map(|(baseline, _count)| baseline)?;
+
+    let mut baseline_components = Vec::new();
+    let mut accent_components = Vec::new();
+    for component in &primitives {
+        let rect = component.bounds();
+        if (rect.y + rect.height).abs_diff(baseline) <= 4 {
+            baseline_components.push(*component);
+        } else {
+            accent_components.push(*component);
+        }
+    }
+
+    if baseline_components.len() < 4 || accent_components.is_empty() {
+        return None;
+    }
+
+    let baseline_bounds = baseline_components
+        .iter()
+        .map(|component| component.bounds())
+        .collect::<Vec<_>>();
+    if !is_lettering_like_rectangle_group(&baseline_bounds)
+        || !row_has_expressive_component(&baseline_components)
+    {
+        return None;
+    }
+
+    let baseline_box = rects_bounding_box(&baseline_bounds)?;
+    for accent in &accent_components {
+        let rect = accent.bounds();
+        if rect.y + rect.height >= baseline_box.y {
+            return None;
+        }
+        if rect.height > baseline_box.height / 3 || rect.width > baseline_box.height / 2 {
+            return None;
+        }
+        let center_x = rect.x + rect.width / 2;
+        let inside_horizontal_range =
+            center_x >= baseline_box.x && center_x <= baseline_box.x + baseline_box.width;
+        let near_enough_to_baseline = baseline_box.y.saturating_sub(rect.y + rect.height)
+            <= baseline_box.height.saturating_mul(3) / 4;
+        if !inside_horizontal_range || !near_enough_to_baseline {
+            return None;
+        }
+        if !matches!(
+            accent,
+            ComponentPrimitive::Ellipse(_)
+                | ComponentPrimitive::RoundedRect(_)
+                | ComponentPrimitive::Rectangle(_)
+                | ComponentPrimitive::Polygon(_)
+        ) {
+            return None;
+        }
+    }
+
+    primitives.sort_by_key(|component| {
+        let rect = component.bounds();
+        (rect.x, rect.y)
+    });
+    Some(primitives)
 }
 
 fn detect_lettering_component_primitive_candidates(
@@ -11415,6 +11561,111 @@ mod tests {
             lettering_group.metadata["min_gap"],
             lettering_group.metadata["max_gap"]
         );
+        assert_eq!(
+            lettering_group.metadata["ocr_text"],
+            serde_json::Value::Null
+        );
+    }
+
+    #[test]
+    fn editable_color_segments_recover_accented_wordmark_group() {
+        let width = 176;
+        let height = 80;
+        let first_round = RoundedRect {
+            rect: Rect {
+                x: 10,
+                y: 24,
+                width: 12,
+                height: 42,
+            },
+            rx: 6.0,
+            ry: 6.0,
+        };
+        let counter = RectCircleCutout {
+            rect: Rect {
+                x: 34,
+                y: 30,
+                width: 24,
+                height: 36,
+            },
+            circle: Ellipse {
+                cx: 46.0,
+                cy: 48.0,
+                rx: 6.0,
+                ry: 6.0,
+            },
+        };
+        let taper = vec![
+            Point { x: 70, y: 66 },
+            Point { x: 80, y: 30 },
+            Point { x: 94, y: 30 },
+            Point { x: 102, y: 66 },
+        ];
+        let oval = Ellipse {
+            cx: 124.0,
+            cy: 48.0,
+            rx: 9.0,
+            ry: 18.0,
+        };
+        let terminal = RoundedRect {
+            rect: Rect {
+                x: 148,
+                y: 28,
+                width: 16,
+                height: 38,
+            },
+            rx: 8.0,
+            ry: 8.0,
+        };
+        let accent = Ellipse {
+            cx: 152.0,
+            cy: 15.0,
+            rx: 5.0,
+            ry: 5.0,
+        };
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let px = f64::from(x) + 0.5;
+                let py = f64::from(y) + 0.5;
+                let inside_counter = x >= counter.rect.x
+                    && y >= counter.rect.y
+                    && x < counter.rect.x + counter.rect.width
+                    && y < counter.rect.y + counter.rect.height
+                    && !point_inside_ellipse(x, y, counter.circle, 0.0);
+                if point_inside_rounded_rect(x, y, first_round, 0.0)
+                    || inside_counter
+                    || point_inside_polygon(px, py, &taper)
+                    || point_inside_ellipse(x, y, oval, 0.0)
+                    || point_inside_rounded_rect(x, y, terminal, 0.0)
+                    || point_inside_ellipse(x, y, accent, 0.0)
+                {
+                    raw.extend_from_slice(&[88, 28, 135, 255]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+
+        assert_eq!(vectorization.path_count, 6);
+        let lettering_group = vectorization
+            .scene_graph
+            .groups
+            .iter()
+            .find(|group| group.metadata["relationship"] == "lettering_like_group")
+            .unwrap();
+        assert_eq!(
+            lettering_group.metadata["lettering_group_kind"],
+            "mixed_component_logotype"
+        );
+        assert_eq!(lettering_group.metadata["glyph_component_count"], 6);
+        assert_eq!(lettering_group.metadata["baseline_component_count"], 5);
+        assert_eq!(lettering_group.metadata["accent_component_count"], 1);
+        assert_eq!(lettering_group.metadata["accented_baseline_group"], true);
+        assert_eq!(lettering_group.metadata["counter_count"], 1);
+        assert_eq!(lettering_group.metadata["polygon_component_count"], 2);
         assert_eq!(
             lettering_group.metadata["ocr_text"],
             serde_json::Value::Null

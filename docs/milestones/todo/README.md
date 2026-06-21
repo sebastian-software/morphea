@@ -36,6 +36,7 @@ docs, and relevant tests are all updated in the same validated slice.
 The current same-color stacked wordmark row-splitting slice is done and tracked
 in [M5 Stacked Wordmark Row Splitting](../done/m5-stacked-wordmark-row-splitting.md).
 The current multicolor icon/wordmark slice is done and tracked in
-[M5 Icon Multicolor Wordmark](../done/m5-icon-multicolor-wordmark.md). Further
-M5 work should introduce genuinely new variation rather than repeating those
-cases.
+[M5 Icon Multicolor Wordmark](../done/m5-icon-multicolor-wordmark.md). The
+current accent wordmark slice is done and tracked in
+[M5 Accent Wordmark](../done/m5-accent-wordmark.md). Further M5 work should
+introduce genuinely new variation rather than repeating those cases.

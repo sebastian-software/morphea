@@ -7,8 +7,8 @@ Status: Open near-term work
 
 - Continue beyond segmented, curved-component, mixed-component, slanted,
   tapered, counter-rich icon/wordmark, multicolor icon/wordmark, multicolor
-  wordmark, contrast wordmark, and stacked wordmark logotypes toward broader
-  synthetic wordmark variation.
+  wordmark, accent wordmark, contrast wordmark, and stacked wordmark logotypes
+  toward broader synthetic wordmark variation.
 - Add generated or authored fictional wordmark fixtures with broader
   stroke-contrast-like glyph geometry, less template-like spacing, additional
   curved/tapered components, counters, icon/wordmark separation, and multi-color
@@ -24,6 +24,8 @@ Status: Open near-term work
 - Add broader multicolor wordmark variants only when they introduce a new
   primitive-family, icon separation, or spacing failure mode beyond the current
   multicolor icon/wordmark seed.
+- Add accent/dot wordmark variants only when they introduce a materially new
+  marker placement or grouping failure mode beyond the current accent seed.
 - Add a generated fictional logo batch once the authored synthetic cases cover
   enough primitive families to make failures easy to diagnose.
 
