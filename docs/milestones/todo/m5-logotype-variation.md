@@ -5,11 +5,11 @@ Status: Open near-term work
 
 ## Next Work
 
-- Continue beyond segmented, curved-component, mixed-component, and slanted
-  logotypes toward broader synthetic wordmark variation.
+- Continue beyond segmented, curved-component, mixed-component, slanted, and
+  tapered logotypes toward broader synthetic wordmark variation.
 - Add generated or authored fictional wordmark fixtures with broader
-  stroke-contrast-like glyph geometry, less template-like spacing, curved
-  components, tapered components, counters, and icon/wordmark separation.
+  stroke-contrast-like glyph geometry, less template-like spacing, additional
+  curved/tapered components, counters, and icon/wordmark separation.
 - Gate recovery as `lettering_like_group` or wordmark grouping while preserving
   primitive geometry.
 

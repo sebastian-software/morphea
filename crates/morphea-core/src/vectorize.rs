@@ -5932,6 +5932,13 @@ fn lettering_component_group(
             _ => false,
         })
         .count();
+    let tapered_component_count = components
+        .iter()
+        .filter(|component| match component {
+            ComponentPrimitive::Polygon(polygon) => polygon_is_tapered(*polygon),
+            _ => false,
+        })
+        .count();
     let mut group = scene_group_with_metadata(
         group_id,
         children,
@@ -5954,6 +5961,10 @@ fn lettering_component_group(
         group.metadata.insert(
             "diagonal_component_count".to_owned(),
             serde_json::json!(diagonal_component_count),
+        );
+        group.metadata.insert(
+            "tapered_component_count".to_owned(),
+            serde_json::json!(tapered_component_count),
         );
         group.metadata.insert(
             "curved_component_count".to_owned(),
@@ -6629,6 +6640,26 @@ fn polygon_has_diagonal_edge(polygon: PolygonPrimitive) -> bool {
         .zip(points.iter().cycle().skip(1))
         .take(points.len())
         .any(|(start, end)| start.x != end.x && start.y != end.y)
+}
+
+fn polygon_is_tapered(polygon: PolygonPrimitive) -> bool {
+    let mut horizontal_widths = polygon
+        .points()
+        .iter()
+        .zip(polygon.points().iter().cycle().skip(1))
+        .take(polygon.point_count)
+        .filter_map(|(start, end)| {
+            (start.y.abs_diff(end.y) <= 1 && start.x.abs_diff(end.x) >= 4)
+                .then_some(start.x.abs_diff(end.x))
+        })
+        .collect::<Vec<_>>();
+    if horizontal_widths.len() < 2 {
+        return false;
+    }
+    horizontal_widths.sort_unstable();
+    let min_width = horizontal_widths[0];
+    let max_width = *horizontal_widths.last().unwrap_or(&min_width);
+    max_width >= min_width + 10 && max_width.saturating_mul(3) >= min_width.saturating_mul(4)
 }
 
 fn mask_for_rect(mask: &[u8], width: u32, height: u32, rect: Rect) -> Vec<u8> {
@@ -13336,6 +13367,108 @@ mod tests {
         assert_eq!(
             vectorization.scene_graph.groups[0].metadata["diagonal_component_count"],
             2
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["ocr_text"],
+            serde_json::Value::Null
+        );
+    }
+
+    #[test]
+    fn tapered_lettering_polygons_record_tapered_component_count() {
+        let width = 512;
+        let height = 512;
+        let left_taper = vec![
+            Point { x: 54, y: 328 },
+            Point { x: 68, y: 178 },
+            Point { x: 104, y: 178 },
+            Point { x: 120, y: 328 },
+        ];
+        let counter = RectCircleCutout {
+            rect: Rect {
+                x: 148,
+                y: 198,
+                width: 70,
+                height: 130,
+            },
+            circle: Ellipse {
+                cx: 183.0,
+                cy: 263.0,
+                rx: 22.0,
+                ry: 22.0,
+            },
+        };
+        let broad_taper = vec![
+            Point { x: 246, y: 328 },
+            Point { x: 270, y: 210 },
+            Point { x: 318, y: 210 },
+            Point { x: 350, y: 328 },
+        ];
+        let rounded = RoundedRect {
+            rect: Rect {
+                x: 380,
+                y: 186,
+                width: 48,
+                height: 142,
+            },
+            rx: 24.0,
+            ry: 24.0,
+        };
+        let short_taper = vec![
+            Point { x: 442, y: 328 },
+            Point { x: 462, y: 238 },
+            Point { x: 490, y: 238 },
+            Point { x: 494, y: 328 },
+        ];
+        let mut mask = vec![0; (width * height) as usize];
+        for y in 0..height {
+            for x in 0..width {
+                let px = f64::from(x) + 0.5;
+                let py = f64::from(y) + 0.5;
+                let inside_counter = x >= counter.rect.x
+                    && y >= counter.rect.y
+                    && x < counter.rect.x + counter.rect.width
+                    && y < counter.rect.y + counter.rect.height
+                    && !point_inside_ellipse(x, y, counter.circle, 0.0);
+                if point_inside_polygon(px, py, &left_taper)
+                    || inside_counter
+                    || point_inside_polygon(px, py, &broad_taper)
+                    || point_inside_rounded_rect(x, y, rounded, 0.0)
+                    || point_inside_polygon(px, py, &short_taper)
+                {
+                    mask[(y * width + x) as usize] = 255;
+                }
+            }
+        }
+
+        let components = detect_lettering_component_primitives(&mask, width, height).unwrap();
+        let vectorization = lettering_component_primitives_vectorization(
+            width,
+            height,
+            [15, 76, 92, 255],
+            &components,
+        );
+
+        assert_eq!(components.len(), 5);
+        assert!(matches!(components[0], ComponentPrimitive::Polygon(_)));
+        assert!(matches!(
+            components[1],
+            ComponentPrimitive::RectCircleCutout(_)
+        ));
+        assert!(matches!(components[2], ComponentPrimitive::Polygon(_)));
+        assert!(matches!(components[3], ComponentPrimitive::RoundedRect(_)));
+        assert!(matches!(components[4], ComponentPrimitive::Polygon(_)));
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["lettering_group_kind"],
+            "mixed_component_logotype"
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["polygon_component_count"],
+            3
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["tapered_component_count"],
+            3
         );
         assert_eq!(
             vectorization.scene_graph.groups[0].metadata["ocr_text"],

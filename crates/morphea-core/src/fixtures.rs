@@ -2139,6 +2139,30 @@ impl PrimitiveFixtureSpec {
                 .collect();
         }
 
+        if self.primitive_kind == "lettering_tapered_mark" {
+            let shape_kinds = [
+                "polygon",
+                "compound_path",
+                "polygon",
+                "rounded_rectangle",
+                "polygon",
+            ];
+            return shape_kinds
+                .iter()
+                .enumerate()
+                .map(|(index, kind)| ShapeTruth {
+                    shape_id: format!("shape_{index:03}"),
+                    kind: (*kind).to_owned(),
+                    expected_strategy: format!("primitive-{kind}"),
+                    params: Metadata::new(),
+                    fill: self.palette.first().map(|color| (*color).to_owned()),
+                    stroke: None,
+                    visible_mask: Some(format!("masks/visible_shape_{index:03}.png")),
+                    amodal_mask: None,
+                })
+                .collect();
+        }
+
         if self.primitive_kind == "foreground_circle_on_rectangle" {
             return vec![
                 ShapeTruth {
@@ -4250,6 +4274,14 @@ impl PrimitiveFixtureSpec {
                 "compound_path".to_owned(),
                 "rectangle".to_owned(),
             ]
+        } else if self.primitive_kind == "lettering_tapered_mark" {
+            vec![
+                "polygon".to_owned(),
+                "compound_path".to_owned(),
+                "polygon".to_owned(),
+                "rounded_rectangle".to_owned(),
+                "polygon".to_owned(),
+            ]
         } else if self.is_reconstructable_material() {
             if self.is_reconstructable_gradient_foreground_material() {
                 let mut primitives = vec!["gradient_material".to_owned()];
@@ -4430,6 +4462,21 @@ impl PrimitiveFixtureSpec {
                 .collect(),
             }];
         }
+        if self.primitive_kind == "lettering_tapered_mark" {
+            return vec![GroupTruth {
+                group_id: "group_000".to_owned(),
+                children: (0..self.shape_count())
+                    .map(|index| format!("shape_{index:03}"))
+                    .collect(),
+                kind: "lettering_like_group".to_owned(),
+                metadata: [(
+                    "expected_lettering_group_kind".to_owned(),
+                    serde_json::json!("mixed_component_logotype"),
+                )]
+                .into_iter()
+                .collect(),
+            }];
+        }
         vec![]
     }
 
@@ -4473,6 +4520,7 @@ impl PrimitiveFixtureSpec {
                 | "lettering_curved_mark"
                 | "lettering_mixed_mark"
                 | "lettering_slanted_mark"
+                | "lettering_tapered_mark"
                 | "icon_wordmark_mark"
         )
     }
@@ -7112,6 +7160,22 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 1,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "logotype-velin-tapered-wordmark",
+            title: "Synthetic Logotype Velin Tapered Wordmark",
+            primitive_kind: "lettering_tapered_mark",
+            family: "synthetic-logo",
+            svg_body: r##"  <path id="shape_000" fill="#0f4c5c" d="M54 328 L68 178 L104 178 L120 328 Z"/>
+  <path id="shape_001" fill="#0f4c5c" fill-rule="evenodd" d="M148 198 H218 V328 H148 Z M183 241 A22 22 0 1 0 183 285 A22 22 0 1 0 183 241 Z"/>
+  <path id="shape_002" fill="#0f4c5c" d="M246 328 L270 210 L318 210 L350 328 Z"/>
+  <rect id="shape_003" x="380" y="186" width="48" height="142" rx="24" fill="#0f4c5c"/>
+  <path id="shape_004" fill="#0f4c5c" d="M442 328 L462 238 L490 238 L494 328 Z"/>"##,
+            palette: &["#0f4c5c"],
+            fill: None,
+            stroke: None,
+            connected_components: 5,
+            holes: 1,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "primitive-circle-solid",
             title: "Solid Circle",
             primitive_kind: "circle",
@@ -8072,7 +8136,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 200);
+        assert_eq!(summary.fixture_count, 201);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());

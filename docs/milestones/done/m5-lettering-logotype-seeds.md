@@ -16,12 +16,14 @@ Status: Seeded
   components, rounded rectangles, ellipses, and compound counters.
 - Slanted synthetic wordmark groups with diagonal quadrilateral glyph
   components and `diagonal_component_count` metadata.
+- Tapered synthetic wordmark groups with quadrilateral glyph components and
+  `tapered_component_count` metadata.
 
 ## Current Synthetic Logo Corpus
 
-Seven synthetic logo/logotype Golden fixtures are gated: two segment logotypes,
+Eight synthetic logo/logotype Golden fixtures are gated: two segment logotypes,
 two icon/wordmark logos, one curved wordmark, one mixed-component wordmark, and
-one slanted wordmark.
+one slanted wordmark, and one tapered wordmark.
 
 ## Still Not Claimed
 

@@ -20,11 +20,11 @@ the state-sorted companion to the long-form
 
 ## Latest Done Slice
 
-The latest validated slice adds the slanted synthetic wordmark gate:
+The latest validated slice adds the tapered synthetic wordmark gate:
 
-- `logotype-soren-slanted-wordmark` brings the Golden fixture corpus to 200
+- `logotype-velin-tapered-wordmark` brings the Golden fixture corpus to 201
   committed fixture bundles.
-- Slanted quadrilateral glyph components now participate in conservative
+- Tapered quadrilateral glyph components now participate in conservative
   lettering-like groups.
-- Recovered groups record `diagonal_component_count` metadata while preserving
+- Recovered groups record `tapered_component_count` metadata while preserving
   primitive geometry and `ocr_text: null`.
