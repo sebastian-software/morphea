@@ -16,3 +16,5 @@ Status: Planning guardrails
   and test validation before commit.
 - Do not claim OCR, recognized text, font reconstruction, or live SVG text
   output from lettering-like grouping evidence.
+- When a slice becomes green, move the durable summary to `done/` and leave only
+  the remaining unsolved variation in `todo/`.

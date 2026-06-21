@@ -1,21 +1,20 @@
-# Milestone Plan
+# Milestone Inventory
 
 Date: 2026-06-21
-Status: Sorted working inventory
+Status: Sorted by completion state
 
-This directory is the compact milestone inventory. It deliberately separates
-completed or seeded evidence from open work:
+This directory is the compact milestone inventory. It separates completed or
+seeded evidence from work that still needs implementation, validation, or an
+explicit decision:
 
-- [Done](done/README.md): validated implementation slices that exist in the
-  repo.
-- [Todo](todo/README.md): remaining slices that should still be implemented,
-  validated, or decided.
+- [Done](done/README.md): validated slices that exist in the repo.
+- [Todo](todo/README.md): remaining slices that are still open.
 
 The canonical target bars stay in
 [Implementation Milestones](../implementation-milestones.md). Detailed running
 evidence stays in [Implementation Progress](../implementation-progress.md).
 
-## Current State
+## Snapshot
 
 | State | Milestone area | Summary |
 | --- | --- | --- |
@@ -32,6 +31,15 @@ evidence stays in [Implementation Progress](../implementation-progress.md).
 | Todo | M5 | Broader synthetic wordmark/logotype variation before any OCR or live-text claims. |
 | Todo | M6 | Real proposal providers only after rejection/ablation gates are strong enough. |
 | Todo | M7 | Broader material reconstruction and product-surface expansion without forking smoke reports. |
+
+## Current Working Order
+
+1. Finish the next M5 synthetic wordmark variation slice.
+2. Keep M1 qualitative or real-world samples deferred until provenance is
+   explicit.
+3. Add M4/M7 depth only when the new case family is materially different from
+   the seeded evidence.
+4. Keep M6 real providers behind deterministic rejection and ablation gates.
 
 ## Maintenance Rule
 

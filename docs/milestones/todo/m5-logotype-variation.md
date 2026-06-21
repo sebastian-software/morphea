@@ -14,6 +14,15 @@ Status: Open near-term work
 - Gate recovery as `lettering_like_group` or wordmark grouping while preserving
   primitive geometry.
 
+## Candidate Slices
+
+- Add a second mixed icon/wordmark family with more counters and non-uniform
+  spacing.
+- Add a fictional salon or craft wordmark with heavier stroke contrast and
+  rounded terminals.
+- Add a fictional bank/trade wordmark with multi-color lettering components
+  where color still separates into stable editable groups.
+
 ## Acceptance Bar
 
 - Fixtures remain synthetic or fictional unless M1 provenance has approved
