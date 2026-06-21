@@ -6516,7 +6516,14 @@ fn consider_round_join_polyline_width(
             linecap: StrokeLineCap::Round,
             linejoin: StrokeLineJoin::Round,
         };
-        let mismatch = polyline_stroke_mismatch_ratio(mask, width, height, rect, &stroke);
+        let mismatch = polyline_stroke_mismatch_ratio_with_limit(
+            mask,
+            width,
+            height,
+            rect,
+            &stroke,
+            best.as_ref().map(|(_, mismatch)| *mismatch),
+        );
         let is_better = match best {
             Some((_, best_mismatch)) => mismatch < *best_mismatch,
             None => true,
@@ -6551,7 +6558,14 @@ fn consider_miter_join_polyline_width(
         if !miter_polyline_has_flat_open_caps(mask, width, height, &stroke) {
             continue;
         }
-        let mismatch = polyline_stroke_mismatch_ratio(mask, width, height, rect, &stroke);
+        let mismatch = polyline_stroke_mismatch_ratio_with_limit(
+            mask,
+            width,
+            height,
+            rect,
+            &stroke,
+            best.as_ref().map(|(_, mismatch)| *mismatch),
+        );
         let is_better = match best {
             Some((_, best_mismatch)) => mismatch < *best_mismatch,
             None => true,
@@ -6805,6 +6819,7 @@ fn sample_mask_on(mask: &[u8], width: u32, height: u32, x: f64, y: f64) -> bool 
     is_on(mask, width, height, x.floor() as u32, y.floor() as u32)
 }
 
+#[cfg(test)]
 fn polyline_stroke_mismatch_ratio(
     mask: &[u8],
     width: u32,
@@ -6812,8 +6827,24 @@ fn polyline_stroke_mismatch_ratio(
     rect: Rect,
     stroke: &PolylineStroke,
 ) -> f64 {
+    polyline_stroke_mismatch_ratio_with_limit(mask, width, height, rect, stroke, None)
+}
+
+fn polyline_stroke_mismatch_ratio_with_limit(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    rect: Rect,
+    stroke: &PolylineStroke,
+    max_ratio: Option<f64>,
+) -> f64 {
+    if max_ratio.is_some_and(|ratio| ratio <= 0.0) {
+        return 0.0;
+    }
+
     let mut mismatches = 0_u64;
     let mut union = 0_u64;
+    let max_union = u64::from(rect.width) * u64::from(rect.height);
     for y in rect.y..(rect.y + rect.height) {
         for x in rect.x..(rect.x + rect.width) {
             let actual = is_on(mask, width, height, x, y);
@@ -6824,6 +6855,11 @@ fn polyline_stroke_mismatch_ratio(
             }
             if actual != expected {
                 mismatches += 1;
+                if let Some(max_ratio) = max_ratio {
+                    if (mismatches as f64 / max_union as f64) >= max_ratio {
+                        return max_ratio;
+                    }
+                }
             }
         }
     }
@@ -11585,6 +11621,65 @@ mod tests {
             assert!(vectorization.svg.contains(r#"stroke-linecap="butt""#));
             assert!(vectorization.svg.contains(r#"stroke-linejoin="miter""#));
         }
+    }
+
+    #[test]
+    fn polyline_mismatch_limit_preserves_better_candidate_score() {
+        let width = 512;
+        let height = 512;
+        let stroke = PolylineStroke {
+            points: vec![(144.0, 144.0), (144.0, 344.0), (368.0, 344.0)],
+            width: 36.0,
+            linecap: StrokeLineCap::Round,
+            linejoin: StrokeLineJoin::Round,
+        };
+        let mask = polyline_stroke_mask(width, height, &stroke);
+        let (rect, _) = visible_bounding_rect(&mask, width, height).unwrap();
+
+        let exact = polyline_stroke_mismatch_ratio(&mask, width, height, rect, &stroke);
+        let bounded = polyline_stroke_mismatch_ratio_with_limit(
+            &mask,
+            width,
+            height,
+            rect,
+            &stroke,
+            Some(0.5),
+        );
+
+        assert!((bounded - exact).abs() <= f64::EPSILON);
+    }
+
+    #[test]
+    fn polyline_mismatch_limit_stops_when_candidate_cannot_improve() {
+        let width = 512;
+        let height = 512;
+        let stroke = PolylineStroke {
+            points: vec![(144.0, 144.0), (144.0, 344.0), (368.0, 344.0)],
+            width: 36.0,
+            linecap: StrokeLineCap::Round,
+            linejoin: StrokeLineJoin::Round,
+        };
+        let wrong_stroke = PolylineStroke {
+            points: vec![(368.0, 144.0), (368.0, 344.0), (144.0, 344.0)],
+            width: 36.0,
+            linecap: StrokeLineCap::Round,
+            linejoin: StrokeLineJoin::Round,
+        };
+        let mask = polyline_stroke_mask(width, height, &stroke);
+        let (rect, _) = visible_bounding_rect(&mask, width, height).unwrap();
+
+        let exact = polyline_stroke_mismatch_ratio(&mask, width, height, rect, &wrong_stroke);
+        let bounded = polyline_stroke_mismatch_ratio_with_limit(
+            &mask,
+            width,
+            height,
+            rect,
+            &wrong_stroke,
+            Some(0.01),
+        );
+
+        assert!(exact > bounded);
+        assert_eq!(bounded, 0.01);
     }
 
     fn polyline_stroke_mask(width: u32, height: u32, stroke: &PolylineStroke) -> Vec<u8> {
