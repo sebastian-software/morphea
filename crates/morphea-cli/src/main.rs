@@ -3672,7 +3672,7 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
         if bundle.manifest.inputs.is_empty() {
             anyhow::bail!("fixture {} has no raster inputs", fixture.fixture_id);
         }
-        if bundle.manifest.family == "material" {
+        if vectorize_smoke_skips_material_fixture(&bundle) {
             for input in &bundle.manifest.inputs {
                 push_skipped_gate_records(&mut gate_records, VECTORIZE_SMOKE_GATE_NAMES);
                 family_records.push(SmokeFamilyRecord {
@@ -4371,6 +4371,15 @@ fn write_smoke_batch_report(path: &Path, summary: &serde_json::Value) -> anyhow:
     fs::write(path, serde_json::to_string_pretty(summary)?)
         .with_context(|| format!("failed to write {}", path.display()))?;
     Ok(())
+}
+
+fn vectorize_smoke_skips_material_fixture(bundle: &FixtureBundle) -> bool {
+    bundle.manifest.family == "material"
+        && !bundle
+            .ground_truth
+            .shapes
+            .iter()
+            .any(|shape| shape.kind == "gradient_material")
 }
 
 struct SmokeFamilyRecord {

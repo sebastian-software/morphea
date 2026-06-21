@@ -63,7 +63,7 @@ Low-resolution, noisy, compressed, scanned, and photo-like cases are later robus
 
 - arbitrary photographs
 - detailed natural images
-- full gradient reconstruction
+- broad/freeform gradient reconstruction
 - exact font recognition
 - OCR requirements
 - large real-world scraped datasets

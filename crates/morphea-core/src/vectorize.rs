@@ -1,4 +1,4 @@
-use crate::raster::detect_deferred_material_regions;
+use crate::raster::{MaterialRegion, detect_deferred_material_regions};
 use crate::schema::{
     BoundingBox, Metadata, SceneGraph, SceneGroup, SceneNode, default_schema_version,
 };
@@ -474,7 +474,7 @@ pub fn vectorize_visible_alpha_editable_with_options(
     {
         return Ok(vectorization.with_editability_metadata());
     }
-    if let Some(vectorization) = deferred_material_placeholder_from_rgba(&raw, width, height) {
+    if let Some(vectorization) = material_vectorization_from_rgba(&raw, width, height) {
         return Ok(vectorization.with_editability_metadata());
     }
     if color_seed_count > 1 {
@@ -625,6 +625,9 @@ fn degraded_alpha_primitive_from_rgba(
     if color_seeds.len() <= 8 || !compact_opaque_color_seed_cluster(color_seeds) {
         return None;
     }
+    if high_coverage_gradient_material(raw, width, height) {
+        return None;
+    }
     let color_seed_count = color_seeds.len();
 
     let (mask, fill) = alpha_mask_and_dominant_fill(raw);
@@ -668,6 +671,15 @@ fn degraded_alpha_primitive_from_rgba(
     ))
 }
 
+fn high_coverage_gradient_material(raw: &[u8], width: u32, height: u32) -> bool {
+    let visible_pixels = count_visible_pixels(raw);
+    detect_deferred_material_regions(raw, width, height, visible_pixels)
+        .first()
+        .is_some_and(|region| {
+            region.kind == "gradient" && ratio_u64(region.pixel_count, visible_pixels) >= 0.90
+        })
+}
+
 fn annotate_degraded_alpha_fallback(
     mut vectorization: BaselineVectorization,
     color_seed_count: usize,
@@ -707,7 +719,7 @@ fn compact_opaque_color_seed_cluster(color_seeds: &[[u8; 4]]) -> bool {
     true
 }
 
-fn deferred_material_placeholder_from_rgba(
+fn material_vectorization_from_rgba(
     raw: &[u8],
     width: u32,
     height: u32,
@@ -720,6 +732,13 @@ fn deferred_material_placeholder_from_rgba(
     }
     if ratio_u64(region.pixel_count, visible_pixels) < 0.90 {
         return None;
+    }
+    if region.kind == "gradient" {
+        if let Some(vectorization) =
+            gradient_material_vectorization_from_rgba(raw, width, height, region, regions.len())
+        {
+            return Some(vectorization);
+        }
     }
 
     let fill = average_visible_rgba(raw)?;
@@ -783,6 +802,248 @@ fn deferred_material_placeholder_from_rgba(
         node_count,
         scene_graph,
     })
+}
+
+fn gradient_material_vectorization_from_rgba(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    region: &MaterialRegion,
+    material_region_count: usize,
+) -> Option<BaselineVectorization> {
+    let (mask, _) = alpha_mask_and_dominant_fill(raw);
+    let rect = detect_solid_axis_aligned_rectangle(&mask, width, height)?;
+    if !rect_matches_bbox(rect, region.bbox) {
+        return None;
+    }
+    let axis_hint = region.metadata.get("axis_hint")?.as_str()?;
+    let (gradient_kind, defs, fill_url, sampled_stops) = match axis_hint {
+        "linear_x" => {
+            let start = mean_visible_rgb_for_column(raw, width, rect, rect.x)?;
+            let end = mean_visible_rgb_for_column(raw, width, rect, rect.x + rect.width - 1)?;
+            let y = f64::from(rect.y) + f64::from(rect.height) / 2.0;
+            let x1 = f64::from(rect.x) + 0.5;
+            let x2 = f64::from(rect.x + rect.width) - 0.5;
+            (
+                "linear_x",
+                linear_gradient_defs("gradient_000", x1, y, x2, y, start, end),
+                "url(#gradient_000)",
+                vec![start, end],
+            )
+        }
+        "linear_y" => {
+            let start = mean_visible_rgb_for_row(raw, width, rect, rect.y)?;
+            let end = mean_visible_rgb_for_row(raw, width, rect, rect.y + rect.height - 1)?;
+            let x = f64::from(rect.x) + f64::from(rect.width) / 2.0;
+            let y1 = f64::from(rect.y) + 0.5;
+            let y2 = f64::from(rect.y + rect.height) - 0.5;
+            (
+                "linear_y",
+                linear_gradient_defs("gradient_000", x, y1, x, y2, start, end),
+                "url(#gradient_000)",
+                vec![start, end],
+            )
+        }
+        "radial" => {
+            let center = mean_visible_rgb_for_center_area(raw, width, rect, 2)?;
+            let edge = mean_visible_rgb_for_corner_areas(raw, width, rect, 1)?;
+            (
+                "radial",
+                radial_gradient_defs("gradient_000", center, edge),
+                "url(#gradient_000)",
+                vec![center, edge],
+            )
+        }
+        _ => return None,
+    };
+    let element = format!(
+        r#"<rect x="{}" y="{}" width="{}" height="{}" fill="{fill_url}"/>"#,
+        rect.x, rect.y, rect.width, rect.height,
+    );
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}"><defs>{defs}</defs>{element}</svg>
+"#
+    );
+    let mut node = scene_node_with_metadata(
+        "node_000",
+        "gradient_material",
+        [
+            ("material_kind", serde_json::json!("gradient")),
+            ("strategy", serde_json::json!("reconstruct_material")),
+            ("gradient_kind", serde_json::json!(gradient_kind)),
+            ("shape_hint", serde_json::json!("rectangle")),
+            ("bbox", serde_json::json!(rect_bbox(rect))),
+            ("sampled_stops", serde_json::json!(sampled_stops)),
+            ("confidence", serde_json::json!(region.confidence)),
+            ("pixel_count", serde_json::json!(region.pixel_count)),
+            ("construction", serde_json::json!("gradient_reconstruction")),
+            (
+                "rejected_alternative",
+                serde_json::json!("deferred_material_placeholder"),
+            ),
+        ],
+    );
+    node.metadata.extend(
+        region
+            .metadata
+            .clone()
+            .into_iter()
+            .map(|(key, value)| (format!("material_{key}"), value)),
+    );
+    let mut scene_graph = scene_graph("editable_gradient_material", vec![node]);
+    scene_graph.metadata.insert(
+        "material_export".to_owned(),
+        serde_json::json!("gradient_reconstruction"),
+    );
+    scene_graph.metadata.insert(
+        "material_region_count".to_owned(),
+        serde_json::json!(material_region_count),
+    );
+
+    Some(BaselineVectorization {
+        svg,
+        path_count: 1,
+        node_count: 4,
+        scene_graph,
+    })
+}
+
+fn linear_gradient_defs(
+    id: &str,
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+    start: [u8; 3],
+    end: [u8; 3],
+) -> String {
+    format!(
+        r#"<linearGradient id="{id}" x1="{}" y1="{}" x2="{}" y2="{}" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="{}"/><stop offset="100%" stop-color="{}"/></linearGradient>"#,
+        format_number(x1),
+        format_number(y1),
+        format_number(x2),
+        format_number(y2),
+        rgb_to_css(start),
+        rgb_to_css(end),
+    )
+}
+
+fn radial_gradient_defs(id: &str, center: [u8; 3], edge: [u8; 3]) -> String {
+    format!(
+        r#"<radialGradient id="{id}" cx="50%" cy="50%" r="70%"><stop offset="0%" stop-color="{}"/><stop offset="100%" stop-color="{}"/></radialGradient>"#,
+        rgb_to_css(center),
+        rgb_to_css(edge),
+    )
+}
+
+fn mean_visible_rgb_for_column(raw: &[u8], width: u32, rect: Rect, x: u32) -> Option<[u8; 3]> {
+    mean_visible_rgb_for_area(raw, width, x, rect.y, 1, rect.height)
+}
+
+fn mean_visible_rgb_for_row(raw: &[u8], width: u32, rect: Rect, y: u32) -> Option<[u8; 3]> {
+    mean_visible_rgb_for_area(raw, width, rect.x, y, rect.width, 1)
+}
+
+fn mean_visible_rgb_for_center_area(
+    raw: &[u8],
+    width: u32,
+    rect: Rect,
+    size: u32,
+) -> Option<[u8; 3]> {
+    let area_width = size.min(rect.width).max(1);
+    let area_height = size.min(rect.height).max(1);
+    let x = rect.x + (rect.width - area_width) / 2;
+    let y = rect.y + (rect.height - area_height) / 2;
+    mean_visible_rgb_for_area(raw, width, x, y, area_width, area_height)
+}
+
+fn mean_visible_rgb_for_corner_areas(
+    raw: &[u8],
+    width: u32,
+    rect: Rect,
+    band: u32,
+) -> Option<[u8; 3]> {
+    let band = band.min(rect.width).min(rect.height).max(1);
+    let areas = [
+        (rect.x, rect.y),
+        (rect.x + rect.width - band, rect.y),
+        (rect.x, rect.y + rect.height - band),
+        (rect.x + rect.width - band, rect.y + rect.height - band),
+    ];
+    let mut sums = [0_u64; 3];
+    let mut count = 0_u64;
+    for (x, y) in areas {
+        accumulate_visible_rgb_area(raw, width, x, y, band, band, &mut sums, &mut count);
+    }
+    mean_rgb_from_sums(sums, count)
+}
+
+fn mean_visible_rgb_for_area(
+    raw: &[u8],
+    width: u32,
+    x: u32,
+    y: u32,
+    area_width: u32,
+    area_height: u32,
+) -> Option<[u8; 3]> {
+    let mut sums = [0_u64; 3];
+    let mut count = 0_u64;
+    accumulate_visible_rgb_area(
+        raw,
+        width,
+        x,
+        y,
+        area_width,
+        area_height,
+        &mut sums,
+        &mut count,
+    );
+    mean_rgb_from_sums(sums, count)
+}
+
+fn accumulate_visible_rgb_area(
+    raw: &[u8],
+    width: u32,
+    x: u32,
+    y: u32,
+    area_width: u32,
+    area_height: u32,
+    sums: &mut [u64; 3],
+    count: &mut u64,
+) {
+    for yy in y..(y + area_height) {
+        for xx in x..(x + area_width) {
+            let index = ((yy * width + xx) * 4) as usize;
+            let Some(pixel) = raw.get(index..index + 4) else {
+                continue;
+            };
+            if pixel[3] == 0 {
+                continue;
+            }
+            sums[0] += u64::from(pixel[0]);
+            sums[1] += u64::from(pixel[1]);
+            sums[2] += u64::from(pixel[2]);
+            *count += 1;
+        }
+    }
+}
+
+fn mean_rgb_from_sums(sums: [u64; 3], count: u64) -> Option<[u8; 3]> {
+    (count != 0).then(|| {
+        [
+            ((sums[0] as f64 / count as f64).round()) as u8,
+            ((sums[1] as f64 / count as f64).round()) as u8,
+            ((sums[2] as f64 / count as f64).round()) as u8,
+        ]
+    })
+}
+
+fn rgb_to_css(rgb: [u8; 3]) -> String {
+    format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])
+}
+
+fn rect_matches_bbox(rect: Rect, bbox: BoundingBox) -> bool {
+    rect.x == bbox.x && rect.y == bbox.y && rect.width == bbox.width && rect.height == bbox.height
 }
 
 fn count_visible_pixels(raw: &[u8]) -> u64 {
@@ -8932,7 +9193,7 @@ mod tests {
     }
 
     #[test]
-    fn deferred_material_gradient_uses_single_placeholder_shape() {
+    fn material_gradient_uses_svg_gradient_shape() {
         let width = 128;
         let height = 96;
         let mut raw = Vec::with_capacity((width * height * 4) as usize);
@@ -8950,7 +9211,103 @@ mod tests {
             }
         }
 
-        let vectorization = deferred_material_placeholder_from_rgba(&raw, width, height).unwrap();
+        let vectorization = material_vectorization_from_rgba(&raw, width, height).unwrap();
+
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_gradient_material"
+        );
+        assert_eq!(vectorization.path_count, 1);
+        assert_eq!(vectorization.node_count, 4);
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "gradient_material");
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["material_kind"],
+            "gradient"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["strategy"],
+            "reconstruct_material"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["gradient_kind"],
+            "linear_x"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["shape_hint"],
+            "rectangle"
+        );
+        assert_eq!(
+            vectorization.scene_graph.metadata["material_export"],
+            "gradient_reconstruction"
+        );
+        assert!(vectorization.svg.contains("<linearGradient"));
+        assert!(vectorization.svg.contains("<rect"));
+        assert!(!vectorization.svg.contains("<path"));
+    }
+
+    #[test]
+    fn material_radial_gradient_uses_svg_radial_gradient_shape() {
+        let width = 128;
+        let height = 128;
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        let rect = Rect {
+            x: 24,
+            y: 24,
+            width: 80,
+            height: 80,
+        };
+        let center_x = f64::from(rect.x) + f64::from(rect.width) / 2.0;
+        let center_y = f64::from(rect.y) + f64::from(rect.height) / 2.0;
+        let max_radius = f64::from(rect.width.min(rect.height)) * 0.5 * 1.4;
+        for y in 0..height {
+            for x in 0..width {
+                if x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height
+                {
+                    let distance = ((f64::from(x) + 0.5 - center_x).powi(2)
+                        + (f64::from(y) + 0.5 - center_y).powi(2))
+                    .sqrt();
+                    let t = (distance / max_radius).clamp(0.0, 1.0);
+                    let red = (31.0 + (191.0 - 31.0) * t).round() as u8;
+                    let green = (111.0 + (57.0 - 111.0) * t).round() as u8;
+                    let blue = (235.0 + (137.0 - 235.0) * t).round() as u8;
+                    raw.extend_from_slice(&[red, green, blue, 255]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+
+        let vectorization = material_vectorization_from_rgba(&raw, width, height).unwrap();
+
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "gradient_material");
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["gradient_kind"],
+            "radial"
+        );
+        assert_eq!(
+            vectorization.scene_graph.metadata["material_export"],
+            "gradient_reconstruction"
+        );
+        assert!(vectorization.svg.contains("<radialGradient"));
+        assert!(vectorization.svg.contains("<rect"));
+    }
+
+    #[test]
+    fn deferred_transparency_material_uses_single_placeholder_shape() {
+        let width = 96;
+        let height = 96;
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                if (16..80).contains(&x) && (16..80).contains(&y) {
+                    raw.extend_from_slice(&[22, 163, 74, 128]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+
+        let vectorization = material_vectorization_from_rgba(&raw, width, height).unwrap();
 
         assert_eq!(
             vectorization.scene_graph.scene_id,
@@ -8961,22 +9318,18 @@ mod tests {
         assert_eq!(vectorization.scene_graph.nodes[0].kind, "deferred_material");
         assert_eq!(
             vectorization.scene_graph.nodes[0].metadata["material_kind"],
-            "gradient"
+            "transparency"
         );
         assert_eq!(
             vectorization.scene_graph.nodes[0].metadata["strategy"],
             "defer_material"
         );
         assert_eq!(
-            vectorization.scene_graph.nodes[0].metadata["shape_hint"],
-            "rectangle"
-        );
-        assert_eq!(
             vectorization.scene_graph.metadata["material_export"],
             "deferred_placeholder"
         );
+        assert!(!vectorization.svg.contains("<linearGradient"));
         assert!(vectorization.svg.contains("<rect"));
-        assert!(!vectorization.svg.contains("<path"));
     }
 
     #[test]

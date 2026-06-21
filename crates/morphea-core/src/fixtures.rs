@@ -1426,7 +1426,9 @@ impl PrimitiveFixtureSpec {
                 blocking: true,
             },
         ];
-        if !self.is_deferred_material() {
+        let has_vectorize_structure_gates =
+            !self.is_deferred_material() || self.is_reconstructable_gradient_material();
+        if has_vectorize_structure_gates {
             gates.extend([
                 MetricGate {
                     metric: "node_count".to_owned(),
@@ -1463,6 +1465,10 @@ impl PrimitiveFixtureSpec {
                     family: "structure".to_owned(),
                     blocking: true,
                 },
+            ]);
+        }
+        if !self.is_deferred_material() {
+            gates.extend([
                 MetricGate {
                     metric: "pixel_error".to_owned(),
                     direction: MetricDirection::Max,
@@ -3079,14 +3085,20 @@ impl PrimitiveFixtureSpec {
                 "deferred_transparency_material" => "transparency",
                 _ => "gradient",
             };
-            let strategy = if self.primitive_kind == "deferred_raster_island_material" {
+            let strategy = if self.is_reconstructable_gradient_material() {
+                "reconstruct_material"
+            } else if self.primitive_kind == "deferred_raster_island_material" {
                 "raster_fallback"
             } else {
                 "defer_material"
             };
             return vec![ShapeTruth {
                 shape_id: "shape_000".to_owned(),
-                kind: "deferred_material".to_owned(),
+                kind: if self.is_reconstructable_gradient_material() {
+                    "gradient_material".to_owned()
+                } else {
+                    "deferred_material".to_owned()
+                },
                 expected_strategy: format!("{strategy}-{material_kind}"),
                 params: [
                     ("material_kind".to_owned(), serde_json::json!(material_kind)),
@@ -3451,6 +3463,8 @@ impl PrimitiveFixtureSpec {
             let mut primitives = vec!["compound_path".to_owned()];
             primitives.extend((1..self.shape_count()).map(|_| "rectangle".to_owned()));
             primitives
+        } else if self.is_reconstructable_gradient_material() {
+            vec!["gradient_material".to_owned()]
         } else if self.is_deferred_material() {
             vec![]
         } else if self.is_multi_shape() {
@@ -3579,6 +3593,10 @@ impl PrimitiveFixtureSpec {
                 | "deferred_shadow_material"
                 | "deferred_transparency_material"
         )
+    }
+
+    fn is_reconstructable_gradient_material(&self) -> bool {
+        self.primitive_kind == "deferred_gradient_material"
     }
 
     fn is_same_color_overlap_ambiguity(&self) -> bool {
