@@ -1,0 +1,74 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "stroke-arc-inverted-semicircle-round-cap",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#8250df"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "centerline_stroke",
+      "expected_strategy": "primitive-centerline_stroke",
+      "params": {
+        "centerline_kind": "arc",
+        "centerline_points": [
+          [
+            144.0,
+            192.0
+          ],
+          [
+            152.52549235873587,
+            234.86054442489004
+          ],
+          [
+            176.80404050710666,
+            271.1959594928933
+          ],
+          [
+            213.13945557510988,
+            295.4745076412641
+          ],
+          [
+            255.99999999999997,
+            304.0
+          ],
+          [
+            298.86054442489007,
+            295.4745076412641
+          ],
+          [
+            335.1959594928933,
+            271.19595949289334
+          ],
+          [
+            359.4745076412641,
+            234.86054442489012
+          ],
+          [
+            368.0,
+            192.00000000000003
+          ]
+        ],
+        "linecap": "round",
+        "point_count": 9,
+        "stroke_width": 36.0,
+        "symmetry_axis_x": 256.0,
+        "symmetry_candidate": true,
+        "symmetry_kind": "vertical_reflection",
+        "symmetry_point_pairs": 4
+      },
+      "stroke": "#8250df",
+      "visible_mask": "masks/visible_shape_000.png"
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 0
+  },
+  "metadata": {}
+}

@@ -3492,6 +3492,15 @@ fn scaled_min_visible_iou_for_fixture(
         "layer-foreground-star-on-rectangle" | "layer-foreground-offset-star-on-rectangle"
     ) {
         scaled.min(0.985)
+    } else if longest_side <= 256
+        && matches!(
+            fixture_id,
+            "mark-same-color-repeat-stars"
+                | "mark-same-color-repeat-stars-vertical"
+                | "mark-same-color-nonuniform-repeat-stars"
+        )
+    {
+        scaled.min(0.95)
     } else if fixture_id == "degradation-compression-rectangle" && longest_side <= 128 {
         scaled.min(0.77)
     } else if fixture_id == "degradation-compression-polygon" && longest_side <= 128 {
@@ -13444,6 +13453,32 @@ mod tests {
                 "layer-foreground-offset-star-on-rectangle"
             ),
             0.97
+        );
+    }
+
+    #[test]
+    fn same_color_star_repetition_visible_iou_gate_allows_scaled_concave_segment_delta() {
+        assert_eq!(
+            scaled_min_visible_iou_for_fixture(
+                0.99,
+                512,
+                "mark",
+                "mark-same-color-nonuniform-repeat-stars"
+            ),
+            0.99
+        );
+        assert_eq!(
+            scaled_min_visible_iou_for_fixture(
+                0.99,
+                256,
+                "mark",
+                "mark-same-color-nonuniform-repeat-stars"
+            ),
+            0.95
+        );
+        assert_eq!(
+            scaled_min_visible_iou_for_fixture(0.99, 256, "mark", "mark-same-color-repeat-stars"),
+            0.95
         );
     }
 

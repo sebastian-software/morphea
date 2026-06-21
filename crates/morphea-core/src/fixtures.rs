@@ -738,7 +738,17 @@ struct FixtureRasterInput {
     degradation: Option<RasterDegradation>,
 }
 
-fn parse_path_points(data: &str) -> Option<Vec<[f64; 2]>> {
+#[derive(Debug, Clone, PartialEq)]
+struct StrokeCenterlinePath {
+    kind: &'static str,
+    points: Vec<[f64; 2]>,
+}
+
+fn parse_path_centerline(data: &str) -> Option<StrokeCenterlinePath> {
+    parse_move_line_path(data).or_else(|| parse_horizontal_semicircle_arc_path(data))
+}
+
+fn parse_move_line_path(data: &str) -> Option<StrokeCenterlinePath> {
     let normalized = data
         .chars()
         .map(|ch| {
@@ -757,12 +767,77 @@ fn parse_path_points(data: &str) -> Option<Vec<[f64; 2]>> {
     if values.len() < 4 || values.len() % 2 != 0 {
         return None;
     }
-    Some(
-        values
-            .chunks_exact(2)
-            .map(|chunk| [chunk[0], chunk[1]])
-            .collect(),
-    )
+    let points = values
+        .chunks_exact(2)
+        .map(|chunk| [chunk[0], chunk[1]])
+        .collect::<Vec<_>>();
+    Some(StrokeCenterlinePath {
+        kind: if points.len() > 2 { "polyline" } else { "line" },
+        points,
+    })
+}
+
+fn parse_horizontal_semicircle_arc_path(data: &str) -> Option<StrokeCenterlinePath> {
+    let normalized = data
+        .chars()
+        .map(|ch| {
+            if matches!(ch, 'M' | 'm' | 'A' | 'a' | ',') {
+                ' '
+            } else {
+                ch
+            }
+        })
+        .collect::<String>();
+    let values = normalized
+        .split_whitespace()
+        .map(str::parse::<f64>)
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    if values.len() != 9 {
+        return None;
+    }
+    let start = [values[0], values[1]];
+    let rx = values[2];
+    let ry = values[3];
+    let x_axis_rotation = values[4];
+    let large_arc_flag = values[5];
+    let sweep_flag = values[6];
+    let end = [values[7], values[8]];
+    if (rx - ry).abs() > 0.001
+        || x_axis_rotation.abs() > 0.001
+        || large_arc_flag.abs() > 0.001
+        || (start[1] - end[1]).abs() > 0.001
+        || (end[0] - start[0]).abs() <= 0.001
+    {
+        return None;
+    }
+    let radius = (end[0] - start[0]).abs() / 2.0;
+    if (radius - rx).abs() > 0.001 {
+        return None;
+    }
+
+    Some(StrokeCenterlinePath {
+        kind: "arc",
+        points: horizontal_semicircle_points(start, end, sweep_flag >= 0.5),
+    })
+}
+
+fn horizontal_semicircle_points(start: [f64; 2], end: [f64; 2], upper_arc: bool) -> Vec<[f64; 2]> {
+    const SAMPLE_COUNT: usize = 9;
+    let cx = (start[0] + end[0]) / 2.0;
+    let cy = start[1];
+    let radius = (end[0] - start[0]).abs() / 2.0;
+    (0..SAMPLE_COUNT)
+        .map(|index| {
+            let t = index as f64 / (SAMPLE_COUNT - 1) as f64;
+            let angle = if upper_arc {
+                std::f64::consts::PI * (1.0 - t)
+            } else {
+                std::f64::consts::PI * (1.0 + t)
+            };
+            [cx + radius * angle.cos(), cy - radius * angle.sin()]
+        })
+        .collect()
 }
 
 fn points_to_path_data(points: &str) -> Option<String> {
@@ -3373,12 +3448,9 @@ impl PrimitiveFixtureSpec {
     }
 
     fn stroke_truth_params(&self) -> Metadata {
-        let centerline_points = self.stroke_centerline_points();
-        let centerline_kind = if centerline_points.len() > 2 {
-            "polyline"
-        } else {
-            "line"
-        };
+        let centerline_path = self.stroke_centerline_path();
+        let centerline_points = centerline_path.points;
+        let centerline_kind = centerline_path.kind;
         let point_count = centerline_points.len() as u32;
         let linecap = self.svg_attribute("stroke-linecap").unwrap_or("butt");
         let stroke_width = self
@@ -3427,10 +3499,15 @@ impl PrimitiveFixtureSpec {
         params
     }
 
-    fn stroke_centerline_points(&self) -> Vec<[f64; 2]> {
+    fn stroke_centerline_path(&self) -> StrokeCenterlinePath {
         self.svg_attribute("d")
-            .and_then(parse_path_points)
-            .unwrap_or_else(|| panic!("stroke fixture {} must use an M/L path", self.fixture_id))
+            .and_then(parse_path_centerline)
+            .unwrap_or_else(|| {
+                panic!(
+                    "stroke fixture {} must use an M/L path or simple semicircle A path",
+                    self.fixture_id
+                )
+            })
     }
 
     fn svg_attribute(&self, name: &str) -> Option<&str> {
@@ -5924,6 +6001,30 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "stroke-arc-semicircle-round-cap",
+            title: "Semicircle Round-Capped Arc Stroke",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M144 320 A112 112 0 0 1 368 320" fill="none" stroke="#0969da" stroke-width="36" stroke-linecap="round"/>"##,
+            palette: &["#0969da"],
+            fill: None,
+            stroke: Some("#0969da"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-arc-inverted-semicircle-round-cap",
+            title: "Inverted Semicircle Round-Capped Arc Stroke",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M144 192 A112 112 0 0 0 368 192" fill="none" stroke="#8250df" stroke-width="36" stroke-linecap="round"/>"##,
+            palette: &["#8250df"],
+            fill: None,
+            stroke: Some("#8250df"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "stroke-polyline-round-join",
             title: "Round-Join Stroke Polyline",
             primitive_kind: "centerline_stroke",
@@ -6368,7 +6469,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 158);
+        assert_eq!(summary.fixture_count, 160);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());

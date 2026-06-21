@@ -231,6 +231,47 @@ struct PolylineStroke {
     linejoin: StrokeLineJoin,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ArcStrokeDirection {
+    Upper,
+    Lower,
+}
+
+impl ArcStrokeDirection {
+    fn sweep_flag(self) -> u8 {
+        match self {
+            ArcStrokeDirection::Upper => 1,
+            ArcStrokeDirection::Lower => 0,
+        }
+    }
+
+    fn centerline_angle(self, t: f64) -> f64 {
+        match self {
+            ArcStrokeDirection::Upper => std::f64::consts::PI * (1.0 - t),
+            ArcStrokeDirection::Lower => std::f64::consts::PI * (1.0 + t),
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            ArcStrokeDirection::Upper => "upper",
+            ArcStrokeDirection::Lower => "lower",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ArcStroke {
+    cx: f64,
+    cy: f64,
+    radius: f64,
+    width: f64,
+    linecap: StrokeLineCap,
+    direction: ArcStrokeDirection,
+}
+
+const ARC_STROKE_CENTERLINE_SAMPLES: usize = 9;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct BaselineVectorization {
     pub svg: String,
@@ -507,6 +548,11 @@ pub fn vectorize_visible_alpha_editable_with_options(
         return Ok(
             ellipse_components_vectorization(width, height, fill, &ellipses)
                 .with_editability_metadata(),
+        );
+    }
+    if let Some(stroke) = detect_semicircle_arc_round_cap_stroke(&mask, width, height) {
+        return Ok(
+            arc_stroke_vectorization(width, height, fill, stroke).with_editability_metadata()
         );
     }
     if let Some(polygons) = detect_polygon_components(&mask, width, height) {
@@ -3632,6 +3678,102 @@ fn polyline_stroke_vectorization(
     }
 }
 
+fn arc_stroke_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    stroke_color: [u8; 4],
+    stroke: ArcStroke,
+) -> BaselineVectorization {
+    let start = arc_stroke_endpoint(stroke, 0.0);
+    let end = arc_stroke_endpoint(stroke, 1.0);
+    let path_data = format!(
+        "M {} {} A {} {} 0 0 {} {} {}",
+        format_number(start.0),
+        format_number(start.1),
+        format_number(stroke.radius),
+        format_number(stroke.radius),
+        stroke.direction.sweep_flag(),
+        format_number(end.0),
+        format_number(end.1)
+    );
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}"><path d="{path_data}" fill="none" stroke="{}" stroke-width="{}" stroke-linecap="{}"/></svg>
+"#,
+        rgba_to_css(stroke_color),
+        format_number(stroke.width),
+        stroke.linecap.as_str(),
+    );
+    let centerline_points = arc_stroke_centerline_points(stroke);
+    let mut node = scene_node_with_metadata(
+        "node_000",
+        "stroke",
+        [
+            ("centerline_kind", serde_json::json!("arc")),
+            (
+                "point_count",
+                serde_json::json!(ARC_STROKE_CENTERLINE_SAMPLES),
+            ),
+            ("stroke_width", serde_json::json!(stroke.width)),
+            ("linecap", serde_json::json!(stroke.linecap.as_str())),
+            ("arc_center_x", serde_json::json!(stroke.cx)),
+            ("arc_center_y", serde_json::json!(stroke.cy)),
+            ("arc_radius", serde_json::json!(stroke.radius)),
+            (
+                "arc_direction",
+                serde_json::json!(stroke.direction.as_str()),
+            ),
+            (
+                "centerline_points",
+                serde_json::json!(
+                    centerline_points
+                        .iter()
+                        .map(|(x, y)| serde_json::json!([x, y]))
+                        .collect::<Vec<_>>()
+                ),
+            ),
+        ],
+    );
+    if let Some(symmetry) = point_list_vertical_reflection_symmetry(&centerline_points) {
+        node.metadata
+            .insert("symmetry_candidate".to_owned(), serde_json::json!(true));
+        node.metadata.insert(
+            "symmetry_kind".to_owned(),
+            serde_json::json!("vertical_reflection"),
+        );
+        node.metadata.insert(
+            "symmetry_axis_x".to_owned(),
+            serde_json::json!(symmetry.axis_x),
+        );
+        node.metadata.insert(
+            "symmetry_point_pairs".to_owned(),
+            serde_json::json!(symmetry.point_pairs),
+        );
+    }
+    BaselineVectorization {
+        svg,
+        path_count: 1,
+        node_count: 3,
+        scene_graph: scene_graph("editable_arc_stroke", vec![node]),
+    }
+}
+
+fn arc_stroke_endpoint(stroke: ArcStroke, t: f64) -> (f64, f64) {
+    let angle = stroke.direction.centerline_angle(t);
+    (
+        stroke.cx + stroke.radius * angle.cos(),
+        stroke.cy - stroke.radius * angle.sin(),
+    )
+}
+
+fn arc_stroke_centerline_points(stroke: ArcStroke) -> Vec<(f64, f64)> {
+    (0..ARC_STROKE_CENTERLINE_SAMPLES)
+        .map(|index| {
+            let t = index as f64 / (ARC_STROKE_CENTERLINE_SAMPLES - 1) as f64;
+            arc_stroke_endpoint(stroke, t)
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct PolylineSymmetry {
     axis_x: f64,
@@ -3639,15 +3781,19 @@ struct PolylineSymmetry {
 }
 
 fn polyline_vertical_reflection_symmetry(stroke: &PolylineStroke) -> Option<PolylineSymmetry> {
-    if stroke.points.len() < 3 {
+    point_list_vertical_reflection_symmetry(&stroke.points)
+}
+
+fn point_list_vertical_reflection_symmetry(points: &[(f64, f64)]) -> Option<PolylineSymmetry> {
+    if points.len() < 3 {
         return None;
     }
 
     let mut axis_x: Option<f64> = None;
-    let point_pairs = stroke.points.len() / 2;
+    let point_pairs = points.len() / 2;
     for index in 0..point_pairs {
-        let left = stroke.points[index];
-        let right = stroke.points[stroke.points.len() - 1 - index];
+        let left = points[index];
+        let right = points[points.len() - 1 - index];
         if (left.1 - right.1).abs() > 0.001 {
             return None;
         }
@@ -3662,8 +3808,8 @@ fn polyline_vertical_reflection_symmetry(stroke: &PolylineStroke) -> Option<Poly
     }
 
     let axis_x = axis_x?;
-    if stroke.points.len() % 2 == 1 {
-        let center = stroke.points[stroke.points.len() / 2];
+    if points.len() % 2 == 1 {
+        let center = points[points.len() / 2];
         if (center.0 - axis_x).abs() > 0.001 {
             return None;
         }
@@ -5916,6 +6062,59 @@ fn detect_diagonal_round_cap_stroke(mask: &[u8], width: u32, height: u32) -> Opt
     })
 }
 
+fn detect_semicircle_arc_round_cap_stroke(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<ArcStroke> {
+    let (rect, visible) = visible_bounding_rect(mask, width, height)?;
+    if rect.width < 96 || rect.height < 48 {
+        return None;
+    }
+
+    let rect_width = f64::from(rect.width);
+    let rect_height = f64::from(rect.height);
+    let stroke_width = 2.0 * rect_height - rect_width;
+    if stroke_width < 8.0 || stroke_width > rect_height * 0.45 {
+        return None;
+    }
+    let radius = (rect_width - stroke_width) / 2.0;
+    if radius < 24.0 || radius <= stroke_width {
+        return None;
+    }
+    let visible_ratio = visible as f64 / (rect_width * rect_height);
+    if !(0.22..=0.42).contains(&visible_ratio) {
+        return None;
+    }
+
+    let cx = f64::from(rect.x) + rect_width / 2.0;
+    let mut best: Option<(ArcStroke, f64)> = None;
+    for direction in [ArcStrokeDirection::Upper, ArcStrokeDirection::Lower] {
+        let cy = match direction {
+            ArcStrokeDirection::Upper => f64::from(rect.y) + rect_height - stroke_width / 2.0,
+            ArcStrokeDirection::Lower => f64::from(rect.y) + stroke_width / 2.0,
+        };
+        let stroke = ArcStroke {
+            cx,
+            cy,
+            radius,
+            width: stroke_width,
+            linecap: StrokeLineCap::Round,
+            direction,
+        };
+        let mismatch = arc_stroke_mismatch_ratio(mask, width, height, rect, stroke);
+        let is_better = match best {
+            Some((_, best_mismatch)) => mismatch < best_mismatch,
+            None => true,
+        };
+        if is_better {
+            best = Some((stroke, mismatch));
+        }
+    }
+
+    best.and_then(|(stroke, mismatch)| (mismatch <= 0.085).then_some(stroke))
+}
+
 fn estimate_diagonal_butt_cap_stroke_width(
     rect_width: f64,
     rect_height: f64,
@@ -5989,6 +6188,36 @@ fn line_stroke_mismatch_ratio(
     }
 }
 
+fn arc_stroke_mismatch_ratio(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    rect: Rect,
+    stroke: ArcStroke,
+) -> f64 {
+    let mut mismatches = 0_u64;
+    let mut union = 0_u64;
+    for y in rect.y..(rect.y + rect.height) {
+        for x in rect.x..(rect.x + rect.width) {
+            let actual = is_on(mask, width, height, x, y);
+            let expected =
+                point_inside_arc_stroke(f64::from(x) + 0.5, f64::from(y) + 0.5, stroke, 0.9);
+            if actual || expected {
+                union += 1;
+            }
+            if actual != expected {
+                mismatches += 1;
+            }
+        }
+    }
+
+    if union == 0 {
+        f64::INFINITY
+    } else {
+        mismatches as f64 / union as f64
+    }
+}
+
 fn point_inside_line_stroke(px: f64, py: f64, stroke: LineStroke, tolerance: f64) -> bool {
     if stroke.linecap == StrokeLineCap::Round {
         return point_segment_distance_f64(px, py, (stroke.x1, stroke.y1), (stroke.x2, stroke.y2))
@@ -6010,6 +6239,18 @@ fn point_inside_line_stroke(px: f64, py: f64, stroke: LineStroke, tolerance: f64
     let across = (rel_x * unit_y - rel_y * unit_x).abs();
 
     along >= -tolerance && along <= length + tolerance && across <= stroke.width / 2.0 + tolerance
+}
+
+fn point_inside_arc_stroke(px: f64, py: f64, stroke: ArcStroke, tolerance: f64) -> bool {
+    let mut previous = arc_stroke_endpoint(stroke, 0.0);
+    let mut distance = f64::INFINITY;
+    for index in 1..=32 {
+        let t = f64::from(index) / 32.0;
+        let current = arc_stroke_endpoint(stroke, t);
+        distance = distance.min(point_segment_distance_f64(px, py, previous, current));
+        previous = current;
+    }
+    distance <= stroke.width / 2.0 + tolerance
 }
 
 fn detect_round_join_polyline_stroke(
@@ -10818,6 +11059,40 @@ mod tests {
     }
 
     #[test]
+    fn detects_semicircle_arc_round_cap_stroke() {
+        let width = 512;
+        let height = 512;
+        let source = ArcStroke {
+            cx: 256.0,
+            cy: 320.0,
+            radius: 112.0,
+            width: 36.0,
+            linecap: StrokeLineCap::Round,
+            direction: ArcStrokeDirection::Upper,
+        };
+        let mask = arc_stroke_mask(width, height, source);
+
+        let detected = detect_semicircle_arc_round_cap_stroke(&mask, width, height).unwrap();
+        assert_eq!(detected.linecap, StrokeLineCap::Round);
+        assert_eq!(detected.direction, ArcStrokeDirection::Upper);
+        assert!((detected.width - 36.0).abs() < 3.0);
+        assert!((detected.radius - 112.0).abs() < 3.0);
+
+        let vectorization = arc_stroke_vectorization(width, height, [9, 105, 218, 255], detected);
+        assert_eq!(vectorization.scene_graph.scene_id, "editable_arc_stroke");
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["centerline_kind"],
+            "arc"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["point_count"],
+            ARC_STROKE_CENTERLINE_SAMPLES
+        );
+        assert!(vectorization.svg.contains(r#" A "#));
+        assert!(vectorization.svg.contains(r#"stroke-linecap="round""#));
+    }
+
+    #[test]
     fn detects_symmetric_v_polyline_stroke() {
         let width = 512;
         let height = 512;
@@ -11045,6 +11320,21 @@ mod tests {
                         &stroke,
                         0.0,
                     ) {
+                        255
+                    } else {
+                        0
+                    }
+                })
+            })
+            .collect()
+    }
+
+    fn arc_stroke_mask(width: u32, height: u32, stroke: ArcStroke) -> Vec<u8> {
+        (0..height)
+            .flat_map(|y| {
+                (0..width).map(move |x| {
+                    if point_inside_arc_stroke(f64::from(x) + 0.5, f64::from(y) + 0.5, stroke, 0.0)
+                    {
                         255
                     } else {
                         0
