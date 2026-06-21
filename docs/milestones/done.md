@@ -1,0 +1,29 @@
+# Milestone Done
+
+Date: 2026-06-21
+Status: Current implementation snapshot
+
+This file is the compact "done" view for milestone planning. The authoritative
+long-form evidence remains in [Implementation Progress](../implementation-progress.md).
+
+## Done or Seeded
+
+| Milestone | Current state |
+| --- | --- |
+| M0 Repository and Runtime Foundation | Rust workspace, CLI skeleton, shared schemas, fixture validation, deterministic fixture drift checks, runtime contracts, tests, and GitHub Actions smoke workflow are in place. |
+| M1a Fixture generator and schemas | The Golden generator now emits 197 committed fixtures, including primitives, strokes, repetition, same-color ambiguity, export-equivalence, lettering/icon-wordmark groups, configured backgrounds, materials, cutouts, foreground/background layers, degradation cases, occlusion cases, and the first synthetic logo/logotype fixtures. |
+| M1b Evaluation harness | `eval` and `eval smoke --baseline-vectorize` render with `resvg`, compare raster metrics, emit reports/artifacts, and gate the committed Golden set. |
+| M2 Raster evidence and LayerMaskBundle baseline | `analyze` emits palette evidence, color-family segments, antialias/coverage evidence, background-ignore evidence, material/deferred evidence, overlays, review operations, and visible IoU where ground truth exists. |
+| M3 Baseline Shape Vectorizer | `vectorize` writes SVG, SceneGraph, RegionGraph, render metrics, topology metrics, editability metrics, construction decisions, and SVG compatibility results; editable smoke is green on the committed Golden set. |
+| M4 Topology, Negative Space, and Layer Reasoning | M4a occlusion is implemented; M4b has seeded cutout, foreground/background, same-color ambiguity, export-equivalence, and layer-order families. |
+| M5 Strokes, Repetition, and Lettering Groups | Centerline stroke templates, unsupported stroke fallback, symmetry, repetition/instance candidates, pseudo-lettering groups, counters, and icon/wordmark separation are seeded and gated where supported. |
+| M6 AI Proposal Layer | `AiProposalBundle`, provider validation, Python subprocess execution, empty and non-empty proposal providers, and deterministic-vs-AI ablation reporting are seeded with real model execution disabled by default. |
+| M7 Robustness, Deferred Materials, and Product Surface | Low-resolution/noise/blur/palette/JPEG degradation fixtures, narrow material reconstruction/deferred paths, deterministic test mode, smoke batch reports, compatibility sample, demo gallery, and product-through demo command are seeded. |
+
+## Recent Validated Slice
+
+- Added four synthetic logo/logotype Golden fixtures: two segment logotypes and two icon/wordmark logos.
+- Golden fixture count increased from 193 to 197.
+- Added the milestone plan requirement for a Rust-core logo-raster normalizer instead of external ImageMagick-style preprocessing.
+- Verified before commit with fixture drift, eval/analyze/vectorize smoke, deterministic test mode, `cargo fmt`, `cargo clippy`, `cargo test`, and documentation consistency checks.
+
