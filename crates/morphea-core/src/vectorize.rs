@@ -11673,6 +11673,117 @@ mod tests {
     }
 
     #[test]
+    fn editable_color_segments_recover_multi_accent_wordmark_group() {
+        let width = 176;
+        let height = 80;
+        let first_round = RoundedRect {
+            rect: Rect {
+                x: 10,
+                y: 24,
+                width: 12,
+                height: 42,
+            },
+            rx: 6.0,
+            ry: 6.0,
+        };
+        let counter = RectCircleCutout {
+            rect: Rect {
+                x: 34,
+                y: 30,
+                width: 24,
+                height: 36,
+            },
+            circle: Ellipse {
+                cx: 46.0,
+                cy: 48.0,
+                rx: 6.0,
+                ry: 6.0,
+            },
+        };
+        let taper = vec![
+            Point { x: 70, y: 66 },
+            Point { x: 80, y: 30 },
+            Point { x: 94, y: 30 },
+            Point { x: 102, y: 66 },
+        ];
+        let oval = Ellipse {
+            cx: 124.0,
+            cy: 48.0,
+            rx: 9.0,
+            ry: 18.0,
+        };
+        let terminal = RoundedRect {
+            rect: Rect {
+                x: 148,
+                y: 28,
+                width: 16,
+                height: 38,
+            },
+            rx: 8.0,
+            ry: 8.0,
+        };
+        let dot_accent = Ellipse {
+            cx: 46.0,
+            cy: 15.0,
+            rx: 5.0,
+            ry: 5.0,
+        };
+        let terminal_accent = Ellipse {
+            cx: 153.0,
+            cy: 15.0,
+            rx: 5.0,
+            ry: 5.0,
+        };
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let px = f64::from(x) + 0.5;
+                let py = f64::from(y) + 0.5;
+                let inside_counter = x >= counter.rect.x
+                    && y >= counter.rect.y
+                    && x < counter.rect.x + counter.rect.width
+                    && y < counter.rect.y + counter.rect.height
+                    && !point_inside_ellipse(x, y, counter.circle, 0.0);
+                if point_inside_rounded_rect(x, y, first_round, 0.0)
+                    || inside_counter
+                    || point_inside_polygon(px, py, &taper)
+                    || point_inside_ellipse(x, y, oval, 0.0)
+                    || point_inside_rounded_rect(x, y, terminal, 0.0)
+                    || point_inside_ellipse(x, y, dot_accent, 0.0)
+                    || point_inside_ellipse(x, y, terminal_accent, 0.0)
+                {
+                    raw.extend_from_slice(&[109, 33, 79, 255]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+
+        assert_eq!(vectorization.path_count, 7);
+        let lettering_group = vectorization
+            .scene_graph
+            .groups
+            .iter()
+            .find(|group| group.metadata["relationship"] == "lettering_like_group")
+            .unwrap();
+        assert_eq!(
+            lettering_group.metadata["lettering_group_kind"],
+            "mixed_component_logotype"
+        );
+        assert_eq!(lettering_group.metadata["glyph_component_count"], 7);
+        assert_eq!(lettering_group.metadata["baseline_component_count"], 5);
+        assert_eq!(lettering_group.metadata["accent_component_count"], 2);
+        assert_eq!(lettering_group.metadata["accented_baseline_group"], true);
+        assert_eq!(lettering_group.metadata["counter_count"], 1);
+        assert_eq!(
+            lettering_group.metadata["ocr_text"],
+            serde_json::Value::Null
+        );
+    }
+
+    #[test]
     fn editable_color_segments_recover_stacked_wordmark_rows() {
         let width = 160;
         let height = 96;

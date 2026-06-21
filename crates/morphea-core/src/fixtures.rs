@@ -4533,6 +4533,16 @@ impl PrimitiveFixtureSpec {
                 "rounded_rectangle".to_owned(),
                 "polygon".to_owned(),
             ]
+        } else if self.primitive_kind == "lettering_multi_accent_mark" {
+            vec![
+                "rounded_rectangle".to_owned(),
+                "compound_path".to_owned(),
+                "polygon".to_owned(),
+                "ellipse".to_owned(),
+                "rounded_rectangle".to_owned(),
+                "ellipse".to_owned(),
+                "ellipse".to_owned(),
+            ]
         } else if self.primitive_kind == "lettering_counter_mark" {
             let mut primitives = vec!["compound_path".to_owned()];
             primitives.extend((1..self.shape_count()).map(|_| "rectangle".to_owned()));
@@ -4880,7 +4890,9 @@ impl PrimitiveFixtureSpec {
                 },
             ];
         }
-        if self.primitive_kind == "lettering_accent_mark" {
+        if self.primitive_kind == "lettering_accent_mark"
+            || self.primitive_kind == "lettering_multi_accent_mark"
+        {
             return vec![GroupTruth {
                 group_id: "group_000".to_owned(),
                 children: (0..self.shape_count())
@@ -4971,6 +4983,7 @@ impl PrimitiveFixtureSpec {
                 | "lettering_contrast_mark"
                 | "lettering_stacked_mark"
                 | "lettering_accent_mark"
+                | "lettering_multi_accent_mark"
                 | "lettering_slanted_mark"
                 | "lettering_tapered_mark"
                 | "icon_wordmark_mark"
@@ -7702,6 +7715,24 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 1,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "logotype-mira-salon-multi-accent-wordmark",
+            title: "Synthetic Logotype Mira Salon Multi Accent Wordmark",
+            primitive_kind: "lettering_multi_accent_mark",
+            family: "synthetic-logo",
+            svg_body: r##"  <rect id="shape_000" x="42" y="184" width="28" height="144" rx="14" fill="#6d214f"/>
+  <path id="shape_001" fill="#6d214f" fill-rule="evenodd" d="M98 198 H156 V328 H98 Z M127 241 A20 20 0 1 0 127 281 A20 20 0 1 0 127 241 Z"/>
+  <path id="shape_002" fill="#6d214f" d="M190 328 L218 214 L260 214 L290 328 Z"/>
+  <ellipse id="shape_003" cx="330" cy="258" rx="22" ry="70" fill="#6d214f"/>
+  <rect id="shape_004" x="378" y="206" width="42" height="122" rx="21" fill="#6d214f"/>
+  <ellipse id="shape_005" cx="128" cy="154" rx="11" ry="10" fill="#6d214f"/>
+  <ellipse id="shape_006" cx="398" cy="154" rx="11" ry="10" fill="#6d214f"/>"##,
+            palette: &["#6d214f"],
+            fill: None,
+            stroke: None,
+            connected_components: 7,
+            holes: 1,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "logotype-liora-curved-wordmark",
             title: "Synthetic Logotype Liora Curved Wordmark",
             primitive_kind: "lettering_curved_mark",
@@ -8727,7 +8758,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 208);
+        assert_eq!(summary.fixture_count, 209);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
