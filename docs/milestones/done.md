@@ -22,6 +22,7 @@ long-form evidence remains in [Implementation Progress](../implementation-progre
 
 ## Recent Validated Slice
 
+- Extended logo normalization provenance with `color_distance`, remapped-pixel, denoised-pixel, and antialias-boundary ratios so coverage evidence is comparable across input sizes.
 - Added `morphea analyze --normalize-raster logo` for single-raster LayerMaskBundle analysis through the same Rust-core logo normalizer used by vectorization.
 - Normalized analysis writes `normalized-input.png`, analyzes that effective input without downscaling, and records original input, effective input, and raster-normalization provenance in bundle metadata.
 - Added `morphea vectorize logo-smoke`, a repeatable generated-logo robustness smoke over the committed `fixtures/generated/ai-logos` PNG inputs.

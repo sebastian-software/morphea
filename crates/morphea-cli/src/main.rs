@@ -3894,6 +3894,7 @@ fn run_vectorize_logo_smoke(args: VectorizeLogoSmokeArgs) -> anyhow::Result<Vect
 
         let normalization_summary = result.raster_normalization.as_ref().map(|normalization| {
             serde_json::json!({
+                "color_distance": normalization.color_distance,
                 "original_color_count": normalization.original_color_count,
                 "normalized_color_count": normalization.normalized_color_count,
                 "palette_candidate_count": normalization.palette_candidate_count,
@@ -3901,8 +3902,11 @@ fn run_vectorize_logo_smoke(args: VectorizeLogoSmokeArgs) -> anyhow::Result<Vect
                 "background_source": normalization.background_source,
                 "foreground_pixels": normalization.foreground_pixels,
                 "remapped_pixels": normalization.remapped_pixels,
+                "remapped_pixel_ratio": normalization.remapped_pixel_ratio,
                 "denoised_pixels": normalization.denoised_pixels,
+                "denoised_pixel_ratio": normalization.denoised_pixel_ratio,
                 "antialias_boundary_pixels": normalization.antialias_boundary_pixels,
+                "antialias_boundary_ratio": normalization.antialias_boundary_ratio,
                 "scaled": normalization.scaled,
             })
         });

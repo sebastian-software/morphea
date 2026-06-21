@@ -38,6 +38,7 @@ pub struct LogoRasterNormalizeReport {
     pub input_width: u32,
     pub input_height: u32,
     pub scaled: bool,
+    pub color_distance: String,
     pub original_color_count: usize,
     pub normalized_color_count: usize,
     pub palette_candidate_count: usize,
@@ -46,8 +47,11 @@ pub struct LogoRasterNormalizeReport {
     pub background_pixels: u64,
     pub foreground_pixels: u64,
     pub remapped_pixels: u64,
+    pub remapped_pixel_ratio: f64,
     pub denoised_pixels: u64,
+    pub denoised_pixel_ratio: f64,
     pub antialias_boundary_pixels: u64,
+    pub antialias_boundary_ratio: f64,
     pub palette_candidates: Vec<LogoPaletteCandidate>,
 }
 
@@ -186,11 +190,13 @@ pub fn normalize_logo_rgba(
     denoised_pixels +=
         remove_small_color_components(&mut normalized, width, height, background_rgb);
     let normalized_color_count = exact_color_count(&normalized);
+    let visible_pixels = background_pixels + foreground_pixels;
     let report = LogoRasterNormalizeReport {
         mode: "logo".to_owned(),
         input_width: width,
         input_height: height,
         scaled: false,
+        color_distance: "rgb".to_owned(),
         original_color_count,
         normalized_color_count,
         palette_candidate_count: palette.len(),
@@ -199,8 +205,11 @@ pub fn normalize_logo_rgba(
         background_pixels,
         foreground_pixels,
         remapped_pixels,
+        remapped_pixel_ratio: ratio(remapped_pixels, visible_pixels),
         denoised_pixels,
+        denoised_pixel_ratio: ratio(denoised_pixels, foreground_pixels),
         antialias_boundary_pixels,
+        antialias_boundary_ratio: ratio(antialias_boundary_pixels, foreground_pixels),
         palette_candidates: palette
             .iter()
             .map(|candidate| LogoPaletteCandidate {
@@ -541,6 +550,14 @@ fn rgb_distance_sq(left: [u8; 3], right: [u8; 3]) -> u32 {
     (red * red + green * green + blue * blue) as u32
 }
 
+fn ratio(part: u64, total: u64) -> f64 {
+    if total == 0 {
+        0.0
+    } else {
+        part as f64 / total as f64
+    }
+}
+
 fn background_threshold_sq(tolerance: u8) -> u32 {
     let threshold = u32::from(tolerance).max(10) + 18;
     threshold * threshold * 3
@@ -605,9 +622,13 @@ mod tests {
         assert_eq!(output.width, width);
         assert_eq!(output.height, height);
         assert!(!output.report.scaled);
+        assert_eq!(output.report.color_distance, "rgb");
         assert!(output.report.original_color_count > output.report.normalized_color_count);
         assert!(output.report.normalized_color_count <= 3);
         assert_eq!(output.report.background_source.as_deref(), Some("border"));
         assert!(output.report.palette_candidate_count >= 1);
+        assert!(output.report.remapped_pixel_ratio > 0.0);
+        assert!(output.report.antialias_boundary_ratio <= 1.0);
+        assert!(output.report.denoised_pixel_ratio <= 1.0);
     }
 }

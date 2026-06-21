@@ -10,7 +10,7 @@ target bars remain in [Implementation Milestones](../implementation-milestones.m
 
 | Area | Next work |
 | --- | --- |
-| M2 logo-raster normalization | Harden the seeded Rust-core normalizer with perceptual color-space clustering and richer antialias/coverage evidence. |
+| M2 logo-raster normalization | Harden the seeded Rust-core normalizer with perceptual color-space clustering without regressing the generated-logo path/node gates. |
 | M1 qualitative review gate | Curate approved qualitative samples with clear source/license/permission metadata before making the real-world release gate ready. |
 | M5 lettering/logotypes | Expand beyond pseudo-letter groups toward more realistic logotypes while still avoiding OCR/font reconstruction claims until separately justified. |
 
