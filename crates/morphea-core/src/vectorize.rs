@@ -144,6 +144,15 @@ struct EllipseBehindRectangleOverlay {
     confidence: f64,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+struct EllipseBehindPolygonOverlay {
+    base_ellipse: Ellipse,
+    base_fill: [u8; 4],
+    foreground_polygon: Vec<Point>,
+    foreground_fill: [u8; 4],
+    confidence: f64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct RectangleBehindRectangleOverlay {
     base_rect: Rect,
@@ -1688,6 +1697,11 @@ fn color_segment_editable_from_rgba(
         detect_ellipse_behind_rectangle_overlay(raw, width, height, color_tolerance)
     {
         return ellipse_behind_rectangle_overlay_vectorization(width, height, overlay);
+    }
+    if let Some(overlay) =
+        detect_ellipse_behind_polygon_overlay(raw, width, height, color_tolerance)
+    {
+        return ellipse_behind_polygon_overlay_vectorization(width, height, overlay);
     }
     if let Some(overlay) =
         detect_rectangle_behind_polygon_overlay(raw, width, height, color_tolerance)
@@ -5138,6 +5152,97 @@ fn ellipse_behind_rectangle_overlay_vectorization(
     }
 }
 
+fn ellipse_behind_polygon_overlay_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    overlay: EllipseBehindPolygonOverlay,
+) -> BaselineVectorization {
+    let base = overlay.base_ellipse;
+    let foreground_polygon = overlay.foreground_polygon;
+    let base_element = ellipse_element(overlay.base_fill, base);
+    let foreground_element = polygon_element(overlay.foreground_fill, &foreground_polygon);
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{base_element}{foreground_element}</svg>
+"#,
+    );
+    let base_is_circle = circle_axis_mismatch(base) <= 0.001;
+    let base_node = if base_is_circle {
+        scene_node_with_metadata(
+            "node_000",
+            "circle",
+            [
+                ("cx", serde_json::json!(base.cx)),
+                ("cy", serde_json::json!(base.cy)),
+                ("r", serde_json::json!(base.rx)),
+                ("amodal", serde_json::json!(true)),
+                ("amodal_confidence", serde_json::json!(overlay.confidence)),
+                ("occluded_by", serde_json::json!("node_001")),
+                ("layer_index", serde_json::json!(0)),
+                ("z_order", serde_json::json!(0)),
+                ("construction", serde_json::json!("amodal_full_circle")),
+                (
+                    "rejected_alternative",
+                    serde_json::json!("compound_ellipse_cutout_base_region"),
+                ),
+            ],
+        )
+    } else {
+        scene_node_with_metadata(
+            "node_000",
+            "ellipse",
+            [
+                ("cx", serde_json::json!(base.cx)),
+                ("cy", serde_json::json!(base.cy)),
+                ("rx", serde_json::json!(base.rx)),
+                ("ry", serde_json::json!(base.ry)),
+                ("amodal", serde_json::json!(true)),
+                ("amodal_confidence", serde_json::json!(overlay.confidence)),
+                ("occluded_by", serde_json::json!("node_001")),
+                ("layer_index", serde_json::json!(0)),
+                ("z_order", serde_json::json!(0)),
+                ("construction", serde_json::json!("amodal_full_ellipse")),
+                (
+                    "rejected_alternative",
+                    serde_json::json!("compound_ellipse_cutout_base_region"),
+                ),
+            ],
+        )
+    };
+    let point_metadata = foreground_polygon
+        .iter()
+        .map(|point| serde_json::json!({ "x": point.x, "y": point.y }))
+        .collect::<Vec<_>>();
+    let scene_id = if base_is_circle {
+        "editable_circle_with_foreground_polygon_layer"
+    } else {
+        "editable_ellipse_with_foreground_polygon_layer"
+    };
+    let scene_graph = scene_graph(
+        scene_id,
+        vec![
+            base_node,
+            scene_node_with_metadata(
+                "node_001",
+                "polygon",
+                [
+                    ("points", serde_json::json!(point_metadata)),
+                    ("point_count", serde_json::json!(foreground_polygon.len())),
+                    ("occludes", serde_json::json!(["node_000"])),
+                    ("layer_index", serde_json::json!(1)),
+                    ("z_order", serde_json::json!(1)),
+                    ("construction", serde_json::json!("foreground_polygon")),
+                ],
+            ),
+        ],
+    );
+    BaselineVectorization {
+        svg,
+        path_count: 2,
+        node_count: 4 + foreground_polygon.len() as u32,
+        scene_graph,
+    }
+}
+
 fn rectangle_behind_polygon_overlay_vectorization(
     canvas_width: u32,
     canvas_height: u32,
@@ -8081,6 +8186,70 @@ fn detect_ellipse_behind_rectangle_overlay(
     best
 }
 
+fn detect_ellipse_behind_polygon_overlay(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    color_tolerance: u8,
+) -> Option<EllipseBehindPolygonOverlay> {
+    let seeds = dominant_opaque_color_seeds(raw)
+        .into_iter()
+        .take(2)
+        .collect::<Vec<_>>();
+    if seeds.len() < 2 {
+        return None;
+    }
+
+    let masks = seeds
+        .iter()
+        .map(|seed| color_family_mask(raw, *seed, color_tolerance))
+        .collect::<Vec<_>>();
+    let mut best: Option<EllipseBehindPolygonOverlay> = None;
+
+    for base_index in 0..seeds.len() {
+        let Some(base_ellipse) =
+            infer_ellipse_from_visible_overlay_mask(&masks[base_index], width, height)
+        else {
+            continue;
+        };
+        for foreground_index in 0..seeds.len() {
+            if foreground_index == base_index {
+                continue;
+            }
+            let Some(foreground_polygon) =
+                detect_foreground_overlay_polygon(&masks[foreground_index], width, height)
+            else {
+                continue;
+            };
+            let Some(confidence) = overlay_base_ellipse_polygon_match_confidence(
+                &masks[base_index],
+                width,
+                height,
+                base_ellipse,
+                &foreground_polygon,
+            ) else {
+                continue;
+            };
+            let candidate = EllipseBehindPolygonOverlay {
+                base_ellipse,
+                base_fill: seeds[base_index],
+                foreground_polygon,
+                foreground_fill: seeds[foreground_index],
+                confidence,
+            };
+            if best
+                .as_ref()
+                .map(|current| candidate.confidence > current.confidence)
+                .unwrap_or(true)
+            {
+                best = Some(candidate);
+            }
+        }
+    }
+
+    best
+}
+
 fn infer_ellipse_from_visible_overlay_mask(
     mask: &[u8],
     width: u32,
@@ -8122,6 +8291,55 @@ fn overlay_base_ellipse_rectangle_match_confidence(
     overlay_base_ellipse_match_confidence(base_mask, width, height, base_ellipse, |x, y| {
         point_in_rect(x, y, foreground_rect)
     })
+}
+
+fn overlay_base_ellipse_polygon_match_confidence(
+    base_mask: &[u8],
+    width: u32,
+    height: u32,
+    base_ellipse: Ellipse,
+    foreground_polygon: &[Point],
+) -> Option<f64> {
+    let left = (base_ellipse.cx - base_ellipse.rx).floor().max(0.0) as u32;
+    let top = (base_ellipse.cy - base_ellipse.ry).floor().max(0.0) as u32;
+    let right = (base_ellipse.cx + base_ellipse.rx)
+        .ceil()
+        .min(f64::from(width)) as u32;
+    let bottom = (base_ellipse.cy + base_ellipse.ry)
+        .ceil()
+        .min(f64::from(height)) as u32;
+    let mut mismatches = 0_u64;
+    let mut union = 0_u64;
+    let mut occluded_area = 0_u64;
+
+    for y in top..bottom {
+        for x in left..right {
+            let px = f64::from(x) + 0.5;
+            let py = f64::from(y) + 0.5;
+            if polygon_border_distance(px, py, foreground_polygon) <= 1.0 {
+                continue;
+            }
+            let inside_base = point_inside_ellipse(x, y, base_ellipse, 0.06);
+            let inside_foreground = point_inside_polygon(px, py, foreground_polygon);
+            if inside_base && inside_foreground {
+                occluded_area += 1;
+            }
+            let actual = is_on(base_mask, width, height, x, y);
+            let expected = inside_base && !inside_foreground;
+            if actual || expected {
+                union += 1;
+            }
+            if actual != expected {
+                mismatches += 1;
+            }
+        }
+    }
+
+    if union == 0 || occluded_area < 64 {
+        return None;
+    }
+    let mismatch_ratio = mismatches as f64 / union as f64;
+    (mismatch_ratio <= 0.09).then_some(1.0 - mismatch_ratio)
 }
 
 fn overlay_base_ellipse_match_confidence(
@@ -12594,6 +12812,70 @@ mod tests {
     }
 
     #[test]
+    fn detects_ellipse_behind_foreground_polygon_as_layers() {
+        let width = 128;
+        let height = 112;
+        let base_ellipse = Ellipse {
+            cx: 64.0,
+            cy: 56.0,
+            rx: 48.0,
+            ry: 34.0,
+        };
+        let foreground_polygon = vec![
+            Point { x: 64, y: 24 },
+            Point { x: 80, y: 88 },
+            Point { x: 48, y: 88 },
+        ];
+        let base_fill = [29, 78, 216, 255];
+        let foreground_fill = [249, 115, 22, 255];
+        let raw = ellipse_polygon_overlay_rgba(
+            width,
+            height,
+            base_ellipse,
+            &foreground_polygon,
+            base_fill,
+            foreground_fill,
+        );
+
+        let overlay = detect_ellipse_behind_polygon_overlay(&raw, width, height, 0).unwrap();
+        assert_eq!(overlay.base_fill, base_fill);
+        assert_eq!(overlay.foreground_fill, foreground_fill);
+        assert_eq!(overlay.foreground_polygon.len(), 3);
+        assert!((overlay.base_ellipse.rx - base_ellipse.rx).abs() <= 1.0);
+        assert!((overlay.base_ellipse.ry - base_ellipse.ry).abs() <= 1.0);
+        assert!(overlay.confidence > 0.9);
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_ellipse_with_foreground_polygon_layer"
+        );
+        assert_eq!(vectorization.path_count, 2);
+        assert_eq!(vectorization.node_count, 7);
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "ellipse");
+        assert_eq!(vectorization.scene_graph.nodes[1].kind, "polygon");
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["construction"],
+            "amodal_full_ellipse"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[1].metadata["construction"],
+            "foreground_polygon"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["z_order"],
+            serde_json::json!(0)
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[1].metadata["z_order"],
+            serde_json::json!(1)
+        );
+        assert!(vectorization.svg.contains("<ellipse"));
+        assert!(vectorization.svg.contains("<polygon"));
+        assert!(!vectorization.svg.contains("fill-rule=\"evenodd\""));
+    }
+
+    #[test]
     fn detects_circle_behind_foreground_ellipse_as_layers() {
         let width = 128;
         let height = 128;
@@ -13278,6 +13560,30 @@ mod tests {
         for y in 0..height {
             for x in 0..width {
                 if point_in_rect(x, y, foreground_rect) {
+                    raw.extend_from_slice(&foreground_fill);
+                } else if point_inside_ellipse(x, y, base_ellipse, 0.0) {
+                    raw.extend_from_slice(&base_fill);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+        raw
+    }
+
+    fn ellipse_polygon_overlay_rgba(
+        width: u32,
+        height: u32,
+        base_ellipse: Ellipse,
+        foreground_polygon: &[Point],
+        base_fill: [u8; 4],
+        foreground_fill: [u8; 4],
+    ) -> Vec<u8> {
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                if point_inside_polygon(f64::from(x) + 0.5, f64::from(y) + 0.5, foreground_polygon)
+                {
                     raw.extend_from_slice(&foreground_fill);
                 } else if point_inside_ellipse(x, y, base_ellipse, 0.0) {
                     raw.extend_from_slice(&base_fill);
