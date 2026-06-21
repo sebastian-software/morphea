@@ -291,6 +291,7 @@ Primary CLI commands:
 - `morphea eval`
 - `morphea analyze`
 - `morphea vectorize`
+- `morphea vectorize logo-smoke`
 - Optional analyze/vectorize controls for logo-raster normalization, such as `--normalize-raster logo`, should route through the Rust core rather than shelling out to image tools.
 - `morphea demo html`
 - `morphea test deterministic`

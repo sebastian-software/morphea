@@ -349,6 +349,8 @@ struct VectorizeCommand {
 enum VectorizeSubcommand {
     /// Run vectorization over the Golden smoke fixture set.
     Smoke(VectorizeSmokeArgs),
+    /// Run normalized vectorization over generated logo raster inputs.
+    LogoSmoke(VectorizeLogoSmokeArgs),
 }
 
 #[derive(Debug, Args, Clone)]
@@ -430,6 +432,34 @@ struct VectorizeSmokeArgs {
     min_export_equivalence_recovery: Option<f64>,
     #[arg(skip = VectorizeSmokeIndexContext::SmokeReview)]
     index_context: VectorizeSmokeIndexContext,
+}
+
+#[derive(Debug, Args)]
+struct VectorizeLogoSmokeArgs {
+    /// Directory containing generated logo PNG inputs.
+    #[arg(long, default_value = "fixtures/generated/ai-logos")]
+    inputs: PathBuf,
+    /// Output directory for per-logo SVG and report artifacts.
+    #[arg(long, default_value = "target/vectorize/logo-smoke")]
+    output: PathBuf,
+    /// Vectorization profile to use.
+    #[arg(long, value_enum, default_value_t = VectorizeProfile::Editable)]
+    profile: VectorizeProfile,
+    /// Also emit rendered-vector and diff artifacts.
+    #[arg(long)]
+    artifacts: bool,
+    /// Maximum allowed pixel error against the normalized input.
+    #[arg(long, default_value_t = 0.001)]
+    max_pixel_error: f64,
+    /// Maximum allowed edge error against the normalized input.
+    #[arg(long, default_value_t = 0.005)]
+    max_edge_error: f64,
+    /// Maximum allowed SVG path count after normalized vectorization.
+    #[arg(long, default_value_t = 16)]
+    max_path_count: u32,
+    /// Maximum allowed SVG node count after normalized vectorization.
+    #[arg(long, default_value_t = 12_000)]
+    max_node_count: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -3632,6 +3662,7 @@ fn scaled_min_palette_assigned_ratio_for_fixture(
 fn vectorize_command(command: VectorizeCommand) -> anyhow::Result<()> {
     match command.command {
         Some(VectorizeSubcommand::Smoke(args)) => vectorize_smoke(args),
+        Some(VectorizeSubcommand::LogoSmoke(args)) => vectorize_logo_smoke(args),
         None => vectorize_input(command.input_args),
     }
 }
@@ -3659,6 +3690,12 @@ fn vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<()> {
     run.ensure_passed()
 }
 
+fn vectorize_logo_smoke(args: VectorizeLogoSmokeArgs) -> anyhow::Result<()> {
+    let run = run_vectorize_logo_smoke(args)?;
+    println!("{}", serde_json::to_string_pretty(&run.summary)?);
+    run.ensure_passed()
+}
+
 struct VectorizeSmokeRun {
     summary: serde_json::Value,
     failed_message: String,
@@ -3679,6 +3716,264 @@ impl VectorizeSmokeRun {
                 self.failed_message
             )
         }
+    }
+}
+
+#[derive(Debug)]
+struct VectorizeLogoSmokeInput {
+    case_id: String,
+    path: PathBuf,
+}
+
+fn run_vectorize_logo_smoke(args: VectorizeLogoSmokeArgs) -> anyhow::Result<VectorizeSmokeRun> {
+    let inputs = discover_logo_smoke_inputs(&args.inputs).with_context(|| {
+        format!(
+            "failed to discover logo inputs in {}",
+            args.inputs.display()
+        )
+    })?;
+    if inputs.is_empty() {
+        anyhow::bail!("no PNG logo inputs found in {}", args.inputs.display());
+    }
+
+    fs::create_dir_all(&args.output)
+        .with_context(|| format!("failed to create {}", args.output.display()))?;
+
+    let mut failed = Vec::new();
+    let mut results = Vec::new();
+    let mut gate_records = Vec::new();
+    let mut timing_records = Vec::new();
+    let mut max_observed_pixel_error: Option<f64> = None;
+    let mut max_observed_edge_error: Option<f64> = None;
+    let mut max_observed_path_count = 0u32;
+    let mut max_observed_node_count = 0u32;
+    let mut max_observed_normalized_colors = 0usize;
+    let mut max_observed_palette_candidates = 0usize;
+
+    for input in &inputs {
+        let case_output = args.output.join(&input.case_id);
+        fs::create_dir_all(&case_output)
+            .with_context(|| format!("failed to create {}", case_output.display()))?;
+        let svg_path = case_output.join("output.svg");
+        let artifacts = args.artifacts.then(|| case_output.join("artifacts"));
+        let started = Instant::now();
+        let result = vectorize_to_output(
+            &input.path,
+            &svg_path,
+            artifacts.as_ref(),
+            args.profile,
+            None,
+            RasterNormalizeMode::Logo,
+        )?;
+        timing_records.push(SmokeTimingRecord::measured(
+            started.elapsed().as_millis(),
+            Some(2),
+        ));
+
+        let raw_artifact_dir = artifacts.as_ref().map(|root| root.join("raw-input"));
+        let svg = fs::read_to_string(&svg_path)
+            .with_context(|| format!("failed to read {}", svg_path.display()))?;
+        let raw_input_comparison = compare_svg_to_raster(
+            &svg,
+            &input.path,
+            raw_artifact_dir.as_deref(),
+            result
+                .raster_normalization
+                .as_ref()
+                .and_then(LogoRasterNormalizeReport::background_rgb),
+        )
+        .with_context(|| {
+            format!(
+                "failed to compare vectorized output against raw input {}",
+                input.path.display()
+            )
+        })?;
+
+        let pixel_error_passed = result
+            .pixel_error
+            .map(|value| value <= args.max_pixel_error)
+            .unwrap_or(false);
+        let edge_error_passed = result
+            .edge_error
+            .map(|value| value <= args.max_edge_error)
+            .unwrap_or(false);
+        let path_count_passed = result.path_count <= args.max_path_count;
+        let node_count_passed = result.node_count <= args.max_node_count;
+        let compatibility_passed = result.compatibility_passed;
+
+        let case_gate_records = vec![
+            SmokeGateRecord::measured("normalized_render_pixel_error", pixel_error_passed),
+            SmokeGateRecord::measured("normalized_render_edge_error", edge_error_passed),
+            SmokeGateRecord::measured("path_count", path_count_passed),
+            SmokeGateRecord::measured("node_count", node_count_passed),
+            SmokeGateRecord::measured("compatibility", compatibility_passed),
+        ];
+        let failed_gates = failed_gate_names(&case_gate_records);
+        gate_records.extend(case_gate_records);
+        let passed = failed_gates.is_empty();
+        if !passed {
+            failed.push(format!("{}:{}", input.case_id, failed_gates.join("|")));
+        }
+
+        max_observed_pixel_error = max_optional_f64(max_observed_pixel_error, result.pixel_error);
+        max_observed_edge_error = max_optional_f64(max_observed_edge_error, result.edge_error);
+        max_observed_path_count = max_observed_path_count.max(result.path_count);
+        max_observed_node_count = max_observed_node_count.max(result.node_count);
+        if let Some(normalization) = &result.raster_normalization {
+            max_observed_normalized_colors =
+                max_observed_normalized_colors.max(normalization.normalized_color_count);
+            max_observed_palette_candidates =
+                max_observed_palette_candidates.max(normalization.palette_candidate_count);
+        }
+
+        let raw_input_render_metrics = raw_input_comparison.metrics;
+        let raw_input_artifacts = raw_input_comparison.artifacts;
+        let mut report = result.summary;
+        report["logo_smoke_gates"] = serde_json::json!({
+            "max_pixel_error": args.max_pixel_error,
+            "pixel_error_passed": pixel_error_passed,
+            "max_edge_error": args.max_edge_error,
+            "edge_error_passed": edge_error_passed,
+            "max_path_count": args.max_path_count,
+            "path_count_passed": path_count_passed,
+            "max_node_count": args.max_node_count,
+            "node_count_passed": node_count_passed,
+            "compatibility_passed": compatibility_passed,
+            "failed_gates": failed_gates,
+            "passed": passed,
+        });
+        report["raw_input_diagnostic"] = serde_json::json!({
+            "gated": false,
+            "input": input.path,
+            "render_metrics": raw_input_render_metrics,
+            "artifacts": raw_input_artifacts,
+        });
+        let report_path = case_output.join("report.json");
+        fs::write(&report_path, serde_json::to_string_pretty(&report)?)
+            .with_context(|| format!("failed to write {}", report_path.display()))?;
+
+        let normalization_summary = result.raster_normalization.as_ref().map(|normalization| {
+            serde_json::json!({
+                "original_color_count": normalization.original_color_count,
+                "normalized_color_count": normalization.normalized_color_count,
+                "palette_candidate_count": normalization.palette_candidate_count,
+                "background_candidate": normalization.background_candidate,
+                "background_source": normalization.background_source,
+                "foreground_pixels": normalization.foreground_pixels,
+                "remapped_pixels": normalization.remapped_pixels,
+                "denoised_pixels": normalization.denoised_pixels,
+                "antialias_boundary_pixels": normalization.antialias_boundary_pixels,
+                "scaled": normalization.scaled,
+            })
+        });
+
+        results.push(serde_json::json!({
+            "case_id": input.case_id,
+            "input": input.path,
+            "effective_input": report_value(&report, "effective_input"),
+            "output": svg_path,
+            "report": report_path,
+            "profile": vectorize_profile_name(args.profile),
+            "pixel_error": result.pixel_error,
+            "max_pixel_error": args.max_pixel_error,
+            "pixel_error_passed": pixel_error_passed,
+            "edge_error": result.edge_error,
+            "max_edge_error": args.max_edge_error,
+            "edge_error_passed": edge_error_passed,
+            "path_count": result.path_count,
+            "max_path_count": args.max_path_count,
+            "path_count_passed": path_count_passed,
+            "node_count": result.node_count,
+            "max_node_count": args.max_node_count,
+            "node_count_passed": node_count_passed,
+            "compatibility_passed": compatibility_passed,
+            "normalization": normalization_summary,
+            "failed_gates": failed_gates,
+            "passed": passed,
+        }));
+    }
+
+    let passed = failed.is_empty();
+    let failed_message = failed.join(", ");
+    let batch_report = smoke_batch_report_path(&args.output);
+    let gate_summary = smoke_gate_summary(&gate_records);
+    let timing_summary = smoke_timing_summary(&timing_records);
+    let summary = serde_json::json!({
+        "schema_version": SCHEMA_VERSION,
+        "kind": SMOKE_BATCH_REPORT_KIND,
+        "command": "vectorize logo-smoke",
+        "engine_version": env!("CARGO_PKG_VERSION"),
+        "producer": cli_report_producer(),
+        "passed": passed,
+        "inputs": &args.inputs,
+        "output": &args.output,
+        "batch_report": &batch_report,
+        "profile": vectorize_profile_name(args.profile),
+        "input_count": inputs.len(),
+        "raster_normalization": "logo",
+        "max_pixel_error": args.max_pixel_error,
+        "max_edge_error": args.max_edge_error,
+        "max_path_count": args.max_path_count,
+        "max_node_count": args.max_node_count,
+        "observed_summary": {
+            "max_pixel_error": max_observed_pixel_error,
+            "max_edge_error": max_observed_edge_error,
+            "max_path_count": max_observed_path_count,
+            "max_node_count": max_observed_node_count,
+            "max_normalized_color_count": max_observed_normalized_colors,
+            "max_palette_candidate_count": max_observed_palette_candidates,
+        },
+        "gate_summary": gate_summary,
+        "timing_summary": timing_summary,
+        "artifact_summary": smoke_batch_artifact_summary(&batch_report),
+        "failed": failed,
+        "cases": results,
+    });
+    write_smoke_batch_report(&batch_report, &summary)?;
+
+    Ok(VectorizeSmokeRun {
+        summary,
+        failed_message,
+    })
+}
+
+fn discover_logo_smoke_inputs(root: &Path) -> anyhow::Result<Vec<VectorizeLogoSmokeInput>> {
+    let mut inputs = Vec::new();
+    if !root.exists() {
+        anyhow::bail!(
+            "logo smoke input directory does not exist: {}",
+            root.display()
+        );
+    }
+    for entry in fs::read_dir(root).with_context(|| format!("failed to read {}", root.display()))? {
+        let entry = entry.with_context(|| format!("failed to read entry in {}", root.display()))?;
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let is_png = path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("png"));
+        if !is_png {
+            continue;
+        }
+        let case_id = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .context("logo smoke input filename is not valid UTF-8")?
+            .to_owned();
+        inputs.push(VectorizeLogoSmokeInput { case_id, path });
+    }
+    inputs.sort_by(|left, right| left.case_id.cmp(&right.case_id));
+    Ok(inputs)
+}
+
+fn max_optional_f64(left: Option<f64>, right: Option<f64>) -> Option<f64> {
+    match (left, right) {
+        (Some(left), Some(right)) => Some(left.max(right)),
+        (Some(value), None) | (None, Some(value)) => Some(value),
+        (None, None) => None,
     }
 }
 
@@ -7180,8 +7475,10 @@ fn escape_html(value: &str) -> String {
 struct VectorizeOutput {
     summary: serde_json::Value,
     pixel_error: Option<f64>,
+    edge_error: Option<f64>,
     path_count: u32,
     node_count: u32,
+    raster_normalization: Option<LogoRasterNormalizeReport>,
     primitive_kinds: Vec<String>,
     scene_metadata: Metadata,
     scene_nodes: Vec<SceneNode>,
@@ -7345,8 +7642,10 @@ fn vectorize_to_output(
     Ok(VectorizeOutput {
         summary,
         pixel_error: comparison.metrics.pixel_error,
+        edge_error: comparison.metrics.edge_error,
         path_count: vectorization.path_count,
         node_count: vectorization.node_count,
+        raster_normalization: normalization_report,
         primitive_kinds,
         scene_metadata,
         scene_nodes,
@@ -9321,6 +9620,51 @@ mod tests {
         assert_eq!(args.min_layer_order_recovery, None);
         assert_eq!(args.min_export_equivalence_recovery, None);
         assert_eq!(args.index_context, VectorizeSmokeIndexContext::SmokeReview);
+    }
+
+    #[test]
+    fn logo_smoke_cli_defaults_to_generated_logo_inputs_and_strict_budgets() {
+        let cli = Cli::parse_from(["morphea", "vectorize", "logo-smoke"]);
+        let Command::Vectorize(command) = cli.command else {
+            panic!("expected vectorize command");
+        };
+        let Some(VectorizeSubcommand::LogoSmoke(args)) = command.command else {
+            panic!("expected logo-smoke subcommand");
+        };
+
+        assert_eq!(args.inputs, PathBuf::from("fixtures/generated/ai-logos"));
+        assert_eq!(args.output, PathBuf::from("target/vectorize/logo-smoke"));
+        assert_eq!(args.profile, VectorizeProfile::Editable);
+        assert!(!args.artifacts);
+        assert_eq!(args.max_pixel_error, 0.001);
+        assert_eq!(args.max_edge_error, 0.005);
+        assert_eq!(args.max_path_count, 16);
+        assert_eq!(args.max_node_count, 12_000);
+    }
+
+    #[test]
+    fn discovers_logo_smoke_inputs_in_stable_png_order() {
+        let dir = std::env::temp_dir().join(format!(
+            "morphea-logo-smoke-inputs-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("02-second.png"), b"png").unwrap();
+        fs::write(dir.join("ignore.txt"), b"txt").unwrap();
+        fs::write(dir.join("01-first.PNG"), b"png").unwrap();
+
+        let inputs = discover_logo_smoke_inputs(&dir).unwrap();
+        assert_eq!(
+            inputs
+                .iter()
+                .map(|input| input.case_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["01-first", "02-second"]
+        );
+        assert_eq!(inputs[0].path, dir.join("01-first.PNG"));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
