@@ -1387,9 +1387,28 @@ fn mean_visible_rgb_for_corner_areas(
     let mut sums = [0_u64; 3];
     let mut count = 0_u64;
     for (x, y) in areas {
-        accumulate_visible_rgb_area(raw, width, x, y, band, band, &mut sums, &mut count);
+        accumulate_visible_rgb_area(
+            raw,
+            width,
+            PixelArea {
+                x,
+                y,
+                width: band,
+                height: band,
+            },
+            &mut sums,
+            &mut count,
+        );
     }
     mean_rgb_from_sums(sums, count)
+}
+
+#[derive(Clone, Copy)]
+struct PixelArea {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
 }
 
 fn mean_visible_rgb_for_area(
@@ -1405,10 +1424,12 @@ fn mean_visible_rgb_for_area(
     accumulate_visible_rgb_area(
         raw,
         width,
-        x,
-        y,
-        area_width,
-        area_height,
+        PixelArea {
+            x,
+            y,
+            width: area_width,
+            height: area_height,
+        },
         &mut sums,
         &mut count,
     );
@@ -1418,15 +1439,12 @@ fn mean_visible_rgb_for_area(
 fn accumulate_visible_rgb_area(
     raw: &[u8],
     width: u32,
-    x: u32,
-    y: u32,
-    area_width: u32,
-    area_height: u32,
+    area: PixelArea,
     sums: &mut [u64; 3],
     count: &mut u64,
 ) {
-    for yy in y..(y + area_height) {
-        for xx in x..(x + area_width) {
+    for yy in area.y..(area.y + area.height) {
+        for xx in area.x..(area.x + area.width) {
             let index = ((yy * width + xx) * 4) as usize;
             let Some(pixel) = raw.get(index..index + 4) else {
                 continue;

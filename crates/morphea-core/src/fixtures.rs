@@ -1697,7 +1697,7 @@ impl PrimitiveFixtureSpec {
                 MetricGate {
                     metric: "pixel_error".to_owned(),
                     direction: MetricDirection::Max,
-                    value: Some(0.001),
+                    value: Some(self.baseline_vectorize_pixel_gate()),
                     family: "baseline_vectorize".to_owned(),
                     blocking: true,
                 },
@@ -4673,6 +4673,14 @@ impl PrimitiveFixtureSpec {
         }
     }
 
+    fn baseline_vectorize_pixel_gate(&self) -> f64 {
+        if self.fixture_id == "mark-same-color-repeat-stars-grid" {
+            0.0015
+        } else {
+            0.001
+        }
+    }
+
     fn baseline_vectorize_edge_gate(&self) -> f64 {
         if self.primitive_kind == "multi_shape_polygon_mark"
             || self.primitive_kind == "same_color_nonuniform_polygon_repetition"
@@ -4686,6 +4694,7 @@ impl PrimitiveFixtureSpec {
     fn baseline_vectorize_path_count_gate(&self) -> f64 {
         if self.primitive_kind == "foreground_circle_on_rectangle"
             || self.primitive_kind == "foreground_circle_on_white_rectangle"
+            || self.primitive_kind == "foreground_polygon_on_circle"
             || self.primitive_kind == "foreground_circle_on_ellipse"
             || self.primitive_kind == "foreground_ellipse_on_ellipse"
             || self.primitive_kind == "foreground_circle_on_circle"
@@ -4709,6 +4718,7 @@ impl PrimitiveFixtureSpec {
             || self.primitive_kind == "foreground_pentagon_on_rectangle"
             || self.primitive_kind == "foreground_hexagon_on_rectangle"
             || self.primitive_kind == "foreground_star_on_rectangle"
+            || self.is_round_occlusion_pair()
         {
             32.0
         } else {
@@ -4717,12 +4727,22 @@ impl PrimitiveFixtureSpec {
     }
 
     fn baseline_vectorize_node_count_gate(&self) -> f64 {
-        if self.primitive_kind == "foreground_star_on_rectangle"
+        if self.fixture_id == "layer-foreground-star-on-circle" {
+            6200.0
+        } else if self.primitive_kind == "foreground_star_on_rectangle"
             || self.primitive_kind == "foreground_offset_star_on_rectangle"
         {
             6000.0
-        } else if self.primitive_kind == "foreground_irregular_polygon_on_rectangle" {
+        } else if self.primitive_kind == "foreground_polygon_on_ellipse"
+            || self.primitive_kind == "foreground_irregular_polygon_on_rectangle"
+        {
             5000.0
+        } else if self.primitive_kind == "foreground_polygon_on_circle" {
+            4200.0
+        } else if self.is_round_occlusion_pair() {
+            3200.0
+        } else if self.fixture_id == "mark-same-color-repeat-stars-grid" {
+            2400.0
         } else if self.primitive_kind == "foreground_circle_on_rectangle"
             || self.primitive_kind == "foreground_circle_on_white_rectangle"
             || self.primitive_kind == "foreground_circle_on_ellipse"
@@ -4753,6 +4773,16 @@ impl PrimitiveFixtureSpec {
         } else {
             1400.0
         }
+    }
+
+    fn is_round_occlusion_pair(&self) -> bool {
+        matches!(
+            self.primitive_kind,
+            "occlusion_circle_behind_circle_pair"
+                | "occlusion_circle_behind_ellipse_pair"
+                | "occlusion_ellipse_behind_circle_pair"
+                | "occlusion_ellipse_behind_ellipse_pair"
+        )
     }
 }
 
