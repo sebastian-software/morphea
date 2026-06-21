@@ -1,0 +1,70 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "stroke-arc-right-semicircle-round-cap",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#1a7f37"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "centerline_stroke",
+      "expected_strategy": "primitive-centerline_stroke",
+      "params": {
+        "centerline_kind": "arc",
+        "centerline_points": [
+          [
+            256.0,
+            144.0
+          ],
+          [
+            298.86054442489007,
+            152.5254923587359
+          ],
+          [
+            335.19595949289334,
+            176.8040405071067
+          ],
+          [
+            359.4745076412641,
+            213.13945557510993
+          ],
+          [
+            368.0,
+            256.0
+          ],
+          [
+            359.4745076412641,
+            298.86054442489007
+          ],
+          [
+            335.19595949289334,
+            335.1959594928933
+          ],
+          [
+            298.86054442489007,
+            359.4745076412641
+          ],
+          [
+            256.0,
+            368.0
+          ]
+        ],
+        "linecap": "round",
+        "point_count": 9,
+        "stroke_width": 36.0
+      },
+      "stroke": "#1a7f37",
+      "visible_mask": "masks/visible_shape_000.png"
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 0
+  },
+  "metadata": {}
+}

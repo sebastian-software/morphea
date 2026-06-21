@@ -235,6 +235,8 @@ struct PolylineStroke {
 enum ArcStrokeDirection {
     Upper,
     Lower,
+    Left,
+    Right,
 }
 
 impl ArcStrokeDirection {
@@ -242,6 +244,8 @@ impl ArcStrokeDirection {
         match self {
             ArcStrokeDirection::Upper => 1,
             ArcStrokeDirection::Lower => 0,
+            ArcStrokeDirection::Left => 0,
+            ArcStrokeDirection::Right => 1,
         }
     }
 
@@ -249,6 +253,8 @@ impl ArcStrokeDirection {
         match self {
             ArcStrokeDirection::Upper => std::f64::consts::PI * (1.0 - t),
             ArcStrokeDirection::Lower => std::f64::consts::PI * (1.0 + t),
+            ArcStrokeDirection::Left => std::f64::consts::FRAC_PI_2 * (1.0 + 2.0 * t),
+            ArcStrokeDirection::Right => std::f64::consts::FRAC_PI_2 * (1.0 - 2.0 * t),
         }
     }
 
@@ -256,6 +262,8 @@ impl ArcStrokeDirection {
         match self {
             ArcStrokeDirection::Upper => "upper",
             ArcStrokeDirection::Lower => "lower",
+            ArcStrokeDirection::Left => "left",
+            ArcStrokeDirection::Right => "right",
         }
     }
 }
@@ -6068,51 +6076,104 @@ fn detect_semicircle_arc_round_cap_stroke(
     height: u32,
 ) -> Option<ArcStroke> {
     let (rect, visible) = visible_bounding_rect(mask, width, height)?;
-    if rect.width < 96 || rect.height < 48 {
+    if rect.width < 48 || rect.height < 48 {
         return None;
     }
 
     let rect_width = f64::from(rect.width);
     let rect_height = f64::from(rect.height);
-    let stroke_width = 2.0 * rect_height - rect_width;
-    if stroke_width < 8.0 || stroke_width > rect_height * 0.45 {
-        return None;
-    }
-    let radius = (rect_width - stroke_width) / 2.0;
-    if radius < 24.0 || radius <= stroke_width {
-        return None;
-    }
     let visible_ratio = visible as f64 / (rect_width * rect_height);
     if !(0.22..=0.42).contains(&visible_ratio) {
         return None;
     }
 
-    let cx = f64::from(rect.x) + rect_width / 2.0;
     let mut best: Option<(ArcStroke, f64)> = None;
-    for direction in [ArcStrokeDirection::Upper, ArcStrokeDirection::Lower] {
-        let cy = match direction {
-            ArcStrokeDirection::Upper => f64::from(rect.y) + rect_height - stroke_width / 2.0,
-            ArcStrokeDirection::Lower => f64::from(rect.y) + stroke_width / 2.0,
-        };
-        let stroke = ArcStroke {
-            cx,
-            cy,
-            radius,
-            width: stroke_width,
-            linecap: StrokeLineCap::Round,
-            direction,
-        };
-        let mismatch = arc_stroke_mismatch_ratio(mask, width, height, rect, stroke);
-        let is_better = match best {
-            Some((_, best_mismatch)) => mismatch < best_mismatch,
-            None => true,
-        };
-        if is_better {
-            best = Some((stroke, mismatch));
+
+    if rect_width > rect_height {
+        let stroke_width = 2.0 * rect_height - rect_width;
+        if stroke_width >= 8.0 && stroke_width <= rect_height * 0.45 {
+            let radius = (rect_width - stroke_width) / 2.0;
+            if radius >= 24.0 && radius > stroke_width {
+                let cx = f64::from(rect.x) + rect_width / 2.0;
+                for direction in [ArcStrokeDirection::Upper, ArcStrokeDirection::Lower] {
+                    let cy = match direction {
+                        ArcStrokeDirection::Upper => {
+                            f64::from(rect.y) + rect_height - stroke_width / 2.0
+                        }
+                        ArcStrokeDirection::Lower => f64::from(rect.y) + stroke_width / 2.0,
+                        ArcStrokeDirection::Left | ArcStrokeDirection::Right => unreachable!(),
+                    };
+                    consider_arc_stroke_candidate(
+                        &mut best,
+                        mask,
+                        width,
+                        height,
+                        rect,
+                        ArcStroke {
+                            cx,
+                            cy,
+                            radius,
+                            width: stroke_width,
+                            linecap: StrokeLineCap::Round,
+                            direction,
+                        },
+                    );
+                }
+            }
+        }
+    } else if rect_height > rect_width {
+        let stroke_width = 2.0 * rect_width - rect_height;
+        if stroke_width >= 8.0 && stroke_width <= rect_width * 0.45 {
+            let radius = (rect_height - stroke_width) / 2.0;
+            if radius >= 24.0 && radius > stroke_width {
+                let cy = f64::from(rect.y) + rect_height / 2.0;
+                for direction in [ArcStrokeDirection::Left, ArcStrokeDirection::Right] {
+                    let cx = match direction {
+                        ArcStrokeDirection::Left => {
+                            f64::from(rect.x) + rect_width - stroke_width / 2.0
+                        }
+                        ArcStrokeDirection::Right => f64::from(rect.x) + stroke_width / 2.0,
+                        ArcStrokeDirection::Upper | ArcStrokeDirection::Lower => unreachable!(),
+                    };
+                    consider_arc_stroke_candidate(
+                        &mut best,
+                        mask,
+                        width,
+                        height,
+                        rect,
+                        ArcStroke {
+                            cx,
+                            cy,
+                            radius,
+                            width: stroke_width,
+                            linecap: StrokeLineCap::Round,
+                            direction,
+                        },
+                    );
+                }
+            }
         }
     }
 
     best.and_then(|(stroke, mismatch)| (mismatch <= 0.085).then_some(stroke))
+}
+
+fn consider_arc_stroke_candidate(
+    best: &mut Option<(ArcStroke, f64)>,
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    rect: Rect,
+    stroke: ArcStroke,
+) {
+    let mismatch = arc_stroke_mismatch_ratio(mask, width, height, rect, stroke);
+    let is_better = match best {
+        Some((_, best_mismatch)) => mismatch < *best_mismatch,
+        None => true,
+    };
+    if is_better {
+        *best = Some((stroke, mismatch));
+    }
 }
 
 fn estimate_diagonal_butt_cap_stroke_width(
@@ -11087,6 +11148,40 @@ mod tests {
         assert_eq!(
             vectorization.scene_graph.nodes[0].metadata["point_count"],
             ARC_STROKE_CENTERLINE_SAMPLES
+        );
+        assert!(vectorization.svg.contains(r#" A "#));
+        assert!(vectorization.svg.contains(r#"stroke-linecap="round""#));
+    }
+
+    #[test]
+    fn detects_vertical_semicircle_arc_round_cap_stroke() {
+        let width = 512;
+        let height = 512;
+        let source = ArcStroke {
+            cx: 256.0,
+            cy: 256.0,
+            radius: 112.0,
+            width: 36.0,
+            linecap: StrokeLineCap::Round,
+            direction: ArcStrokeDirection::Right,
+        };
+        let mask = arc_stroke_mask(width, height, source);
+
+        let detected = detect_semicircle_arc_round_cap_stroke(&mask, width, height).unwrap();
+        assert_eq!(detected.linecap, StrokeLineCap::Round);
+        assert_eq!(detected.direction, ArcStrokeDirection::Right);
+        assert!((detected.width - 36.0).abs() < 3.0);
+        assert!((detected.radius - 112.0).abs() < 3.0);
+
+        let vectorization = arc_stroke_vectorization(width, height, [26, 127, 55, 255], detected);
+        assert_eq!(vectorization.scene_graph.scene_id, "editable_arc_stroke");
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["centerline_kind"],
+            "arc"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["arc_direction"],
+            "right"
         );
         assert!(vectorization.svg.contains(r#" A "#));
         assert!(vectorization.svg.contains(r#"stroke-linecap="round""#));

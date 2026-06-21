@@ -745,7 +745,7 @@ struct StrokeCenterlinePath {
 }
 
 fn parse_path_centerline(data: &str) -> Option<StrokeCenterlinePath> {
-    parse_move_line_path(data).or_else(|| parse_horizontal_semicircle_arc_path(data))
+    parse_move_line_path(data).or_else(|| parse_axis_aligned_semicircle_arc_path(data))
 }
 
 fn parse_move_line_path(data: &str) -> Option<StrokeCenterlinePath> {
@@ -777,7 +777,7 @@ fn parse_move_line_path(data: &str) -> Option<StrokeCenterlinePath> {
     })
 }
 
-fn parse_horizontal_semicircle_arc_path(data: &str) -> Option<StrokeCenterlinePath> {
+fn parse_axis_aligned_semicircle_arc_path(data: &str) -> Option<StrokeCenterlinePath> {
     let normalized = data
         .chars()
         .map(|ch| {
@@ -803,38 +803,54 @@ fn parse_horizontal_semicircle_arc_path(data: &str) -> Option<StrokeCenterlinePa
     let large_arc_flag = values[5];
     let sweep_flag = values[6];
     let end = [values[7], values[8]];
-    if (rx - ry).abs() > 0.001
-        || x_axis_rotation.abs() > 0.001
-        || large_arc_flag.abs() > 0.001
-        || (start[1] - end[1]).abs() > 0.001
-        || (end[0] - start[0]).abs() <= 0.001
-    {
+    if (rx - ry).abs() > 0.001 || x_axis_rotation.abs() > 0.001 || large_arc_flag.abs() > 0.001 {
         return None;
     }
-    let radius = (end[0] - start[0]).abs() / 2.0;
+    let horizontal = (start[1] - end[1]).abs() <= 0.001 && (end[0] - start[0]).abs() > 0.001;
+    let vertical = (start[0] - end[0]).abs() <= 0.001 && (end[1] - start[1]).abs() > 0.001;
+    if !horizontal && !vertical {
+        return None;
+    }
+    let radius = if horizontal {
+        (end[0] - start[0]).abs() / 2.0
+    } else {
+        (end[1] - start[1]).abs() / 2.0
+    };
     if (radius - rx).abs() > 0.001 {
         return None;
     }
 
     Some(StrokeCenterlinePath {
         kind: "arc",
-        points: horizontal_semicircle_points(start, end, sweep_flag >= 0.5),
+        points: axis_aligned_semicircle_points(start, end, sweep_flag >= 0.5),
     })
 }
 
-fn horizontal_semicircle_points(start: [f64; 2], end: [f64; 2], upper_arc: bool) -> Vec<[f64; 2]> {
+fn axis_aligned_semicircle_points(
+    start: [f64; 2],
+    end: [f64; 2],
+    sweep_flag: bool,
+) -> Vec<[f64; 2]> {
     const SAMPLE_COUNT: usize = 9;
     let cx = (start[0] + end[0]) / 2.0;
-    let cy = start[1];
-    let radius = (end[0] - start[0]).abs() / 2.0;
+    let cy = (start[1] + end[1]) / 2.0;
+    let radius = ((end[0] - start[0]).abs() + (end[1] - start[1]).abs()) / 2.0;
+    let start_angle = (cy - start[1]).atan2(start[0] - cx);
+    let mut end_angle = (cy - end[1]).atan2(end[0] - cx);
+    if sweep_flag {
+        while end_angle >= start_angle {
+            end_angle -= std::f64::consts::TAU;
+        }
+    } else {
+        while end_angle <= start_angle {
+            end_angle += std::f64::consts::TAU;
+        }
+    }
+
     (0..SAMPLE_COUNT)
         .map(|index| {
             let t = index as f64 / (SAMPLE_COUNT - 1) as f64;
-            let angle = if upper_arc {
-                std::f64::consts::PI * (1.0 - t)
-            } else {
-                std::f64::consts::PI * (1.0 + t)
-            };
+            let angle = start_angle + (end_angle - start_angle) * t;
             [cx + radius * angle.cos(), cy - radius * angle.sin()]
         })
         .collect()
@@ -6025,6 +6041,30 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "stroke-arc-left-semicircle-round-cap",
+            title: "Left Semicircle Round-Capped Arc Stroke",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M256 144 A112 112 0 0 0 256 368" fill="none" stroke="#cf222e" stroke-width="36" stroke-linecap="round"/>"##,
+            palette: &["#cf222e"],
+            fill: None,
+            stroke: Some("#cf222e"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-arc-right-semicircle-round-cap",
+            title: "Right Semicircle Round-Capped Arc Stroke",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M256 144 A112 112 0 0 1 256 368" fill="none" stroke="#1a7f37" stroke-width="36" stroke-linecap="round"/>"##,
+            palette: &["#1a7f37"],
+            fill: None,
+            stroke: Some("#1a7f37"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "stroke-polyline-round-join",
             title: "Round-Join Stroke Polyline",
             primitive_kind: "centerline_stroke",
@@ -6469,7 +6509,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 160);
+        assert_eq!(summary.fixture_count, 162);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
