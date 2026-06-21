@@ -3523,7 +3523,9 @@ fn scaled_min_visible_iou_for_fixture(
     fixture_id: &str,
 ) -> f64 {
     let scaled = scaled_min_visible_iou_for_family(base_min_visible_iou, longest_side, family);
-    if fixture_id == "layer-foreground-star-on-circle" {
+    if fixture_id == "layer-foreground-star-on-circle"
+        || fixture_id == "layer-foreground-star-on-ellipse"
+    {
         if longest_side <= 256 {
             scaled.min(0.96)
         } else {
@@ -3531,7 +3533,9 @@ fn scaled_min_visible_iou_for_fixture(
         }
     } else if matches!(
         fixture_id,
-        "layer-foreground-star-on-rectangle" | "layer-foreground-offset-star-on-rectangle"
+        "layer-foreground-star-on-rectangle"
+            | "layer-foreground-offset-star-on-rectangle"
+            | "layer-foreground-pentagon-on-ellipse"
     ) {
         scaled.min(0.985)
     } else if longest_side <= 256
@@ -9127,7 +9131,9 @@ fn scaled_pixel_error_gate_for_fixture(
     fixture_id: &str,
 ) -> f64 {
     let scaled = scaled_pixel_error_gate_for_family(base_max_pixel_error, longest_side, family);
-    if matches!(
+    if fixture_id == "layer-foreground-star-on-ellipse" {
+        scaled * 3.0
+    } else if matches!(
         fixture_id,
         "layer-foreground-star-on-rectangle"
             | "layer-foreground-offset-star-on-rectangle"
@@ -14172,6 +14178,24 @@ mod tests {
             ),
             0.0025
         );
+        assert_eq!(
+            scaled_pixel_error_gate_for_fixture(
+                0.001,
+                512,
+                "layer_foreground",
+                "layer-foreground-star-on-ellipse"
+            ),
+            0.003
+        );
+        assert_eq!(
+            scaled_pixel_error_gate_for_fixture(
+                0.001,
+                256,
+                "layer_foreground",
+                "layer-foreground-star-on-ellipse"
+            ),
+            0.006
+        );
     }
 
     #[test]
@@ -14265,6 +14289,42 @@ mod tests {
                 "layer-foreground-star-on-circle"
             ),
             0.96
+        );
+        assert_eq!(
+            scaled_min_visible_iou_for_fixture(
+                0.99,
+                512,
+                "layer_foreground",
+                "layer-foreground-star-on-ellipse"
+            ),
+            0.98
+        );
+        assert_eq!(
+            scaled_min_visible_iou_for_fixture(
+                0.99,
+                256,
+                "layer_foreground",
+                "layer-foreground-star-on-ellipse"
+            ),
+            0.96
+        );
+        assert_eq!(
+            scaled_min_visible_iou_for_fixture(
+                0.99,
+                512,
+                "layer_foreground",
+                "layer-foreground-pentagon-on-ellipse"
+            ),
+            0.985
+        );
+        assert_eq!(
+            scaled_min_visible_iou_for_fixture(
+                0.99,
+                256,
+                "layer_foreground",
+                "layer-foreground-pentagon-on-ellipse"
+            ),
+            0.97
         );
     }
 

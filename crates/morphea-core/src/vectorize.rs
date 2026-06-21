@@ -13015,6 +13015,63 @@ mod tests {
     }
 
     #[test]
+    fn detects_ellipse_behind_foreground_ellipse_as_layers() {
+        let width = 128;
+        let height = 112;
+        let base_ellipse = Ellipse {
+            cx: 64.0,
+            cy: 56.0,
+            rx: 48.0,
+            ry: 34.0,
+        };
+        let foreground_ellipse = Ellipse {
+            cx: 76.0,
+            cy: 54.0,
+            rx: 22.0,
+            ry: 14.0,
+        };
+        let base_fill = [29, 78, 216, 255];
+        let foreground_fill = [249, 115, 22, 255];
+        let raw = ellipse_ellipse_overlay_rgba(
+            width,
+            height,
+            base_ellipse,
+            foreground_ellipse,
+            base_fill,
+            foreground_fill,
+        );
+
+        let overlay = detect_ellipse_behind_ellipse_overlay(&raw, width, height, 0).unwrap();
+        assert_eq!(overlay.base_fill, base_fill);
+        assert_eq!(overlay.foreground_fill, foreground_fill);
+        assert!((overlay.base_ellipse.rx - base_ellipse.rx).abs() <= 1.0);
+        assert!((overlay.base_ellipse.ry - base_ellipse.ry).abs() <= 1.0);
+        assert!((overlay.foreground_ellipse.rx - foreground_ellipse.rx).abs() <= 1.0);
+        assert!((overlay.foreground_ellipse.ry - foreground_ellipse.ry).abs() <= 1.0);
+        assert!(overlay.confidence > 0.9);
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_ellipse_with_foreground_ellipse_layer"
+        );
+        assert_eq!(vectorization.path_count, 2);
+        assert_eq!(vectorization.node_count, 8);
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "ellipse");
+        assert_eq!(vectorization.scene_graph.nodes[1].kind, "ellipse");
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["construction"],
+            "amodal_full_ellipse"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[1].metadata["construction"],
+            "foreground_ellipse"
+        );
+        assert!(vectorization.svg.contains("<ellipse"));
+        assert!(!vectorization.svg.contains("fill-rule=\"evenodd\""));
+    }
+
+    #[test]
     fn detects_ellipse_behind_foreground_rectangle_as_layers() {
         let width = 128;
         let height = 112;

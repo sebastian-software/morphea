@@ -994,6 +994,16 @@ impl PrimitiveFixtureSpec {
                 ),
             ];
         }
+        if self.primitive_kind == "foreground_ellipse_on_ellipse" {
+            return vec![
+                self.mask_svg_for_body(
+                    r##"  <path id="shape_000_visible" fill="#ffffff" fill-rule="evenodd" d="M416 256 A160 104 0 1 0 96 256 A160 104 0 1 0 416 256 Z M376 252 A72 44 0 1 0 232 252 A72 44 0 1 0 376 252 Z"/>"##,
+                ),
+                self.mask_svg_for_body(
+                    r##"  <ellipse id="shape_001_visible" cx="304" cy="252" rx="72" ry="44" fill="#ffffff"/>"##,
+                ),
+            ];
+        }
         if self.primitive_kind == "foreground_rectangle_on_ellipse" {
             return vec![
                 self.mask_svg_for_body(
@@ -1012,6 +1022,21 @@ impl PrimitiveFixtureSpec {
                 self.mask_svg_for_body(
                     r##"  <polygon id="shape_001_visible" points="256,168 300,336 212,336" fill="#ffffff"/>"##,
                 ),
+            ];
+        }
+        if self.primitive_kind == "foreground_polygon_on_ellipse" {
+            let points = self
+                .foreground_polygon_on_ellipse_points()
+                .expect("foreground polygon ellipse fixture must declare points");
+            let foreground_path =
+                points_to_path_data(points).expect("foreground polygon ellipse points are valid");
+            return vec![
+                self.mask_svg_for_body(&format!(
+                    r##"  <path id="shape_000_visible" fill="#ffffff" fill-rule="evenodd" d="M416 256 A160 104 0 1 0 96 256 A160 104 0 1 0 416 256 Z {foreground_path}"/>"##
+                )),
+                self.mask_svg_for_body(&format!(
+                    r##"  <polygon id="shape_001_visible" points="{points}" fill="#ffffff"/>"##
+                )),
             ];
         }
         if self.primitive_kind == "foreground_circle_on_circle" {
@@ -1324,8 +1349,10 @@ impl PrimitiveFixtureSpec {
                 ),
             )]
         } else if self.primitive_kind == "foreground_circle_on_ellipse"
+            || self.primitive_kind == "foreground_ellipse_on_ellipse"
             || self.primitive_kind == "foreground_rectangle_on_ellipse"
             || self.primitive_kind == "foreground_triangle_on_ellipse"
+            || self.primitive_kind == "foreground_polygon_on_ellipse"
         {
             vec![(
                 0,
@@ -2062,6 +2089,50 @@ impl PrimitiveFixtureSpec {
             ];
         }
 
+        if self.primitive_kind == "foreground_ellipse_on_ellipse" {
+            return vec![
+                ShapeTruth {
+                    shape_id: "shape_000".to_owned(),
+                    kind: "ellipse".to_owned(),
+                    expected_strategy: "amodal-ellipse-under-ellipse".to_owned(),
+                    params: [
+                        ("cx".to_owned(), serde_json::json!(256.0)),
+                        ("cy".to_owned(), serde_json::json!(256.0)),
+                        ("rx".to_owned(), serde_json::json!(160.0)),
+                        ("ry".to_owned(), serde_json::json!(104.0)),
+                        ("layer_index".to_owned(), serde_json::json!(0)),
+                        ("z_order".to_owned(), serde_json::json!(0)),
+                        ("occluded_by".to_owned(), serde_json::json!(["shape_001"])),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#1d4ed8".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_000.png".to_owned()),
+                    amodal_mask: Some("masks/amodal_shape_000.png".to_owned()),
+                },
+                ShapeTruth {
+                    shape_id: "shape_001".to_owned(),
+                    kind: "ellipse".to_owned(),
+                    expected_strategy: "foreground-ellipse-layer".to_owned(),
+                    params: [
+                        ("cx".to_owned(), serde_json::json!(304.0)),
+                        ("cy".to_owned(), serde_json::json!(252.0)),
+                        ("rx".to_owned(), serde_json::json!(72.0)),
+                        ("ry".to_owned(), serde_json::json!(44.0)),
+                        ("layer_index".to_owned(), serde_json::json!(1)),
+                        ("z_order".to_owned(), serde_json::json!(1)),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#f97316".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_001.png".to_owned()),
+                    amodal_mask: None,
+                },
+            ];
+        }
+
         if self.primitive_kind == "foreground_rectangle_on_ellipse" {
             return vec![
                 ShapeTruth {
@@ -2134,6 +2205,50 @@ impl PrimitiveFixtureSpec {
                     expected_strategy: "foreground-polygon-layer".to_owned(),
                     params: [
                         ("point_count".to_owned(), serde_json::json!(3)),
+                        ("layer_index".to_owned(), serde_json::json!(1)),
+                        ("z_order".to_owned(), serde_json::json!(1)),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#f97316".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_001.png".to_owned()),
+                    amodal_mask: None,
+                },
+            ];
+        }
+
+        if self.primitive_kind == "foreground_polygon_on_ellipse" {
+            return vec![
+                ShapeTruth {
+                    shape_id: "shape_000".to_owned(),
+                    kind: "ellipse".to_owned(),
+                    expected_strategy: "amodal-ellipse-under-polygon".to_owned(),
+                    params: [
+                        ("cx".to_owned(), serde_json::json!(256.0)),
+                        ("cy".to_owned(), serde_json::json!(256.0)),
+                        ("rx".to_owned(), serde_json::json!(160.0)),
+                        ("ry".to_owned(), serde_json::json!(104.0)),
+                        ("layer_index".to_owned(), serde_json::json!(0)),
+                        ("z_order".to_owned(), serde_json::json!(0)),
+                        ("occluded_by".to_owned(), serde_json::json!(["shape_001"])),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#1d4ed8".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_000.png".to_owned()),
+                    amodal_mask: Some("masks/amodal_shape_000.png".to_owned()),
+                },
+                ShapeTruth {
+                    shape_id: "shape_001".to_owned(),
+                    kind: "polygon".to_owned(),
+                    expected_strategy: "foreground-polygon-layer".to_owned(),
+                    params: [
+                        (
+                            "point_count".to_owned(),
+                            serde_json::json!(self.foreground_polygon_on_ellipse_point_count()),
+                        ),
                         ("layer_index".to_owned(), serde_json::json!(1)),
                         ("z_order".to_owned(), serde_json::json!(1)),
                     ]
@@ -3743,6 +3858,8 @@ impl PrimitiveFixtureSpec {
             vec!["rectangle".to_owned(), "circle".to_owned()]
         } else if self.primitive_kind == "foreground_circle_on_ellipse" {
             vec!["ellipse".to_owned(), "circle".to_owned()]
+        } else if self.primitive_kind == "foreground_ellipse_on_ellipse" {
+            vec!["ellipse".to_owned(), "ellipse".to_owned()]
         } else if self.primitive_kind == "foreground_circle_on_circle" {
             vec!["circle".to_owned(), "circle".to_owned()]
         } else if self.primitive_kind == "foreground_rectangle_on_rectangle"
@@ -3751,7 +3868,9 @@ impl PrimitiveFixtureSpec {
             vec!["rectangle".to_owned(), "rectangle".to_owned()]
         } else if self.primitive_kind == "foreground_rectangle_on_ellipse" {
             vec!["ellipse".to_owned(), "rectangle".to_owned()]
-        } else if self.primitive_kind == "foreground_triangle_on_ellipse" {
+        } else if self.primitive_kind == "foreground_triangle_on_ellipse"
+            || self.primitive_kind == "foreground_polygon_on_ellipse"
+        {
             vec!["ellipse".to_owned(), "polygon".to_owned()]
         } else if self.primitive_kind == "foreground_rectangle_on_circle" {
             vec!["circle".to_owned(), "rectangle".to_owned()]
@@ -4000,6 +4119,24 @@ impl PrimitiveFixtureSpec {
 
     fn foreground_irregular_polygon_point_count(&self) -> usize {
         self.foreground_irregular_polygon_points()
+            .map(|points| points.split_whitespace().count())
+            .unwrap_or(0)
+    }
+
+    fn foreground_polygon_on_ellipse_points(&self) -> Option<&'static str> {
+        match self.fixture_id {
+            "layer-foreground-pentagon-on-ellipse" => {
+                Some("256,168 332,226 303,324 209,324 180,226")
+            }
+            "layer-foreground-star-on-ellipse" => Some(
+                "256,168 283,231 352,232 298,275 316,344 256,307 196,344 214,275 160,232 229,231",
+            ),
+            _ => None,
+        }
+    }
+
+    fn foreground_polygon_on_ellipse_point_count(&self) -> usize {
+        self.foreground_polygon_on_ellipse_points()
             .map(|points| points.split_whitespace().count())
             .unwrap_or(0)
     }
@@ -4265,9 +4402,11 @@ impl PrimitiveFixtureSpec {
         if self.primitive_kind == "foreground_circle_on_rectangle"
             || self.primitive_kind == "foreground_circle_on_white_rectangle"
             || self.primitive_kind == "foreground_circle_on_ellipse"
+            || self.primitive_kind == "foreground_ellipse_on_ellipse"
             || self.primitive_kind == "foreground_circle_on_circle"
             || self.primitive_kind == "foreground_rectangle_on_ellipse"
             || self.primitive_kind == "foreground_triangle_on_ellipse"
+            || self.primitive_kind == "foreground_polygon_on_ellipse"
             || self.primitive_kind == "foreground_rectangle_on_circle"
             || self.primitive_kind == "foreground_ellipse_on_rectangle"
             || self.primitive_kind == "foreground_ellipse_on_circle"
@@ -4302,9 +4441,11 @@ impl PrimitiveFixtureSpec {
         } else if self.primitive_kind == "foreground_circle_on_rectangle"
             || self.primitive_kind == "foreground_circle_on_white_rectangle"
             || self.primitive_kind == "foreground_circle_on_ellipse"
+            || self.primitive_kind == "foreground_ellipse_on_ellipse"
             || self.primitive_kind == "foreground_circle_on_circle"
             || self.primitive_kind == "foreground_rectangle_on_ellipse"
             || self.primitive_kind == "foreground_triangle_on_ellipse"
+            || self.primitive_kind == "foreground_polygon_on_ellipse"
             || self.primitive_kind == "foreground_rectangle_on_circle"
             || self.primitive_kind == "foreground_ellipse_on_rectangle"
             || self.primitive_kind == "foreground_ellipse_on_circle"
@@ -4660,6 +4801,45 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             family: "layer_foreground",
             svg_body: r##"  <ellipse id="shape_000" cx="256" cy="256" rx="160" ry="104" fill="#1d4ed8"/>
   <polygon id="shape_001" points="256,168 300,336 212,336" fill="#f97316"/>"##,
+            palette: &["#1d4ed8", "#f97316"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-foreground-ellipse-on-ellipse",
+            title: "Foreground Ellipse on Ellipse Layer",
+            primitive_kind: "foreground_ellipse_on_ellipse",
+            family: "layer_foreground",
+            svg_body: r##"  <ellipse id="shape_000" cx="256" cy="256" rx="160" ry="104" fill="#1d4ed8"/>
+  <ellipse id="shape_001" cx="304" cy="252" rx="72" ry="44" fill="#f97316"/>"##,
+            palette: &["#1d4ed8", "#f97316"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-foreground-pentagon-on-ellipse",
+            title: "Foreground Pentagon on Ellipse Layer",
+            primitive_kind: "foreground_polygon_on_ellipse",
+            family: "layer_foreground",
+            svg_body: r##"  <ellipse id="shape_000" cx="256" cy="256" rx="160" ry="104" fill="#1d4ed8"/>
+  <polygon id="shape_001" points="256,168 332,226 303,324 209,324 180,226" fill="#f97316"/>"##,
+            palette: &["#1d4ed8", "#f97316"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-foreground-star-on-ellipse",
+            title: "Foreground Star on Ellipse Layer",
+            primitive_kind: "foreground_polygon_on_ellipse",
+            family: "layer_foreground",
+            svg_body: r##"  <ellipse id="shape_000" cx="256" cy="256" rx="160" ry="104" fill="#1d4ed8"/>
+  <polygon id="shape_001" points="256,168 283,231 352,232 298,275 316,344 256,307 196,344 214,275 160,232 229,231" fill="#f97316"/>"##,
             palette: &["#1d4ed8", "#f97316"],
             fill: None,
             stroke: None,
@@ -6935,7 +7115,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 172);
+        assert_eq!(summary.fixture_count, 175);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
