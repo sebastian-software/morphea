@@ -106,11 +106,25 @@ Implementation:
 - Emit a `LayerMaskBundle` with visible segments, uncertainty, ignored background, palette assignment, and artifact-risk overlays.
 - Add `CorrectionOperation` as an operation log, without UI.
 
+Logo raster normalization is part of this milestone, not an external
+preprocessing script. The Rust core should provide a library-internal
+normalizer for vector-like logo/icon rasters that preserves input resolution by
+default, uses an optional configurable max-size limit only for performance, and
+does not blindly reduce every input to the committed Golden fixture sizes. It
+should infer dominant colors dynamically in a perceptual color space, classify
+antialias and near-boundary pixels as coverage evidence rather than new
+foreground colors, clean small noise components independent of background
+color, and treat border-derived background candidates as evidence rather than a
+global rule that removes white or any other color. The normalizer may use a
+safety cap for palette candidates, but it must not hard-code a target such as
+eight colors.
+
 Acceptance:
 
 - Clean Golden fixtures produce stable masks and overlays.
 - Reports include visible segment IoU where ground truth exists.
 - Segment and overlay artifacts are deterministic across repeated runs.
+- Logo-like rasters with thousands of antialias, shadow, or compression colors produce a compact normalized mask bundle without losing intended small details or treating real white geometry as background.
 
 ## Milestone M3: Baseline Shape Vectorizer
 
@@ -242,7 +256,9 @@ Effort: L. Risk: Medium. Type: Productization and robustness.
 Goal: stay reliable on degraded inputs once high-quality fixtures are stable.
 
 - Add low-resolution, compression, blur/noise, and palette degradation tiers.
+- Add AI-generated and real-like small-palette logo raster experiments as robustness evidence before promoting any such images to Golden fixtures.
 - Degraded fixtures produce reasonable confidence, fallback, or review behavior, while clean high-quality fixtures remain strict quality gates.
+- Gate normalized logo-raster output with strict render comparison against the normalized input plus path/node budgets, while keeping comparison against the raw input as an informative diagnostic.
 
 ### M7b: Deferred Materials
 
@@ -271,8 +287,16 @@ Primary CLI commands:
 - `morphea eval`
 - `morphea analyze`
 - `morphea vectorize`
+- Optional analyze/vectorize controls for logo-raster normalization, such as `--normalize-raster logo`, should route through the Rust core rather than shelling out to image tools.
 - `morphea demo html`
 - `morphea test deterministic`
+
+Reports that use raster normalization should record the detected palette
+candidates, cluster count, background candidate, denoise statistics,
+antialias/boundary coverage, input resolution, and whether any performance
+scaling was applied. Normalized rasters and masks are review artifacts under
+`target/` or smoke outputs; they do not replace the original input raster in a
+fixture bundle.
 
 Primary committed fixture layout:
 
@@ -293,6 +317,7 @@ Primary report and model types:
 - `SceneGraph`
 - `CorrectionOperation`
 - `ExportProfile`
+- `RasterNormalizer` or an equivalent core model for normalized raster evidence and provenance.
 
 ## Test and CI Plan
 
@@ -310,6 +335,7 @@ Quality gates must include:
 - topology metrics
 - primitive and transformed-primitive recovery
 - node and path limits
+- normalized-logo render parity and path/node budgets
 - stroke metrics
 - grouping quality
 - export-profile render parity
@@ -318,7 +344,8 @@ Quality gates must include:
 
 - Implementation starts with fixtures and evaluation, not immediate vectorization.
 - Working language is English for durable artifacts.
-- Clean `512x512` and `256x256` inputs define the early quality bar.
+- Clean `512x512` and `256x256` synthetic Golden inputs define the early fixture quality bar, but arbitrary high-resolution logo inputs should not be downscaled unless a configured performance limit requires it.
 - `resvg` is the canonical renderer for MVP evaluation.
 - Low-resolution ambiguity, photos, broad/freeform gradients, broad shadows, and texture-like material effects are later robustness phases.
+- Palette reduction is segmentation evidence, not a final export-only step; dynamic palette inference and denoise should happen before mask extraction when the logo-raster normalizer is enabled.
 - Commits should remain small and use Conventional Commits.

@@ -4176,6 +4176,9 @@ impl PrimitiveFixtureSpec {
     }
 
     fn group_truths(&self) -> Vec<GroupTruth> {
+        if self.family == "synthetic-logo" {
+            return self.synthetic_logo_group_truths();
+        }
         if self.primitive_kind == "icon_wordmark_mark" {
             return vec![
                 GroupTruth {
@@ -4239,6 +4242,18 @@ impl PrimitiveFixtureSpec {
                     .map(|index| format!("shape_{index:03}"))
                     .collect(),
                 kind: "same_color_repetition".to_owned(),
+                metadata: Metadata::new(),
+            }];
+        }
+        vec![]
+    }
+
+    fn synthetic_logo_group_truths(&self) -> Vec<GroupTruth> {
+        if self.primitive_kind == "icon_wordmark_mark" {
+            return vec![GroupTruth {
+                group_id: "group_000".to_owned(),
+                children: vec!["shape_000".to_owned()],
+                kind: "icon_group".to_owned(),
                 metadata: Metadata::new(),
             }];
         }
@@ -4666,6 +4681,8 @@ impl PrimitiveFixtureSpec {
             0.39
         } else if self.fixture_id == "degradation-blur-ellipse" {
             0.271
+        } else if self.family == "synthetic-logo" {
+            0.31
         } else if self.background().is_some() {
             0.36
         } else {
@@ -6776,6 +6793,100 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "logotype-nova-bau-segments",
+            title: "Synthetic Logotype Nova Bau Segments",
+            primitive_kind: "lettering_like_mark",
+            family: "synthetic-logo",
+            svg_body: r##"  <rect id="shape_000" x="64" y="184" width="18" height="144" fill="#24292f"/>
+  <rect id="shape_001" x="94" y="196" width="18" height="120" fill="#24292f"/>
+  <rect id="shape_002" x="124" y="184" width="18" height="144" fill="#24292f"/>
+  <rect id="shape_003" x="174" y="184" width="74" height="18" fill="#24292f"/>
+  <rect id="shape_004" x="164" y="216" width="18" height="80" fill="#24292f"/>
+  <rect id="shape_005" x="240" y="216" width="18" height="80" fill="#24292f"/>
+  <rect id="shape_006" x="174" y="310" width="74" height="18" fill="#24292f"/>
+  <rect id="shape_007" x="286" y="184" width="18" height="104" fill="#24292f"/>
+  <rect id="shape_008" x="320" y="224" width="18" height="104" fill="#24292f"/>
+  <rect id="shape_009" x="374" y="184" width="18" height="144" fill="#24292f"/>
+  <rect id="shape_010" x="426" y="184" width="18" height="144" fill="#24292f"/>
+  <rect id="shape_011" x="396" y="184" width="28" height="18" fill="#24292f"/>
+  <rect id="shape_012" x="396" y="252" width="28" height="18" fill="#24292f"/>"##,
+            palette: &["#24292f"],
+            fill: None,
+            stroke: None,
+            connected_components: 13,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "logotype-hafen-werk-segments",
+            title: "Synthetic Logotype Hafen Werk Segments",
+            primitive_kind: "lettering_like_mark",
+            family: "synthetic-logo",
+            svg_body: r##"  <rect id="shape_000" x="56" y="176" width="18" height="152" fill="#12343b"/>
+  <rect id="shape_001" x="112" y="176" width="18" height="152" fill="#12343b"/>
+  <rect id="shape_002" x="82" y="244" width="22" height="18" fill="#12343b"/>
+  <rect id="shape_003" x="158" y="176" width="18" height="152" fill="#12343b"/>
+  <rect id="shape_004" x="210" y="176" width="18" height="152" fill="#12343b"/>
+  <rect id="shape_005" x="180" y="176" width="28" height="18" fill="#12343b"/>
+  <rect id="shape_006" x="180" y="244" width="28" height="18" fill="#12343b"/>
+  <rect id="shape_007" x="256" y="176" width="18" height="152" fill="#12343b"/>
+  <rect id="shape_008" x="286" y="176" width="70" height="18" fill="#12343b"/>
+  <rect id="shape_009" x="286" y="244" width="52" height="18" fill="#12343b"/>
+  <rect id="shape_010" x="286" y="310" width="70" height="18" fill="#12343b"/>
+  <rect id="shape_011" x="384" y="176" width="18" height="152" fill="#12343b"/>
+  <rect id="shape_012" x="414" y="194" width="18" height="116" fill="#12343b"/>
+  <rect id="shape_013" x="444" y="176" width="18" height="152" fill="#12343b"/>"##,
+            palette: &["#12343b"],
+            fill: None,
+            stroke: None,
+            connected_components: 14,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "logo-mira-dental-icon-wordmark",
+            title: "Synthetic Logo Mira Dental Icon Wordmark",
+            primitive_kind: "icon_wordmark_mark",
+            family: "synthetic-logo",
+            svg_body: r##"  <circle id="shape_000" cx="84" cy="256" r="42" fill="#0e7490"/>
+  <rect id="shape_001" x="156" y="184" width="18" height="144" fill="#172033"/>
+  <rect id="shape_002" x="190" y="208" width="18" height="96" fill="#172033"/>
+  <rect id="shape_003" x="224" y="184" width="18" height="144" fill="#172033"/>
+  <rect id="shape_004" x="278" y="184" width="18" height="144" fill="#172033"/>
+  <rect id="shape_005" x="312" y="184" width="56" height="18" fill="#172033"/>
+  <rect id="shape_006" x="312" y="246" width="44" height="18" fill="#172033"/>
+  <rect id="shape_007" x="396" y="184" width="18" height="144" fill="#172033"/>
+  <rect id="shape_008" x="448" y="184" width="18" height="144" fill="#172033"/>
+  <rect id="shape_009" x="420" y="184" width="26" height="18" fill="#172033"/>
+  <rect id="shape_010" x="420" y="252" width="26" height="18" fill="#172033"/>"##,
+            palette: &["#0e7490", "#172033"],
+            fill: None,
+            stroke: None,
+            connected_components: 11,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "logo-atelier-arc-icon-wordmark",
+            title: "Synthetic Logo Atelier Arc Icon Wordmark",
+            primitive_kind: "icon_wordmark_mark",
+            family: "synthetic-logo",
+            svg_body: r##"  <circle id="shape_000" cx="92" cy="256" r="44" fill="#7c2d12"/>
+  <rect id="shape_001" x="164" y="184" width="18" height="144" fill="#1f2937"/>
+  <rect id="shape_002" x="216" y="184" width="18" height="144" fill="#1f2937"/>
+  <rect id="shape_003" x="186" y="184" width="28" height="18" fill="#1f2937"/>
+  <rect id="shape_004" x="186" y="252" width="28" height="18" fill="#1f2937"/>
+  <rect id="shape_005" x="270" y="184" width="18" height="144" fill="#1f2937"/>
+  <rect id="shape_006" x="300" y="184" width="60" height="18" fill="#1f2937"/>
+  <rect id="shape_007" x="300" y="246" width="44" height="18" fill="#1f2937"/>
+  <rect id="shape_008" x="390" y="184" width="18" height="144" fill="#1f2937"/>
+  <rect id="shape_009" x="442" y="184" width="18" height="144" fill="#1f2937"/>
+  <rect id="shape_010" x="412" y="184" width="28" height="18" fill="#1f2937"/>
+  <rect id="shape_011" x="412" y="310" width="28" height="18" fill="#1f2937"/>"##,
+            palette: &["#7c2d12", "#1f2937"],
+            fill: None,
+            stroke: None,
+            connected_components: 12,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "primitive-circle-solid",
             title: "Solid Circle",
             primitive_kind: "circle",
@@ -7736,7 +7847,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 193);
+        assert_eq!(summary.fixture_count, 197);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());

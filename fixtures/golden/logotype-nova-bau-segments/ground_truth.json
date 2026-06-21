@@ -1,0 +1,123 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "logotype-nova-bau-segments",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#24292f"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#24292f",
+      "visible_mask": "masks/visible_shape_000.png"
+    },
+    {
+      "shape_id": "shape_001",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#24292f",
+      "visible_mask": "masks/visible_shape_001.png"
+    },
+    {
+      "shape_id": "shape_002",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#24292f",
+      "visible_mask": "masks/visible_shape_002.png"
+    },
+    {
+      "shape_id": "shape_003",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#24292f",
+      "visible_mask": "masks/visible_shape_003.png"
+    },
+    {
+      "shape_id": "shape_004",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#24292f",
+      "visible_mask": "masks/visible_shape_004.png"
+    },
+    {
+      "shape_id": "shape_005",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#24292f",
+      "visible_mask": "masks/visible_shape_005.png"
+    },
+    {
+      "shape_id": "shape_006",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#24292f",
+      "visible_mask": "masks/visible_shape_006.png"
+    },
+    {
+      "shape_id": "shape_007",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#24292f",
+      "visible_mask": "masks/visible_shape_007.png"
+    },
+    {
+      "shape_id": "shape_008",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#24292f",
+      "visible_mask": "masks/visible_shape_008.png"
+    },
+    {
+      "shape_id": "shape_009",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#24292f",
+      "visible_mask": "masks/visible_shape_009.png"
+    },
+    {
+      "shape_id": "shape_010",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#24292f",
+      "visible_mask": "masks/visible_shape_010.png"
+    },
+    {
+      "shape_id": "shape_011",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#24292f",
+      "visible_mask": "masks/visible_shape_011.png"
+    },
+    {
+      "shape_id": "shape_012",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#24292f",
+      "visible_mask": "masks/visible_shape_012.png"
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 13,
+    "holes": 0
+  },
+  "metadata": {}
+}
