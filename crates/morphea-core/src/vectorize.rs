@@ -3359,7 +3359,7 @@ fn polygon_components_vectorization(
 fn polygon_instance_exportable(polygons: &[Vec<Point>]) -> bool {
     polygons.len() > 1
         && polygons_share_relative_shape(polygons)
-        && uniform_polygon_spacing(polygons).is_some()
+        && polygon_repetition_layout(polygons).is_some()
 }
 
 fn polygon_instance_elements(fill: [u8; 4], polygons: &[Vec<Point>], symbol_id: &str) -> String {
@@ -3419,7 +3419,7 @@ fn annotate_polygon_repetition_group(group: &mut SceneGroup, polygons: &[Vec<Poi
         return;
     };
     let uniform_shape = polygons_share_relative_shape(polygons);
-    let spacing = uniform_polygon_spacing(polygons);
+    let spacing = polygon_repetition_layout(polygons);
     let instance_candidate = uniform_shape && spacing.is_some() && polygons.len() > 1;
 
     group.metadata.insert(
@@ -3437,21 +3437,7 @@ fn annotate_polygon_repetition_group(group: &mut SceneGroup, polygons: &[Vec<Poi
         .metadata
         .insert("uniform_size".to_owned(), serde_json::json!(uniform_shape));
 
-    if let Some((dx, dy)) = spacing {
-        group
-            .metadata
-            .insert("uniform_spacing".to_owned(), serde_json::json!(true));
-        group
-            .metadata
-            .insert("spacing_dx".to_owned(), serde_json::json!(dx));
-        group
-            .metadata
-            .insert("spacing_dy".to_owned(), serde_json::json!(dy));
-    } else {
-        group
-            .metadata
-            .insert("uniform_spacing".to_owned(), serde_json::json!(false));
-    }
+    annotate_repetition_spacing(group, spacing);
 }
 
 fn annotate_instance_export(group: &mut SceneGroup, symbol_id: &str) {
@@ -5778,6 +5764,18 @@ fn ellipse_repetition_layout(ellipses: &[Ellipse]) -> Option<RepetitionSpacing> 
         })
 }
 
+fn polygon_repetition_layout(polygons: &[Vec<Point>]) -> Option<RepetitionSpacing> {
+    uniform_polygon_spacing(polygons)
+        .map(|(dx, dy)| RepetitionSpacing::Linear { dx, dy })
+        .or_else(|| {
+            let points = polygon_origins(polygons)?
+                .into_iter()
+                .map(|(x, y)| (i64::from(x), i64::from(y)))
+                .collect::<Vec<_>>();
+            uniform_grid_spacing(&points)
+        })
+}
+
 fn uniform_spacing(rects: &[Rect]) -> Option<(i64, i64)> {
     if rects.len() < 2 {
         return None;
@@ -6014,10 +6012,7 @@ fn uniform_polygon_spacing(polygons: &[Vec<Point>]) -> Option<(i64, i64)> {
         return None;
     }
 
-    let origins = polygons
-        .iter()
-        .map(|polygon| polygon_bounds(polygon).map(|bounds| (bounds.x, bounds.y)))
-        .collect::<Option<Vec<_>>>()?;
+    let origins = polygon_origins(polygons)?;
     let first = origins[0];
     let second = origins[1];
     let dx = i64::from(second.0) - i64::from(first.0);
@@ -6030,6 +6025,13 @@ fn uniform_polygon_spacing(polygons: &[Vec<Point>]) -> Option<(i64, i64)> {
                 && i64::from(pair[1].1) - i64::from(pair[0].1) == dy
         })
         .then_some((dx, dy))
+}
+
+fn polygon_origins(polygons: &[Vec<Point>]) -> Option<Vec<(u32, u32)>> {
+    polygons
+        .iter()
+        .map(|polygon| polygon_bounds(polygon).map(|bounds| (bounds.x, bounds.y)))
+        .collect()
 }
 
 fn detect_lettering_counter_components(
@@ -10158,6 +10160,10 @@ mod tests {
             vectorization.scene_graph.groups[0].metadata["symbol_element"],
             true
         );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["spacing_kind"],
+            "linear"
+        );
         assert!(
             vectorization
                 .svg
@@ -10236,6 +10242,10 @@ mod tests {
             vectorization.scene_graph.groups[0].metadata["symbol_element"],
             true
         );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["spacing_kind"],
+            "linear"
+        );
         assert!(
             vectorization
                 .svg
@@ -10246,6 +10256,180 @@ mod tests {
                 .svg
                 .contains("<use href=\"#symbol_polygon_000\"")
         );
+    }
+
+    #[test]
+    fn triangle_grid_repetition_exports_polygon_instances() {
+        let triangles = vec![
+            vec![
+                Point { x: 80, y: 224 },
+                Point { x: 128, y: 80 },
+                Point { x: 176, y: 224 },
+            ],
+            vec![
+                Point { x: 208, y: 224 },
+                Point { x: 256, y: 80 },
+                Point { x: 304, y: 224 },
+            ],
+            vec![
+                Point { x: 336, y: 224 },
+                Point { x: 384, y: 80 },
+                Point { x: 432, y: 224 },
+            ],
+            vec![
+                Point { x: 80, y: 432 },
+                Point { x: 128, y: 288 },
+                Point { x: 176, y: 432 },
+            ],
+            vec![
+                Point { x: 208, y: 432 },
+                Point { x: 256, y: 288 },
+                Point { x: 304, y: 432 },
+            ],
+            vec![
+                Point { x: 336, y: 432 },
+                Point { x: 384, y: 288 },
+                Point { x: 432, y: 432 },
+            ],
+        ];
+
+        assert_polygon_grid_instances(&triangles, 3, 3, 2);
+    }
+
+    #[test]
+    fn hexagon_grid_repetition_exports_polygon_instances() {
+        let hexagons = vec![
+            vec![
+                Point { x: 128, y: 92 },
+                Point { x: 176, y: 120 },
+                Point { x: 176, y: 176 },
+                Point { x: 128, y: 204 },
+                Point { x: 80, y: 176 },
+                Point { x: 80, y: 120 },
+            ],
+            vec![
+                Point { x: 256, y: 92 },
+                Point { x: 304, y: 120 },
+                Point { x: 304, y: 176 },
+                Point { x: 256, y: 204 },
+                Point { x: 208, y: 176 },
+                Point { x: 208, y: 120 },
+            ],
+            vec![
+                Point { x: 384, y: 92 },
+                Point { x: 432, y: 120 },
+                Point { x: 432, y: 176 },
+                Point { x: 384, y: 204 },
+                Point { x: 336, y: 176 },
+                Point { x: 336, y: 120 },
+            ],
+            vec![
+                Point { x: 128, y: 300 },
+                Point { x: 176, y: 328 },
+                Point { x: 176, y: 384 },
+                Point { x: 128, y: 412 },
+                Point { x: 80, y: 384 },
+                Point { x: 80, y: 328 },
+            ],
+            vec![
+                Point { x: 256, y: 300 },
+                Point { x: 304, y: 328 },
+                Point { x: 304, y: 384 },
+                Point { x: 256, y: 412 },
+                Point { x: 208, y: 384 },
+                Point { x: 208, y: 328 },
+            ],
+            vec![
+                Point { x: 384, y: 300 },
+                Point { x: 432, y: 328 },
+                Point { x: 432, y: 384 },
+                Point { x: 384, y: 412 },
+                Point { x: 336, y: 384 },
+                Point { x: 336, y: 328 },
+            ],
+        ];
+
+        assert_polygon_grid_instances(&hexagons, 6, 3, 2);
+    }
+
+    #[test]
+    fn star_grid_repetition_exports_polygon_instances() {
+        let stars = vec![
+            vec![
+                Point { x: 176, y: 48 },
+                Point { x: 194, y: 96 },
+                Point { x: 248, y: 97 },
+                Point { x: 205, y: 128 },
+                Point { x: 220, y: 176 },
+                Point { x: 176, y: 147 },
+                Point { x: 132, y: 176 },
+                Point { x: 147, y: 128 },
+                Point { x: 104, y: 97 },
+                Point { x: 158, y: 96 },
+            ],
+            vec![
+                Point { x: 336, y: 48 },
+                Point { x: 354, y: 96 },
+                Point { x: 408, y: 97 },
+                Point { x: 365, y: 128 },
+                Point { x: 380, y: 176 },
+                Point { x: 336, y: 147 },
+                Point { x: 292, y: 176 },
+                Point { x: 307, y: 128 },
+                Point { x: 264, y: 97 },
+                Point { x: 318, y: 96 },
+            ],
+            vec![
+                Point { x: 176, y: 192 },
+                Point { x: 194, y: 240 },
+                Point { x: 248, y: 241 },
+                Point { x: 205, y: 272 },
+                Point { x: 220, y: 320 },
+                Point { x: 176, y: 291 },
+                Point { x: 132, y: 320 },
+                Point { x: 147, y: 272 },
+                Point { x: 104, y: 241 },
+                Point { x: 158, y: 240 },
+            ],
+            vec![
+                Point { x: 336, y: 192 },
+                Point { x: 354, y: 240 },
+                Point { x: 408, y: 241 },
+                Point { x: 365, y: 272 },
+                Point { x: 380, y: 320 },
+                Point { x: 336, y: 291 },
+                Point { x: 292, y: 320 },
+                Point { x: 307, y: 272 },
+                Point { x: 264, y: 241 },
+                Point { x: 318, y: 240 },
+            ],
+            vec![
+                Point { x: 176, y: 336 },
+                Point { x: 194, y: 384 },
+                Point { x: 248, y: 385 },
+                Point { x: 205, y: 416 },
+                Point { x: 220, y: 464 },
+                Point { x: 176, y: 435 },
+                Point { x: 132, y: 464 },
+                Point { x: 147, y: 416 },
+                Point { x: 104, y: 385 },
+                Point { x: 158, y: 384 },
+            ],
+            vec![
+                Point { x: 336, y: 336 },
+                Point { x: 354, y: 384 },
+                Point { x: 408, y: 385 },
+                Point { x: 365, y: 416 },
+                Point { x: 380, y: 464 },
+                Point { x: 336, y: 435 },
+                Point { x: 292, y: 464 },
+                Point { x: 307, y: 416 },
+                Point { x: 264, y: 385 },
+                Point { x: 318, y: 384 },
+            ],
+        ];
+
+        assert_polygon_grid_instances(&stars, 10, 2, 3);
     }
 
     #[test]
@@ -14715,6 +14899,77 @@ mod tests {
             }
         }
         raw
+    }
+
+    fn assert_polygon_grid_instances(
+        polygons: &[Vec<Point>],
+        expected_point_count: usize,
+        expected_columns: usize,
+        expected_rows: usize,
+    ) {
+        let width = 512;
+        let height = 512;
+        let mask = rasterize_polygons_mask(width, height, polygons);
+        let detected = detect_polygon_components(&mask, width, height).unwrap();
+        let vectorization =
+            polygon_components_vectorization(width, height, [9, 105, 218, 255], &detected);
+
+        assert_eq!(detected.len(), 6);
+        assert!(
+            vectorization
+                .scene_graph
+                .nodes
+                .iter()
+                .all(|node| node.metadata["point_count"] == serde_json::json!(expected_point_count))
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["relationship"],
+            "same_color_repetition"
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["instance_candidate"],
+            true
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["spacing_kind"],
+            "grid"
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["grid_columns"],
+            expected_columns
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["grid_rows"],
+            expected_rows
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["export_strategy"],
+            "svg_symbol_use_instances"
+        );
+        assert!(
+            vectorization
+                .svg
+                .contains("<symbol id=\"symbol_polygon_000\"")
+        );
+        assert!(
+            vectorization
+                .svg
+                .contains("<use href=\"#symbol_polygon_000\"")
+        );
+    }
+
+    fn rasterize_polygons_mask(width: u32, height: u32, polygons: &[Vec<Point>]) -> Vec<u8> {
+        polygons
+            .iter()
+            .fold(vec![0; (width * height) as usize], |mut mask, polygon| {
+                let component = rasterize_polygon_mask(width, height, polygon);
+                for (target, value) in mask.iter_mut().zip(component) {
+                    if value != 0 {
+                        *target = value;
+                    }
+                }
+                mask
+            })
     }
 
     fn rasterize_polygon_mask(width: u32, height: u32, polygon: &[Point]) -> Vec<u8> {

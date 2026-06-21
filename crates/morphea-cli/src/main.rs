@@ -3553,6 +3553,7 @@ fn scaled_min_visible_iou_for_fixture(
             fixture_id,
             "mark-same-color-repeat-stars"
                 | "mark-same-color-repeat-stars-vertical"
+                | "mark-same-color-repeat-stars-grid"
                 | "mark-same-color-nonuniform-repeat-stars"
         )
     {
@@ -9148,6 +9149,7 @@ fn scaled_pixel_error_gate_for_fixture(
         "layer-foreground-star-on-rectangle"
             | "layer-foreground-offset-star-on-rectangle"
             | "layer-foreground-star-on-circle"
+            | "mark-same-color-repeat-stars-grid"
     ) {
         scaled * 1.25
     } else if fixture_id == "stroke-polyline-freeform-round-join-fallback" {
@@ -14206,6 +14208,15 @@ mod tests {
             ),
             0.006
         );
+        assert_eq!(
+            scaled_pixel_error_gate_for_fixture(
+                0.001,
+                256,
+                "mark",
+                "mark-same-color-repeat-stars-grid"
+            ),
+            0.0025
+        );
     }
 
     #[test]
@@ -14391,6 +14402,15 @@ mod tests {
         );
         assert_eq!(
             scaled_min_visible_iou_for_fixture(0.99, 256, "mark", "mark-same-color-repeat-stars"),
+            0.95
+        );
+        assert_eq!(
+            scaled_min_visible_iou_for_fixture(
+                0.99,
+                256,
+                "mark",
+                "mark-same-color-repeat-stars-grid"
+            ),
             0.95
         );
     }

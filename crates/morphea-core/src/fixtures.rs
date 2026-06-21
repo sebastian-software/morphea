@@ -5969,6 +5969,25 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "mark-same-color-repeat-triangles-grid",
+            title: "Grid Same-Color Repeated Triangles",
+            primitive_kind: "multi_shape_polygon_mark",
+            family: "mark",
+            svg_body: r##"  <polygon id="shape_000" points="80,224 128,80 176,224" fill="#0969da"/>
+  <polygon id="shape_001" points="208,224 256,80 304,224" fill="#0969da"/>
+  <polygon id="shape_002" points="336,224 384,80 432,224" fill="#0969da"/>
+  <polygon id="shape_003" points="80,432 128,288 176,432" fill="#0969da"/>
+  <polygon id="shape_004" points="208,432 256,288 304,432" fill="#0969da"/>
+  <polygon id="shape_005" points="336,432 384,288 432,432" fill="#0969da"/>"##,
+            palette: &[
+                "#0969da", "#0969da", "#0969da", "#0969da", "#0969da", "#0969da",
+            ],
+            fill: None,
+            stroke: None,
+            connected_components: 6,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "mark-same-color-repeat-dots-vertical",
             title: "Vertical Same-Color Repeated Dots",
             primitive_kind: "multi_shape_circle_mark",
@@ -6025,6 +6044,25 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "mark-same-color-repeat-hexagons-grid",
+            title: "Grid Same-Color Repeated Hexagons",
+            primitive_kind: "multi_shape_polygon_mark",
+            family: "mark",
+            svg_body: r##"  <polygon id="shape_000" points="128,92 176,120 176,176 128,204 80,176 80,120" fill="#0969da"/>
+  <polygon id="shape_001" points="256,92 304,120 304,176 256,204 208,176 208,120" fill="#0969da"/>
+  <polygon id="shape_002" points="384,92 432,120 432,176 384,204 336,176 336,120" fill="#0969da"/>
+  <polygon id="shape_003" points="128,300 176,328 176,384 128,412 80,384 80,328" fill="#0969da"/>
+  <polygon id="shape_004" points="256,300 304,328 304,384 256,412 208,384 208,328" fill="#0969da"/>
+  <polygon id="shape_005" points="384,300 432,328 432,384 384,412 336,384 336,328" fill="#0969da"/>"##,
+            palette: &[
+                "#0969da", "#0969da", "#0969da", "#0969da", "#0969da", "#0969da",
+            ],
+            fill: None,
+            stroke: None,
+            connected_components: 6,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "mark-same-color-repeat-pentagons",
             title: "Same-Color Repeated Pentagons",
             primitive_kind: "multi_shape_polygon_mark",
@@ -6077,6 +6115,25 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             fill: None,
             stroke: None,
             connected_components: 2,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "mark-same-color-repeat-stars-grid",
+            title: "Grid Same-Color Repeated Stars",
+            primitive_kind: "multi_shape_polygon_mark",
+            family: "mark",
+            svg_body: r##"  <polygon id="shape_000" points="176,48 194,96 248,97 205,128 220,176 176,147 132,176 147,128 104,97 158,96" fill="#0969da"/>
+  <polygon id="shape_001" points="336,48 354,96 408,97 365,128 380,176 336,147 292,176 307,128 264,97 318,96" fill="#0969da"/>
+  <polygon id="shape_002" points="176,192 194,240 248,241 205,272 220,320 176,291 132,320 147,272 104,241 158,240" fill="#0969da"/>
+  <polygon id="shape_003" points="336,192 354,240 408,241 365,272 380,320 336,291 292,320 307,272 264,241 318,240" fill="#0969da"/>
+  <polygon id="shape_004" points="176,336 194,384 248,385 205,416 220,464 176,435 132,464 147,416 104,385 158,384" fill="#0969da"/>
+  <polygon id="shape_005" points="336,336 354,384 408,385 365,416 380,464 336,435 292,464 307,416 264,385 318,384" fill="#0969da"/>"##,
+            palette: &[
+                "#0969da", "#0969da", "#0969da", "#0969da", "#0969da", "#0969da",
+            ],
+            fill: None,
+            stroke: None,
+            connected_components: 6,
             holes: 0,
         },
         &PrimitiveFixtureSpec {
@@ -7460,7 +7517,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 185);
+        assert_eq!(summary.fixture_count, 188);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
