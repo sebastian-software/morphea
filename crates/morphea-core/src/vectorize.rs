@@ -5485,15 +5485,16 @@ fn detect_miter_join_polyline_stroke(
     width: u32,
     height: u32,
 ) -> Option<PolylineStroke> {
-    best_miter_join_polyline_stroke(mask, width, height)
-        .and_then(|(stroke, mismatch)| (mismatch <= 0.055).then_some(stroke))
+    best_miter_join_polyline_stroke(mask, width, height).and_then(|(stroke, mismatch, rect)| {
+        (mismatch <= 0.055).then_some(compensate_miter_polyline_stroke_for_export(stroke, rect))
+    })
 }
 
 fn best_miter_join_polyline_stroke(
     mask: &[u8],
     width: u32,
     height: u32,
-) -> Option<(PolylineStroke, f64)> {
+) -> Option<(PolylineStroke, f64, Rect)> {
     let (rect, visible) = visible_bounding_rect(mask, width, height)?;
     if rect.width < 64 || rect.height < 64 {
         return None;
@@ -5520,7 +5521,43 @@ fn best_miter_join_polyline_stroke(
         }
     }
 
-    best
+    best.map(|(stroke, mismatch)| (stroke, mismatch, rect))
+}
+
+fn compensate_miter_polyline_stroke_for_export(
+    mut stroke: PolylineStroke,
+    rect: Rect,
+) -> PolylineStroke {
+    // The binary mask scorer uses a fixed raster tolerance and otherwise
+    // underestimates miter strokes by 1.25px on rendered Golden fixtures.
+    const WIDTH_COMPENSATION: f64 = 1.25;
+    const EPSILON: f64 = 1.0e-6;
+
+    let radius = stroke.width / 2.0;
+    let delta = WIDTH_COMPENSATION / 2.0;
+    let x_min = f64::from(rect.x);
+    let x_max = f64::from(rect.x + rect.width);
+    let y_min = f64::from(rect.y);
+    let y_max = f64::from(rect.y + rect.height);
+    let left_axis = x_min + radius;
+    let right_axis = x_max - radius;
+    let top_axis = y_min + radius;
+    let bottom_axis = y_max - radius;
+
+    for point in &mut stroke.points {
+        if (point.0 - left_axis).abs() <= EPSILON {
+            point.0 += delta;
+        } else if (point.0 - right_axis).abs() <= EPSILON {
+            point.0 -= delta;
+        }
+        if (point.1 - top_axis).abs() <= EPSILON {
+            point.1 += delta;
+        } else if (point.1 - bottom_axis).abs() <= EPSILON {
+            point.1 -= delta;
+        }
+    }
+    stroke.width += WIDTH_COMPENSATION;
+    stroke
 }
 
 fn consider_round_join_polyline_width(
@@ -5709,6 +5746,24 @@ fn miter_join_polyline_template_points(rect: Rect, radius: f64) -> Vec<Vec<(f64,
             (center_x, bottom_axis),
             (center_x, top_axis),
             (x_max, top_axis),
+        ],
+        vec![
+            (left_axis, y_min),
+            (left_axis, bottom_axis),
+            (right_axis, bottom_axis),
+            (right_axis, y_min),
+        ],
+        vec![
+            (left_axis, y_max),
+            (left_axis, top_axis),
+            (right_axis, top_axis),
+            (right_axis, y_max),
+        ],
+        vec![
+            (x_max, top_axis),
+            (left_axis, top_axis),
+            (left_axis, bottom_axis),
+            (x_max, bottom_axis),
         ],
     ]
 }
@@ -10177,17 +10232,60 @@ mod tests {
             linecap: StrokeLineCap::Butt,
             linejoin: StrokeLineJoin::Miter,
         };
+        let u_stroke = PolylineStroke {
+            points: vec![
+                (144.0, 160.0),
+                (144.0, 352.0),
+                (368.0, 352.0),
+                (368.0, 160.0),
+            ],
+            width: 36.0,
+            linecap: StrokeLineCap::Butt,
+            linejoin: StrokeLineJoin::Miter,
+        };
+        let c_stroke = PolylineStroke {
+            points: vec![
+                (368.0, 160.0),
+                (144.0, 160.0),
+                (144.0, 352.0),
+                (368.0, 352.0),
+            ],
+            width: 36.0,
+            linecap: StrokeLineCap::Butt,
+            linejoin: StrokeLineJoin::Miter,
+        };
+        let inverted_u_stroke = PolylineStroke {
+            points: vec![
+                (144.0, 352.0),
+                (144.0, 160.0),
+                (368.0, 160.0),
+                (368.0, 352.0),
+            ],
+            width: 36.0,
+            linecap: StrokeLineCap::Butt,
+            linejoin: StrokeLineJoin::Miter,
+        };
 
-        for (name, stroke) in [("l", &l_stroke), ("step", &step_stroke)] {
+        for (name, stroke) in [
+            ("l", &l_stroke),
+            ("step", &step_stroke),
+            ("u", &u_stroke),
+            ("c", &c_stroke),
+            ("inverted-u", &inverted_u_stroke),
+        ] {
             let mask = polyline_stroke_mask(width, height, stroke);
             let detected = detect_miter_join_polyline_stroke(&mask, width, height)
                 .unwrap_or_else(|| panic!("{name} miter stroke was not detected"));
             assert_eq!(detected.linecap, StrokeLineCap::Butt);
             assert_eq!(detected.linejoin, StrokeLineJoin::Miter);
             assert_eq!(detected.points.len(), stroke.points.len());
-            assert!((detected.width - stroke.width).abs() < 3.0);
             assert!(
-                point_sequence_distance(&detected.points, &stroke.points) <= 2.0,
+                (detected.width - stroke.width).abs() < 0.3,
+                "{name} detected width: {}",
+                detected.width
+            );
+            assert!(
+                point_sequence_distance(&detected.points, &stroke.points) <= 0.2,
                 "{name} detected points: {:?}",
                 detected.points
             );
