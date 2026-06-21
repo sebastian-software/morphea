@@ -407,6 +407,9 @@ struct VectorizeSmokeArgs {
     /// Minimum expected stroke metadata recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
     #[arg(long)]
     min_stroke_detail_recovery: Option<f64>,
+    /// Minimum expected stroke symmetry recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
+    #[arg(long)]
+    min_symmetry_recovery: Option<f64>,
     /// Minimum expected cutout/hole recovery ratio. Defaults to 1.0 for editable smoke and 0.0 for faithful smoke.
     #[arg(long)]
     min_cutout_recovery: Option<f64>,
@@ -585,6 +588,7 @@ fn demo_html_stdout_summary(
         "group_summary": compact_recovery_stdout_summary(report.get("group_summary")),
         "instance_summary": compact_recovery_stdout_summary(report.get("instance_summary")),
         "stroke_summary": compact_recovery_stdout_summary(report.get("stroke_summary")),
+        "symmetry_summary": compact_recovery_stdout_summary(report.get("symmetry_summary")),
         "cutout_summary": compact_recovery_stdout_summary(report.get("cutout_summary")),
         "amodal_summary": compact_amodal_stdout_summary(report.get("amodal_summary")),
         "layer_order_summary": compact_layer_order_stdout_summary(report.get("layer_order_summary")),
@@ -982,6 +986,7 @@ fn editable_vectorize_smoke_args(
         min_instance_recovery: None,
         min_stroke_recovery: None,
         min_stroke_detail_recovery: None,
+        min_symmetry_recovery: None,
         min_cutout_recovery: None,
         min_amodal_recovery: None,
         min_layer_order_recovery: None,
@@ -2081,6 +2086,7 @@ fn push_report_metric_recovery_summaries(html: &mut String, summary: Option<&ser
         ("group", "group_summary"),
         ("instance", "instance_summary"),
         ("stroke", "stroke_summary"),
+        ("symmetry", "symmetry_summary"),
         ("cutout", "cutout_summary"),
     ];
     let available_count = entries
@@ -2498,6 +2504,7 @@ fn deterministic_smoke_phase_summary(report: &serde_json::Value) -> serde_json::
         "group_summary",
         "instance_summary",
         "stroke_summary",
+        "symmetry_summary",
         "cutout_summary",
         "amodal_summary",
         "layer_order_summary",
@@ -3620,6 +3627,9 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
     let min_stroke_detail_recovery = args
         .min_stroke_detail_recovery
         .unwrap_or_else(|| default_min_stroke_detail_recovery(args.profile));
+    let min_symmetry_recovery = args
+        .min_symmetry_recovery
+        .unwrap_or_else(|| default_min_symmetry_recovery(args.profile));
     let min_cutout_recovery = args
         .min_cutout_recovery
         .unwrap_or_else(|| default_min_cutout_recovery(args.profile));
@@ -3768,6 +3778,13 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
             let max_stroke_centerline_distance = max_f64(&stroke_centerline_distances);
             let stroke_detail_recovery =
                 stroke_detail_recovery(expected_stroke_details, matched_stroke_details);
+            let expected_symmetry_records =
+                expected_symmetry_records(&bundle.ground_truth, input.width, input.height);
+            let recovered_symmetry_records = recovered_symmetry_records(&result.scene_nodes);
+            let matched_symmetry_count =
+                matched_symmetry_records(&expected_symmetry_records, &recovered_symmetry_records);
+            let symmetry_recovery =
+                symmetry_recovery(expected_symmetry_records.len(), matched_symmetry_count);
             stroke_detail_records.push(SmokeStrokeDetailRecord {
                 skipped: false,
                 expected_detail_count: expected_stroke_details,
@@ -3920,6 +3937,7 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
             let stroke_recovery_passed = stroke_recovery >= min_stroke_recovery;
             let stroke_detail_recovery_passed =
                 stroke_detail_recovery >= min_stroke_detail_recovery;
+            let symmetry_recovery_passed = symmetry_recovery >= min_symmetry_recovery;
             let cutout_recovery_passed = cutout_recovery >= min_cutout_recovery;
             let amodal_recovery_passed = amodal_recovery >= min_amodal_recovery;
             let layer_order_recovery_passed = layer_order_recovery >= min_layer_order_recovery;
@@ -3944,6 +3962,7 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
                 SmokeGateRecord::measured("instance_recovery", instance_recovery_passed),
                 SmokeGateRecord::measured("stroke_recovery", stroke_recovery_passed),
                 SmokeGateRecord::measured("stroke_detail_recovery", stroke_detail_recovery_passed),
+                SmokeGateRecord::measured("symmetry_recovery", symmetry_recovery_passed),
                 SmokeGateRecord::measured("cutout_recovery", cutout_recovery_passed),
                 SmokeGateRecord::measured("amodal_recovery", amodal_recovery_passed),
                 SmokeGateRecord::measured("layer_order_recovery", layer_order_recovery_passed),
@@ -4010,6 +4029,12 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
                 "max_centerline_distance": max_stroke_centerline_distance,
                 "stroke_detail_recovery": stroke_detail_recovery,
                 "min_stroke_detail_recovery": min_stroke_detail_recovery,
+                "expected_symmetry_candidates": expected_symmetry_records.len(),
+                "matched_symmetry_candidates": matched_symmetry_count,
+                "expected_symmetry_records": expected_symmetry_records,
+                "recovered_symmetry_records": recovered_symmetry_records,
+                "symmetry_recovery": symmetry_recovery,
+                "min_symmetry_recovery": min_symmetry_recovery,
             });
             summary["cutout_metrics"] = serde_json::json!({
                 "expected_cutouts": expected_cutouts(&bundle.ground_truth),
@@ -4126,6 +4151,7 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
                 "instance_recovery": instance_recovery,
                 "stroke_recovery": stroke_recovery,
                 "stroke_detail_recovery": stroke_detail_recovery,
+                "symmetry_recovery": symmetry_recovery,
                 "cutout_recovery": cutout_recovery,
                 "amodal_recovery": amodal_recovery,
                 "layer_order_recovery": layer_order_recovery,
@@ -4171,6 +4197,8 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
         smoke_recovery_metric_summary(&results, "instance_recovery", min_instance_recovery);
     let stroke_summary =
         smoke_recovery_metric_summary(&results, "stroke_recovery", min_stroke_recovery);
+    let symmetry_summary =
+        smoke_recovery_metric_summary(&results, "symmetry_recovery", min_symmetry_recovery);
     let cutout_summary =
         smoke_recovery_metric_summary(&results, "cutout_recovery", min_cutout_recovery);
     let amodal_summary = smoke_amodal_summary(&amodal_records);
@@ -4198,6 +4226,7 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
             group_summary: &group_summary,
             instance_summary: &instance_summary,
             stroke_summary: &stroke_summary,
+            symmetry_summary: &symmetry_summary,
             cutout_summary: &cutout_summary,
             amodal_summary: &amodal_summary,
             layer_order_summary: &layer_order_summary,
@@ -4264,10 +4293,12 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
     );
     summary["review_index_summary"] = review_index_summary;
     summary["compatibility_sample_summary"] = compatibility_sample_summary;
+    summary["min_symmetry_recovery"] = serde_json::json!(min_symmetry_recovery);
     summary["primitive_summary"] = primitive_summary;
     summary["group_summary"] = group_summary;
     summary["instance_summary"] = instance_summary;
     summary["stroke_summary"] = stroke_summary;
+    summary["symmetry_summary"] = symmetry_summary;
     summary["cutout_summary"] = cutout_summary;
     write_smoke_batch_report(&batch_report, &summary)?;
 
@@ -4359,6 +4390,7 @@ const VECTORIZE_SMOKE_GATE_NAMES: &[&str] = &[
     "instance_recovery",
     "stroke_recovery",
     "stroke_detail_recovery",
+    "symmetry_recovery",
     "cutout_recovery",
     "amodal_recovery",
     "layer_order_recovery",
@@ -5801,6 +5833,7 @@ struct VectorizeSmokeIndexArtifacts<'a> {
     group_summary: &'a serde_json::Value,
     instance_summary: &'a serde_json::Value,
     stroke_summary: &'a serde_json::Value,
+    symmetry_summary: &'a serde_json::Value,
     cutout_summary: &'a serde_json::Value,
     amodal_summary: &'a serde_json::Value,
     layer_order_summary: &'a serde_json::Value,
@@ -6285,6 +6318,14 @@ fn push_vectorize_reconstruction_summary(
         html,
         "stroke recovery",
         artifacts.stroke_summary,
+        "passed_count",
+        "measured_count",
+        "failed_count",
+    );
+    push_vectorize_reconstruction_row(
+        html,
+        "symmetry recovery",
+        artifacts.symmetry_summary,
         "passed_count",
         "measured_count",
         "failed_count",
@@ -7497,6 +7538,14 @@ fn stroke_detail_recovery(expected: usize, matched: usize) -> f64 {
     }
 }
 
+fn symmetry_recovery(expected: usize, matched: usize) -> f64 {
+    if expected == 0 {
+        1.0
+    } else {
+        matched.min(expected) as f64 / expected as f64
+    }
+}
+
 fn expected_stroke_detail_records(
     ground_truth: &GroundTruth,
     input_width: u32,
@@ -7531,6 +7580,40 @@ fn expected_stroke_detail_records(
         .collect()
 }
 
+fn expected_symmetry_records(
+    ground_truth: &GroundTruth,
+    input_width: u32,
+    input_height: u32,
+) -> Vec<serde_json::Value> {
+    let scale = stroke_detail_scale(ground_truth, input_width, input_height);
+    ground_truth
+        .shapes
+        .iter()
+        .filter(|shape| {
+            shape.kind == "centerline_stroke"
+                && shape
+                    .params
+                    .get("symmetry_candidate")
+                    .and_then(|value| value.as_bool())
+                    .unwrap_or(false)
+        })
+        .map(|shape| {
+            let axis_x = shape
+                .params
+                .get("symmetry_axis_x")
+                .and_then(|value| value.as_f64())
+                .map(|axis| axis * scale);
+            serde_json::json!({
+                "shape_id": shape.shape_id.as_str(),
+                "symmetry_kind": shape.params.get("symmetry_kind").cloned(),
+                "symmetry_axis_x": axis_x,
+                "symmetry_axis_tolerance": centerline_tolerance(scale),
+                "symmetry_point_pairs": shape.params.get("symmetry_point_pairs").cloned(),
+            })
+        })
+        .collect()
+}
+
 fn recovered_stroke_detail_records(scene_nodes: &[SceneNode]) -> Vec<serde_json::Value> {
     scene_nodes
         .iter()
@@ -7548,6 +7631,28 @@ fn recovered_stroke_detail_records(scene_nodes: &[SceneNode]) -> Vec<serde_json:
         .collect()
 }
 
+fn recovered_symmetry_records(scene_nodes: &[SceneNode]) -> Vec<serde_json::Value> {
+    scene_nodes
+        .iter()
+        .filter(|node| {
+            node.kind == "stroke"
+                && node
+                    .metadata
+                    .get("symmetry_candidate")
+                    .and_then(|value| value.as_bool())
+                    .unwrap_or(false)
+        })
+        .map(|node| {
+            serde_json::json!({
+                "node_id": node.node_id.as_str(),
+                "symmetry_kind": node.metadata.get("symmetry_kind").cloned(),
+                "symmetry_axis_x": node.metadata.get("symmetry_axis_x").cloned(),
+                "symmetry_point_pairs": node.metadata.get("symmetry_point_pairs").cloned(),
+            })
+        })
+        .collect()
+}
+
 fn matched_stroke_details(
     expected: &[serde_json::Value],
     recovered: &[serde_json::Value],
@@ -7557,6 +7662,24 @@ fn matched_stroke_details(
     for expected_detail in expected {
         let Some((index, _detail)) = recovered.iter().enumerate().find(|(index, detail)| {
             !used[*index] && stroke_detail_matches(expected_detail, detail)
+        }) else {
+            continue;
+        };
+        used[index] = true;
+        matched += 1;
+    }
+    matched
+}
+
+fn matched_symmetry_records(
+    expected: &[serde_json::Value],
+    recovered: &[serde_json::Value],
+) -> usize {
+    let mut used = vec![false; recovered.len()];
+    let mut matched = 0_usize;
+    for expected_symmetry in expected {
+        let Some((index, _symmetry)) = recovered.iter().enumerate().find(|(index, symmetry)| {
+            !used[*index] && symmetry_record_matches(expected_symmetry, symmetry)
         }) else {
             continue;
         };
@@ -7604,6 +7727,32 @@ fn stroke_detail_matches(expected: &serde_json::Value, recovered: &serde_json::V
             distance <= tolerance
         })
         .unwrap_or(true)
+}
+
+fn symmetry_record_matches(expected: &serde_json::Value, recovered: &serde_json::Value) -> bool {
+    if !optional_string_matches(expected, recovered, "symmetry_kind") {
+        return false;
+    }
+    if !optional_u64_matches(expected, recovered, "symmetry_point_pairs") {
+        return false;
+    }
+    let Some(expected_axis) = expected
+        .get("symmetry_axis_x")
+        .and_then(|value| value.as_f64())
+    else {
+        return true;
+    };
+    let Some(recovered_axis) = recovered
+        .get("symmetry_axis_x")
+        .and_then(|value| value.as_f64())
+    else {
+        return false;
+    };
+    let tolerance = expected
+        .get("symmetry_axis_tolerance")
+        .and_then(|value| value.as_f64())
+        .unwrap_or(1.0);
+    (recovered_axis - expected_axis).abs() <= tolerance
 }
 
 fn matched_stroke_centerline_distances(
@@ -8484,6 +8633,13 @@ fn default_min_stroke_detail_recovery(profile: VectorizeProfile) -> f64 {
     }
 }
 
+fn default_min_symmetry_recovery(profile: VectorizeProfile) -> f64 {
+    match profile {
+        VectorizeProfile::Faithful => 0.0,
+        VectorizeProfile::Editable => 1.0,
+    }
+}
+
 fn default_min_cutout_recovery(profile: VectorizeProfile) -> f64 {
     match profile {
         VectorizeProfile::Faithful => 0.0,
@@ -8681,6 +8837,7 @@ mod tests {
         assert_eq!(args.min_instance_recovery, None);
         assert_eq!(args.min_stroke_recovery, None);
         assert_eq!(args.min_stroke_detail_recovery, None);
+        assert_eq!(args.min_symmetry_recovery, None);
         assert_eq!(args.min_cutout_recovery, None);
         assert_eq!(args.min_amodal_recovery, None);
         assert_eq!(args.min_layer_order_recovery, None);
@@ -8824,6 +8981,7 @@ mod tests {
             "group_summary": recovery_summary_fixture("group_recovery", 217, 217, 1.0),
             "instance_summary": recovery_summary_fixture("instance_recovery", 217, 217, 1.0),
             "stroke_summary": recovery_summary_fixture("stroke_recovery", 217, 217, 1.0),
+            "symmetry_summary": recovery_summary_fixture("symmetry_recovery", 217, 217, 1.0),
             "cutout_summary": recovery_summary_fixture("cutout_recovery", 217, 217, 1.0),
             "compatibility_sample_summary": {
                 "path": "target/demo/html/compatibility_sample.html",
@@ -9567,6 +9725,7 @@ mod tests {
         report["group_summary"] = recovery_summary_fixture("group_recovery", 217, 217, 1.0);
         report["instance_summary"] = recovery_summary_fixture("instance_recovery", 217, 217, 1.0);
         report["stroke_summary"] = recovery_summary_fixture("stroke_recovery", 217, 217, 1.0);
+        report["symmetry_summary"] = recovery_summary_fixture("symmetry_recovery", 217, 217, 1.0);
         report["cutout_summary"] = recovery_summary_fixture("cutout_recovery", 217, 217, 1.0);
 
         let summary = deterministic_smoke_phase_summary(&report);
@@ -9720,7 +9879,8 @@ mod tests {
                     "input_count": 227,
                     "failed_case_count": 0,
                 }),
-                vectorize: serde_json::json!({
+                vectorize: {
+                    let mut summary = serde_json::json!({
                     "passed": true,
                     "fixture_count": 111,
                     "input_count": 227,
@@ -9849,7 +10009,11 @@ mod tests {
                             {"name": "render_pixel_error", "case_count": 227, "passed_count": 217, "failed_count": 0, "skipped_count": 10},
                         ],
                     },
-                }),
+                    });
+                    summary["symmetry_summary"] =
+                        recovery_summary_fixture("symmetry_recovery", 217, 217, 1.0);
+                    summary
+                },
             },
             vectorize_demo_gallery_summary,
             42,
@@ -10333,6 +10497,8 @@ mod tests {
             recovery_summary_fixture("instance_recovery", 217, 217, 1.0);
         vectorize_summary["stroke_summary"] =
             recovery_summary_fixture("stroke_recovery", 217, 217, 1.0);
+        vectorize_summary["symmetry_summary"] =
+            recovery_summary_fixture("symmetry_recovery", 217, 217, 1.0);
         vectorize_summary["cutout_summary"] =
             recovery_summary_fixture("cutout_recovery", 217, 217, 1.0);
         let report = serde_json::json!({
@@ -10434,11 +10600,12 @@ mod tests {
         assert!(html.contains("<li>selected: amodal_full_rectangle (48)</li>"));
         assert!(html.contains("<li>rejected: compound_cutout_base_region (12)</li>"));
         assert!(html.contains("<th>recovery</th>"));
-        assert!(html.contains("<summary>5 recovery summaries</summary>"));
+        assert!(html.contains("<summary>6 recovery summaries</summary>"));
         assert!(html.contains("<li>primitive: 217 / 217 cases, 0 failed, min 1.0</li>"));
         assert!(html.contains("<li>group: 217 / 217 cases, 0 failed, min 1.0</li>"));
         assert!(html.contains("<li>instance: 217 / 217 cases, 0 failed, min 1.0</li>"));
         assert!(html.contains("<li>stroke: 217 / 217 cases, 0 failed, min 1.0</li>"));
+        assert!(html.contains("<li>symmetry: 217 / 217 cases, 0 failed, min 1.0</li>"));
         assert!(html.contains("<li>cutout: 217 / 217 cases, 0 failed, min 1.0</li>"));
         assert!(html.contains("<th>reconstruction</th>"));
         assert!(html.contains("<summary>5 reconstruction summaries</summary>"));
@@ -11022,6 +11189,7 @@ mod tests {
         let group_summary = recovery_summary_fixture("group_recovery", 6, 6, 1.0);
         let instance_summary = recovery_summary_fixture("instance_recovery", 6, 6, 1.0);
         let stroke_summary = recovery_summary_fixture("stroke_recovery", 6, 6, 1.0);
+        let symmetry_summary = recovery_summary_fixture("symmetry_recovery", 6, 6, 1.0);
         let cutout_summary = recovery_summary_fixture("cutout_recovery", 6, 6, 1.0);
         let amodal_summary = serde_json::json!({
             "expected_case_count": 2,
@@ -11074,6 +11242,7 @@ mod tests {
                 group_summary: &group_summary,
                 instance_summary: &instance_summary,
                 stroke_summary: &stroke_summary,
+                symmetry_summary: &symmetry_summary,
                 cutout_summary: &cutout_summary,
                 amodal_summary: &amodal_summary,
                 layer_order_summary: &layer_order_summary,
@@ -11231,6 +11400,7 @@ mod tests {
         let group_summary = recovery_summary_fixture("group_recovery", 2, 2, 1.0);
         let instance_summary = recovery_summary_fixture("instance_recovery", 2, 2, 1.0);
         let stroke_summary = recovery_summary_fixture("stroke_recovery", 2, 2, 1.0);
+        let symmetry_summary = recovery_summary_fixture("symmetry_recovery", 2, 2, 1.0);
         let cutout_summary = recovery_summary_fixture("cutout_recovery", 2, 2, 1.0);
         let amodal_summary = serde_json::json!({
             "expected_case_count": 1,
@@ -11293,6 +11463,7 @@ mod tests {
                 group_summary: &group_summary,
                 instance_summary: &instance_summary,
                 stroke_summary: &stroke_summary,
+                symmetry_summary: &symmetry_summary,
                 cutout_summary: &cutout_summary,
                 amodal_summary: &amodal_summary,
                 layer_order_summary: &layer_order_summary,
@@ -12020,6 +12191,96 @@ mod tests {
     }
 
     #[test]
+    fn symmetry_recovery_matches_scaled_axis_kind_and_pair_count() {
+        let ground_truth = GroundTruth {
+            schema_version: SCHEMA_VERSION.to_owned(),
+            fixture_id: "stroke-symmetry-test".to_owned(),
+            viewport: morphea_core::fixtures::Viewport {
+                width: 512,
+                height: 512,
+            },
+            palette: vec![],
+            shapes: vec![morphea_core::fixtures::ShapeTruth {
+                shape_id: "shape_000".to_owned(),
+                kind: "centerline_stroke".to_owned(),
+                expected_strategy: "primitive-centerline_stroke".to_owned(),
+                params: [
+                    ("symmetry_candidate".to_owned(), serde_json::json!(true)),
+                    (
+                        "symmetry_kind".to_owned(),
+                        serde_json::json!("vertical_reflection"),
+                    ),
+                    ("symmetry_axis_x".to_owned(), serde_json::json!(256.0)),
+                    ("symmetry_point_pairs".to_owned(), serde_json::json!(1)),
+                ]
+                .into_iter()
+                .collect(),
+                fill: None,
+                stroke: Some("#000000".to_owned()),
+                visible_mask: None,
+                amodal_mask: None,
+            }],
+            groups: vec![],
+            topology: Default::default(),
+            metadata: Default::default(),
+        };
+        let recovered = vec![SceneNode {
+            node_id: "node_000".to_owned(),
+            kind: "stroke".to_owned(),
+            parent_group: None,
+            metadata: [
+                ("symmetry_candidate".to_owned(), serde_json::json!(true)),
+                (
+                    "symmetry_kind".to_owned(),
+                    serde_json::json!("vertical_reflection"),
+                ),
+                ("symmetry_axis_x".to_owned(), serde_json::json!(128.0)),
+                ("symmetry_point_pairs".to_owned(), serde_json::json!(1)),
+            ]
+            .into_iter()
+            .collect(),
+        }];
+
+        let expected = expected_symmetry_records(&ground_truth, 256, 256);
+        let recovered = recovered_symmetry_records(&recovered);
+        let matched = matched_symmetry_records(&expected, &recovered);
+
+        assert_eq!(expected.len(), 1);
+        assert_eq!(expected[0]["symmetry_axis_x"], 128.0);
+        assert_eq!(matched, 1);
+        assert_eq!(symmetry_recovery(expected.len(), matched), 1.0);
+    }
+
+    #[test]
+    fn symmetry_recovery_rejects_wrong_kind_axis_or_pair_count() {
+        let expected = vec![serde_json::json!({
+            "symmetry_kind": "vertical_reflection",
+            "symmetry_axis_x": 256.0,
+            "symmetry_axis_tolerance": 1.0,
+            "symmetry_point_pairs": 1,
+        })];
+        let wrong_kind = vec![serde_json::json!({
+            "symmetry_kind": "horizontal_reflection",
+            "symmetry_axis_x": 256.0,
+            "symmetry_point_pairs": 1,
+        })];
+        let wrong_axis = vec![serde_json::json!({
+            "symmetry_kind": "vertical_reflection",
+            "symmetry_axis_x": 260.0,
+            "symmetry_point_pairs": 1,
+        })];
+        let wrong_pairs = vec![serde_json::json!({
+            "symmetry_kind": "vertical_reflection",
+            "symmetry_axis_x": 256.0,
+            "symmetry_point_pairs": 2,
+        })];
+
+        assert_eq!(matched_symmetry_records(&expected, &wrong_kind), 0);
+        assert_eq!(matched_symmetry_records(&expected, &wrong_axis), 0);
+        assert_eq!(matched_symmetry_records(&expected, &wrong_pairs), 0);
+    }
+
+    #[test]
     fn cutout_recovery_counts_node_cutout_metadata() {
         let mut ground_truth = GroundTruth {
             schema_version: SCHEMA_VERSION.to_owned(),
@@ -12161,6 +12422,22 @@ mod tests {
     fn editable_smoke_defaults_to_full_stroke_detail_recovery_gate() {
         assert_eq!(
             default_min_stroke_detail_recovery(VectorizeProfile::Editable),
+            1.0
+        );
+    }
+
+    #[test]
+    fn faithful_smoke_defaults_to_reporting_symmetry_recovery() {
+        assert_eq!(
+            default_min_symmetry_recovery(VectorizeProfile::Faithful),
+            0.0
+        );
+    }
+
+    #[test]
+    fn editable_smoke_defaults_to_full_symmetry_recovery_gate() {
+        assert_eq!(
+            default_min_symmetry_recovery(VectorizeProfile::Editable),
             1.0
         );
     }

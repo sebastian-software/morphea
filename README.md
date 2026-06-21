@@ -192,7 +192,7 @@ directory in addition to per-fixture reports/artifacts, so CI and API-style
 consumers can read the whole batch result from a stable path. Each smoke
 summary includes an artifact index plus per-family pass/fail/skip counts.
 `vectorize smoke` also records batch-level SVG compatibility, construction-decision,
-primitive/group/instance/stroke/cutout recovery, same-color
+primitive/group/instance/stroke/symmetry/cutout recovery, same-color
 ambiguity/export-policy, lettering, stroke-detail, compatibility-sample,
 artifact-index, review-index, and demo-gallery summaries, writes
 `compatibility_sample.html`
@@ -229,7 +229,7 @@ top-level phase pass/fail counts plus failed phase names, a top-level artifact
 index for report and HTML entry-point paths, mirrored smoke phase counts,
 failed-case lists, timing summaries, compatibility summaries,
 compatibility-sample summaries, construction summaries,
-primitive/group/instance/stroke/cutout recovery summaries, reconstruction,
+primitive/group/instance/stroke/symmetry/cutout recovery summaries, reconstruction,
 lettering, stroke-detail, same-color ambiguity, gate, review-index, and family
 summaries, compatibility sample path, demo gallery path plus summary, and a
 top-level qualitative release-gate summary. It also writes
@@ -272,7 +272,7 @@ compatibility-sample, demo-gallery, smoke-review-index, and deterministic HTML
 report slices: schema validation, CLI scaffolding, evaluation reports, stable
 smoke `batch_report.json` artifacts with per-family, SVG compatibility,
 construction-decision, primitive/group/instance/stroke/cutout recovery,
-lettering, stroke-detail, same-color ambiguity, and demo-gallery summaries, a
+lettering, stroke-detail, symmetry, same-color ambiguity, and demo-gallery summaries, a
 158-fixture Golden set including thirty-three centerline stroke cases across
 horizontal, vertical, short, wide, diagonal, upward, offset, round-join
 polyline, miter-join polyline, and checkmark variants, two-color mark, horizontal and vertical

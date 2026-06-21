@@ -121,6 +121,12 @@
       "direction": "min",
       "family": "structure",
       "blocking": true
+    },
+    {
+      "metric": "symmetry_recovery",
+      "direction": "min",
+      "family": "structure",
+      "blocking": true
     }
   ],
   "expected_primitives": [

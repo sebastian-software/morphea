@@ -1522,6 +1522,13 @@ impl PrimitiveFixtureSpec {
                 family: "structure".to_owned(),
                 blocking: true,
             });
+            gates.push(MetricGate {
+                metric: "symmetry_recovery".to_owned(),
+                direction: MetricDirection::Min,
+                value: None,
+                family: "structure".to_owned(),
+                blocking: true,
+            });
         }
         ExpectedMetrics {
             schema_version: default_schema_version(),
@@ -3359,6 +3366,21 @@ impl PrimitiveFixtureSpec {
         if let Some(linejoin) = self.svg_attribute("stroke-linejoin") {
             params.insert("linejoin".to_owned(), serde_json::json!(linejoin));
         }
+        if let Some(symmetry) = vertical_reflection_symmetry(&centerline_points) {
+            params.insert("symmetry_candidate".to_owned(), serde_json::json!(true));
+            params.insert(
+                "symmetry_kind".to_owned(),
+                serde_json::json!("vertical_reflection"),
+            );
+            params.insert(
+                "symmetry_axis_x".to_owned(),
+                serde_json::json!(symmetry.axis_x),
+            );
+            params.insert(
+                "symmetry_point_pairs".to_owned(),
+                serde_json::json!(symmetry.point_pairs),
+            );
+        }
         params
     }
 
@@ -3914,6 +3936,49 @@ impl PrimitiveFixtureSpec {
             1400.0
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct StrokeSymmetry {
+    axis_x: f64,
+    point_pairs: usize,
+}
+
+fn vertical_reflection_symmetry(points: &[[f64; 2]]) -> Option<StrokeSymmetry> {
+    if points.len() < 3 {
+        return None;
+    }
+
+    let mut axis_x: Option<f64> = None;
+    let point_pairs = points.len() / 2;
+    for index in 0..point_pairs {
+        let left = points[index];
+        let right = points[points.len() - 1 - index];
+        if (left[1] - right[1]).abs() > 0.001 {
+            return None;
+        }
+        let pair_axis = (left[0] + right[0]) / 2.0;
+        if let Some(axis_x) = axis_x {
+            if (axis_x - pair_axis).abs() > 0.001 {
+                return None;
+            }
+        } else {
+            axis_x = Some(pair_axis);
+        }
+    }
+
+    let axis_x = axis_x?;
+    if points.len() % 2 == 1 {
+        let center = points[points.len() / 2];
+        if (center[0] - axis_x).abs() > 0.001 {
+            return None;
+        }
+    }
+
+    Some(StrokeSymmetry {
+        axis_x,
+        point_pairs,
+    })
 }
 
 fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {

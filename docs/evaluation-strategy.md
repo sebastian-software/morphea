@@ -270,6 +270,7 @@ evidence and editable vectorization.
 | group recovery | min | editable smoke defaults to `1.0`; faithful smoke reports without blocking |
 | stroke recovery | min | editable smoke defaults to `1.0`; faithful smoke reports without blocking |
 | stroke detail recovery | min | editable smoke defaults to `1.0` for source-size stroke width, caps, joins, point count, and centerline points scaled to each input; faithful smoke reports without blocking |
+| symmetry recovery | min | editable smoke defaults to `1.0` for expected vertical-reflection stroke symmetry candidates; faithful smoke reports without blocking |
 | cutout recovery | min | editable smoke defaults to `1.0`; faithful smoke reports without blocking |
 | node count | max | editable smoke defaults to `64`; baseline-vectorize gates carry per-fixture values |
 | path count | max | editable smoke defaults to `16`; baseline-vectorize gates carry per-fixture values |

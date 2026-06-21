@@ -32,7 +32,11 @@
         "linecap": "round",
         "linejoin": "round",
         "point_count": 3,
-        "stroke_width": 36.0
+        "stroke_width": 36.0,
+        "symmetry_axis_x": 256.0,
+        "symmetry_candidate": true,
+        "symmetry_kind": "vertical_reflection",
+        "symmetry_point_pairs": 1
       },
       "stroke": "#2da44e",
       "visible_mask": "masks/visible_shape_000.png"
