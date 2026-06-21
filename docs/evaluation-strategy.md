@@ -178,7 +178,7 @@ Required metrics:
 
 ### Deferred Material Regions
 
-Purpose: detect gradients, shadows, and alpha-heavy regions so the shape-first MVP does not explode them into many tiny paths. Simple rectangular linear/radial gradient reconstruction is a gated vectorize case; broader shadow, transparency, highlight, texture, and freeform-gradient reconstruction remains a later phase.
+Purpose: detect gradients, shadows, and alpha-heavy regions so the shape-first MVP does not explode them into many tiny paths. Simple rectangular linear/radial gradient and uniform-alpha transparency reconstruction are gated vectorize cases; broader shadow, highlight, texture, and freeform-gradient reconstruction remains a later phase.
 
 Cases:
 

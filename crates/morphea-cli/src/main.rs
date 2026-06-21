@@ -4375,11 +4375,12 @@ fn write_smoke_batch_report(path: &Path, summary: &serde_json::Value) -> anyhow:
 
 fn vectorize_smoke_skips_material_fixture(bundle: &FixtureBundle) -> bool {
     bundle.manifest.family == "material"
-        && !bundle
-            .ground_truth
-            .shapes
-            .iter()
-            .any(|shape| shape.kind == "gradient_material")
+        && !bundle.ground_truth.shapes.iter().any(|shape| {
+            matches!(
+                shape.kind.as_str(),
+                "gradient_material" | "transparency_material"
+            )
+        })
 }
 
 struct SmokeFamilyRecord {

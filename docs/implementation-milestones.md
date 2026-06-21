@@ -248,8 +248,8 @@ Goal: stay reliable on degraded inputs once high-quality fixtures are stable.
 
 Goal: detect material regions without exploding them into path noise.
 
-- Detect gradients, shadows, transparency-heavy regions, and raster-unsuitable islands as deferred material or raster fallback.
-- Classify and defer rather than reconstructing; full material reconstruction stays a later phase.
+- Detect gradients, shadows, transparency-heavy regions, and raster-unsuitable islands as material regions or raster fallback.
+- Reconstruct only narrow gated material cases; classify and defer unsupported material rather than exploding it into path noise.
 - Likely higher real-logo value than M7a, so it may be sequenced earlier than the degradation tiers.
 
 ### M7c: Product Surface

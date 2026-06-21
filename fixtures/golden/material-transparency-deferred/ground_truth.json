@@ -11,11 +11,11 @@
   "shapes": [
     {
       "shape_id": "shape_000",
-      "kind": "deferred_material",
-      "expected_strategy": "defer_material-transparency",
+      "kind": "transparency_material",
+      "expected_strategy": "reconstruct_material-transparency",
       "params": {
         "material_kind": "transparency",
-        "strategy": "defer_material"
+        "strategy": "reconstruct_material"
       }
     }
   ],

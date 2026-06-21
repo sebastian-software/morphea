@@ -740,27 +740,26 @@ fn material_vectorization_from_rgba(
             return Some(vectorization);
         }
     }
+    if region.kind == "transparency" {
+        if let Some(vectorization) =
+            transparency_material_vectorization_from_rgba(raw, width, height, region, regions.len())
+        {
+            return Some(vectorization);
+        }
+    }
 
     let fill = average_visible_rgba(raw)?;
     let (mask, _) = alpha_mask_and_dominant_fill(raw);
     let (element, node_count, shape_hint, bbox) =
-        if let Some(rounded_rect) = detect_solid_axis_aligned_rounded_rect(&mask, width, height) {
-            (
-                material_rounded_rect_element(fill, rounded_rect),
-                8,
-                "rounded_rectangle",
-                rect_bbox(rounded_rect.rect),
-            )
-        } else {
-            let rect = detect_solid_axis_aligned_rectangle(&mask, width, height)
-                .unwrap_or_else(|| rect_from_bbox(region.bbox));
+        detected_material_shape_element(fill, &mask, width, height).unwrap_or_else(|| {
+            let rect = rect_from_bbox(region.bbox);
             (
                 material_rect_element(fill, rect),
                 4,
                 "rectangle",
-                rect_bbox(rect),
+                bounding_box_from_rect(rect),
             )
-        };
+        });
     let svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">{element}</svg>
 "#
@@ -794,6 +793,78 @@ fn material_vectorization_from_rgba(
     scene_graph.metadata.insert(
         "material_region_count".to_owned(),
         serde_json::json!(regions.len()),
+    );
+
+    Some(BaselineVectorization {
+        svg,
+        path_count: 1,
+        node_count,
+        scene_graph,
+    })
+}
+
+fn transparency_material_vectorization_from_rgba(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    region: &MaterialRegion,
+    material_region_count: usize,
+) -> Option<BaselineVectorization> {
+    let fill = average_visible_rgba(raw)?;
+    if fill[3] == 255 {
+        return None;
+    }
+    let (mask, _) = alpha_mask_and_dominant_fill(raw);
+    let (element, node_count, shape_hint, bbox) =
+        detected_material_shape_element(fill, &mask, width, height)?;
+    if bbox != region.bbox {
+        return None;
+    }
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">{element}</svg>
+"#
+    );
+    let mut node = scene_node_with_metadata(
+        "node_000",
+        "transparency_material",
+        [
+            ("material_kind", serde_json::json!("transparency")),
+            ("strategy", serde_json::json!("reconstruct_material")),
+            ("transparency_kind", serde_json::json!("uniform_alpha")),
+            ("shape_hint", serde_json::json!(shape_hint)),
+            ("bbox", serde_json::json!(bbox)),
+            ("avg_fill", serde_json::json!(rgba_to_css(fill))),
+            (
+                "fill_opacity",
+                serde_json::json!(f64::from(fill[3]) / 255.0),
+            ),
+            ("confidence", serde_json::json!(region.confidence)),
+            ("pixel_count", serde_json::json!(region.pixel_count)),
+            (
+                "construction",
+                serde_json::json!("transparency_reconstruction"),
+            ),
+            (
+                "rejected_alternative",
+                serde_json::json!("deferred_material_placeholder"),
+            ),
+        ],
+    );
+    node.metadata.extend(
+        region
+            .metadata
+            .clone()
+            .into_iter()
+            .map(|(key, value)| (format!("material_{key}"), value)),
+    );
+    let mut scene_graph = scene_graph("editable_transparency_material", vec![node]);
+    scene_graph.metadata.insert(
+        "material_export".to_owned(),
+        serde_json::json!("transparency_reconstruction"),
+    );
+    scene_graph.metadata.insert(
+        "material_region_count".to_owned(),
+        serde_json::json!(material_region_count),
     );
 
     Some(BaselineVectorization {
@@ -1046,6 +1117,30 @@ fn rect_matches_bbox(rect: Rect, bbox: BoundingBox) -> bool {
     rect.x == bbox.x && rect.y == bbox.y && rect.width == bbox.width && rect.height == bbox.height
 }
 
+fn detected_material_shape_element(
+    fill: [u8; 4],
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<(String, u32, &'static str, BoundingBox)> {
+    if let Some(rounded_rect) = detect_solid_axis_aligned_rounded_rect(mask, width, height) {
+        return Some((
+            material_rounded_rect_element(fill, rounded_rect),
+            8,
+            "rounded_rectangle",
+            bounding_box_from_rect(rounded_rect.rect),
+        ));
+    }
+    detect_solid_axis_aligned_rectangle(mask, width, height).map(|rect| {
+        (
+            material_rect_element(fill, rect),
+            4,
+            "rectangle",
+            bounding_box_from_rect(rect),
+        )
+    })
+}
+
 fn count_visible_pixels(raw: &[u8]) -> u64 {
     raw.chunks_exact(4).filter(|pixel| pixel[3] != 0).count() as u64
 }
@@ -1129,6 +1224,15 @@ fn rect_bbox(rect: Rect) -> serde_json::Value {
         "width": rect.width,
         "height": rect.height,
     })
+}
+
+fn bounding_box_from_rect(rect: Rect) -> BoundingBox {
+    BoundingBox {
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+    }
 }
 
 fn alpha_mask_and_dominant_fill(raw: &[u8]) -> (Vec<u8>, [u8; 4]) {
@@ -9293,7 +9397,7 @@ mod tests {
     }
 
     #[test]
-    fn deferred_transparency_material_uses_single_placeholder_shape() {
+    fn material_transparency_uses_svg_opacity_shape() {
         let width = 96;
         let height = 96;
         let mut raw = Vec::with_capacity((width * height * 4) as usize);
@@ -9311,24 +9415,28 @@ mod tests {
 
         assert_eq!(
             vectorization.scene_graph.scene_id,
-            "editable_deferred_material_placeholder"
+            "editable_transparency_material"
         );
         assert_eq!(vectorization.path_count, 1);
         assert_eq!(vectorization.node_count, 4);
-        assert_eq!(vectorization.scene_graph.nodes[0].kind, "deferred_material");
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].kind,
+            "transparency_material"
+        );
         assert_eq!(
             vectorization.scene_graph.nodes[0].metadata["material_kind"],
             "transparency"
         );
         assert_eq!(
             vectorization.scene_graph.nodes[0].metadata["strategy"],
-            "defer_material"
+            "reconstruct_material"
         );
         assert_eq!(
             vectorization.scene_graph.metadata["material_export"],
-            "deferred_placeholder"
+            "transparency_reconstruction"
         );
         assert!(!vectorization.svg.contains("<linearGradient"));
+        assert!(vectorization.svg.contains("fill-opacity"));
         assert!(vectorization.svg.contains("<rect"));
     }
 
