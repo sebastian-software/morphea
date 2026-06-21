@@ -1,6 +1,6 @@
 # M5 Done: Strokes, Repetition, and Lettering Seeds
 
-Date: 2026-06-21
+Date: 2026-06-22
 Status: Seeded
 
 ## Implemented or Seeded
@@ -15,6 +15,8 @@ Status: Seeded
   rounded/ellipse components, tapered geometry, and nonuniform spacing.
 - Multicolor wordmark separation into two independent mixed-component
   `lettering_like_group`s, each preserving editable primitive geometry.
+- Contrast wordmark grouping with heavier stroke-contrast-like geometry,
+  rounded terminals, two counters, tapered components, and nonuniform spacing.
 - Segmented synthetic logotype groups for rectangle stem/bar logos.
 - Curved synthetic wordmark groups with rounded-rectangle, ellipse, and
   compound-counter glyph components.
@@ -27,9 +29,10 @@ Status: Seeded
 
 ## Current Synthetic Logo Corpus
 
-Eleven synthetic logo/logotype Golden fixtures are gated: two segment logotypes,
-four icon/wordmark logos, one multicolor wordmark, one curved wordmark, one
-mixed-component wordmark, one slanted wordmark, and one tapered wordmark.
+Twelve synthetic logo/logotype Golden fixtures are gated: two segment logotypes,
+four icon/wordmark logos, one multicolor wordmark, one contrast wordmark, one
+curved wordmark, one mixed-component wordmark, one slanted wordmark, and one
+tapered wordmark.
 
 ## Still Not Claimed
 

@@ -1,12 +1,12 @@
 # M1 Done: Fixtures and Evaluation
 
-Date: 2026-06-21
+Date: 2026-06-22
 Status: Seeded and actively growing
 
 ## Implemented or Seeded
 
 - Golden fixture generator.
-- 204 committed fixture bundles.
+- 205 committed fixture bundles.
 - `source.svg`, raster inputs, masks, ground truth, expected metrics, and
   previews for generated fixtures.
 - Fixture drift checks.
