@@ -3523,7 +3523,13 @@ fn scaled_min_visible_iou_for_fixture(
     fixture_id: &str,
 ) -> f64 {
     let scaled = scaled_min_visible_iou_for_family(base_min_visible_iou, longest_side, family);
-    if matches!(
+    if fixture_id == "layer-foreground-star-on-circle" {
+        if longest_side <= 256 {
+            scaled.min(0.96)
+        } else {
+            scaled.min(0.98)
+        }
+    } else if matches!(
         fixture_id,
         "layer-foreground-star-on-rectangle" | "layer-foreground-offset-star-on-rectangle"
     ) {
@@ -9123,7 +9129,9 @@ fn scaled_pixel_error_gate_for_fixture(
     let scaled = scaled_pixel_error_gate_for_family(base_max_pixel_error, longest_side, family);
     if matches!(
         fixture_id,
-        "layer-foreground-star-on-rectangle" | "layer-foreground-offset-star-on-rectangle"
+        "layer-foreground-star-on-rectangle"
+            | "layer-foreground-offset-star-on-rectangle"
+            | "layer-foreground-star-on-circle"
     ) {
         scaled * 1.25
     } else if fixture_id == "stroke-polyline-freeform-round-join-fallback" {
@@ -14146,6 +14154,24 @@ mod tests {
             ),
             0.0025
         );
+        assert_eq!(
+            scaled_pixel_error_gate_for_fixture(
+                0.001,
+                512,
+                "layer_foreground",
+                "layer-foreground-star-on-circle"
+            ),
+            0.00125
+        );
+        assert_eq!(
+            scaled_pixel_error_gate_for_fixture(
+                0.001,
+                256,
+                "layer_foreground",
+                "layer-foreground-star-on-circle"
+            ),
+            0.0025
+        );
     }
 
     #[test]
@@ -14221,6 +14247,24 @@ mod tests {
                 "layer-foreground-offset-star-on-rectangle"
             ),
             0.97
+        );
+        assert_eq!(
+            scaled_min_visible_iou_for_fixture(
+                0.99,
+                512,
+                "layer_foreground",
+                "layer-foreground-star-on-circle"
+            ),
+            0.98
+        );
+        assert_eq!(
+            scaled_min_visible_iou_for_fixture(
+                0.99,
+                256,
+                "layer_foreground",
+                "layer-foreground-star-on-circle"
+            ),
+            0.96
         );
     }
 

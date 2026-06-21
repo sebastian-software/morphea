@@ -1044,6 +1044,21 @@ impl PrimitiveFixtureSpec {
                 ),
             ];
         }
+        if self.primitive_kind == "foreground_polygon_on_circle" {
+            let points = self
+                .foreground_polygon_on_circle_points()
+                .expect("foreground polygon circle fixture must declare points");
+            let foreground_path =
+                points_to_path_data(points).expect("foreground polygon circle points are valid");
+            return vec![
+                self.mask_svg_for_body(&format!(
+                    r##"  <path id="shape_000_visible" fill="#ffffff" fill-rule="evenodd" d="M400 256 A144 144 0 1 0 112 256 A144 144 0 1 0 400 256 Z {foreground_path}"/>"##
+                )),
+                self.mask_svg_for_body(&format!(
+                    r##"  <polygon id="shape_001_visible" points="{points}" fill="#ffffff"/>"##
+                )),
+            ];
+        }
         if self.primitive_kind == "foreground_offset_ellipse_on_rectangle" {
             return vec![
                 self.mask_svg_for_body(
@@ -1321,6 +1336,7 @@ impl PrimitiveFixtureSpec {
         } else if self.primitive_kind == "foreground_circle_on_circle"
             || self.primitive_kind == "foreground_ellipse_on_circle"
             || self.primitive_kind == "foreground_rectangle_on_circle"
+            || self.primitive_kind == "foreground_polygon_on_circle"
         {
             vec![(
                 0,
@@ -2246,6 +2262,49 @@ impl PrimitiveFixtureSpec {
                         ("y".to_owned(), serde_json::json!(210.0)),
                         ("width".to_owned(), serde_json::json!(80.0)),
                         ("height".to_owned(), serde_json::json!(92.0)),
+                        ("layer_index".to_owned(), serde_json::json!(1)),
+                        ("z_order".to_owned(), serde_json::json!(1)),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#f97316".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_001.png".to_owned()),
+                    amodal_mask: None,
+                },
+            ];
+        }
+
+        if self.primitive_kind == "foreground_polygon_on_circle" {
+            return vec![
+                ShapeTruth {
+                    shape_id: "shape_000".to_owned(),
+                    kind: "circle".to_owned(),
+                    expected_strategy: "amodal-circle-under-polygon".to_owned(),
+                    params: [
+                        ("cx".to_owned(), serde_json::json!(256.0)),
+                        ("cy".to_owned(), serde_json::json!(256.0)),
+                        ("r".to_owned(), serde_json::json!(144.0)),
+                        ("layer_index".to_owned(), serde_json::json!(0)),
+                        ("z_order".to_owned(), serde_json::json!(0)),
+                        ("occluded_by".to_owned(), serde_json::json!(["shape_001"])),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#1d4ed8".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_000.png".to_owned()),
+                    amodal_mask: Some("masks/amodal_shape_000.png".to_owned()),
+                },
+                ShapeTruth {
+                    shape_id: "shape_001".to_owned(),
+                    kind: "polygon".to_owned(),
+                    expected_strategy: "foreground-polygon-layer".to_owned(),
+                    params: [
+                        (
+                            "point_count".to_owned(),
+                            serde_json::json!(self.foreground_polygon_on_circle_point_count()),
+                        ),
                         ("layer_index".to_owned(), serde_json::json!(1)),
                         ("z_order".to_owned(), serde_json::json!(1)),
                     ]
@@ -3696,6 +3755,8 @@ impl PrimitiveFixtureSpec {
             vec!["ellipse".to_owned(), "polygon".to_owned()]
         } else if self.primitive_kind == "foreground_rectangle_on_circle" {
             vec!["circle".to_owned(), "rectangle".to_owned()]
+        } else if self.primitive_kind == "foreground_polygon_on_circle" {
+            vec!["circle".to_owned(), "polygon".to_owned()]
         } else if self.primitive_kind == "foreground_ellipse_on_rectangle"
             || self.primitive_kind == "foreground_offset_ellipse_on_rectangle"
         {
@@ -3939,6 +4000,25 @@ impl PrimitiveFixtureSpec {
 
     fn foreground_irregular_polygon_point_count(&self) -> usize {
         self.foreground_irregular_polygon_points()
+            .map(|points| points.split_whitespace().count())
+            .unwrap_or(0)
+    }
+
+    fn foreground_polygon_on_circle_points(&self) -> Option<&'static str> {
+        match self.fixture_id {
+            "layer-foreground-triangle-on-circle" => Some("256,144 336,336 176,336"),
+            "layer-foreground-pentagon-on-circle" => {
+                Some("256,152 336,214 305,320 207,320 176,214")
+            }
+            "layer-foreground-star-on-circle" => Some(
+                "256,152 285,231 372,232 302,281 327,360 256,313 185,360 210,281 140,232 227,231",
+            ),
+            _ => None,
+        }
+    }
+
+    fn foreground_polygon_on_circle_point_count(&self) -> usize {
+        self.foreground_polygon_on_circle_points()
             .map(|points| points.split_whitespace().count())
             .unwrap_or(0)
     }
@@ -4619,6 +4699,45 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             family: "layer_foreground",
             svg_body: r##"  <circle id="shape_000" cx="256" cy="256" r="144" fill="#1d4ed8"/>
   <rect id="shape_001" x="276" y="210" width="80" height="92" fill="#f97316"/>"##,
+            palette: &["#1d4ed8", "#f97316"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-foreground-triangle-on-circle",
+            title: "Foreground Triangle on Circle Layer",
+            primitive_kind: "foreground_polygon_on_circle",
+            family: "layer_foreground",
+            svg_body: r##"  <circle id="shape_000" cx="256" cy="256" r="144" fill="#1d4ed8"/>
+  <polygon id="shape_001" points="256,144 336,336 176,336" fill="#f97316"/>"##,
+            palette: &["#1d4ed8", "#f97316"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-foreground-pentagon-on-circle",
+            title: "Foreground Pentagon on Circle Layer",
+            primitive_kind: "foreground_polygon_on_circle",
+            family: "layer_foreground",
+            svg_body: r##"  <circle id="shape_000" cx="256" cy="256" r="144" fill="#1d4ed8"/>
+  <polygon id="shape_001" points="256,152 336,214 305,320 207,320 176,214" fill="#f97316"/>"##,
+            palette: &["#1d4ed8", "#f97316"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-foreground-star-on-circle",
+            title: "Foreground Star on Circle Layer",
+            primitive_kind: "foreground_polygon_on_circle",
+            family: "layer_foreground",
+            svg_body: r##"  <circle id="shape_000" cx="256" cy="256" r="144" fill="#1d4ed8"/>
+  <polygon id="shape_001" points="256,152 285,231 372,232 302,281 327,360 256,313 185,360 210,281 140,232 227,231" fill="#f97316"/>"##,
             palette: &["#1d4ed8", "#f97316"],
             fill: None,
             stroke: None,
@@ -6816,7 +6935,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 169);
+        assert_eq!(summary.fixture_count, 172);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());

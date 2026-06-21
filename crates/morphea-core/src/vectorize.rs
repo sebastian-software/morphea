@@ -7133,7 +7133,7 @@ fn detect_upright_pentagon(mask: &[u8], width: u32, height: u32) -> Option<Vec<P
         point_from_f64(x, y + h * 0.381),
     ];
 
-    if polygon_matches_mask(mask, width, height, &points, 0.25, 0.01) {
+    if polygon_matches_mask(mask, width, height, &points, 0.25, 0.02) {
         Some(points)
     } else {
         None
@@ -7148,7 +7148,7 @@ fn detect_upright_triangle(mask: &[u8], width: u32, height: u32) -> Option<Vec<P
 
     let aspect = f64::from(rect.width) / f64::from(rect.height);
     let fill_ratio = visible as f64 / (f64::from(rect.width) * f64::from(rect.height));
-    if !(0.42..=0.62).contains(&aspect) || !(0.44..=0.58).contains(&fill_ratio) {
+    if !(0.42..=0.90).contains(&aspect) || !(0.44..=0.58).contains(&fill_ratio) {
         return None;
     }
 
@@ -8633,7 +8633,7 @@ fn detect_foreground_overlay_polygon(mask: &[u8], width: u32, height: u32) -> Op
         .or_else(|| detect_upright_pentagon(mask, width, height))
         .or_else(|| detect_upright_hexagon(mask, width, height))
         .or_else(|| detect_upright_star(mask, width, height))
-        .or_else(|| detect_simple_polygon(mask, width, height, 5))
+        .or_else(|| detect_simple_polygon(mask, width, height, 10))
 }
 
 fn rect_strictly_contains_rect(outer: Rect, inner: Rect, margin: u32) -> bool {
@@ -13228,6 +13228,57 @@ mod tests {
         assert_eq!(
             vectorization.scene_graph.nodes[1].metadata["construction"],
             "foreground_rectangle"
+        );
+    }
+
+    #[test]
+    fn detects_circle_behind_foreground_polygon_as_layers() {
+        let width = 128;
+        let height = 128;
+        let base_circle = Ellipse {
+            cx: 64.0,
+            cy: 64.0,
+            rx: 48.0,
+            ry: 48.0,
+        };
+        let foreground_polygon = vec![
+            Point { x: 64, y: 28 },
+            Point { x: 92, y: 100 },
+            Point { x: 36, y: 100 },
+        ];
+        let base_fill = [29, 78, 216, 255];
+        let foreground_fill = [249, 115, 22, 255];
+        let raw = ellipse_polygon_overlay_rgba(
+            width,
+            height,
+            base_circle,
+            &foreground_polygon,
+            base_fill,
+            foreground_fill,
+        );
+
+        let overlay = detect_ellipse_behind_polygon_overlay(&raw, width, height, 0).unwrap();
+        assert!((overlay.base_ellipse.rx - base_circle.rx).abs() <= 1.0);
+        assert!((overlay.base_ellipse.ry - base_circle.ry).abs() <= 1.0);
+        assert_eq!(overlay.foreground_polygon.len(), 3);
+        assert!(overlay.confidence > 0.9);
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_circle_with_foreground_polygon_layer"
+        );
+        assert_eq!(vectorization.path_count, 2);
+        assert_eq!(vectorization.node_count, 7);
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "circle");
+        assert_eq!(vectorization.scene_graph.nodes[1].kind, "polygon");
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["construction"],
+            "amodal_full_circle"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[1].metadata["construction"],
+            "foreground_polygon"
         );
     }
 
