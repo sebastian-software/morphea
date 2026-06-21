@@ -1,0 +1,30 @@
+# M5 Done: Strokes, Repetition, and Lettering Seeds
+
+Date: 2026-06-21
+Status: Seeded
+
+## Implemented or Seeded
+
+- Centerline stroke templates and unsupported-stroke fallback.
+- Symmetry, repetition, and instance-candidate evidence.
+- Pseudo-lettering groups with baseline, spacing, and counter evidence.
+- Icon/wordmark separation.
+- Segmented synthetic logotype groups for rectangle stem/bar logos.
+- Curved synthetic wordmark groups with rounded-rectangle, ellipse, and
+  compound-counter glyph components.
+- Mixed-component synthetic wordmark groups with varied glyph heights, polygon
+  components, rounded rectangles, ellipses, and compound counters.
+- Slanted synthetic wordmark groups with diagonal quadrilateral glyph
+  components and `diagonal_component_count` metadata.
+
+## Current Synthetic Logo Corpus
+
+Seven synthetic logo/logotype Golden fixtures are gated: two segment logotypes,
+two icon/wordmark logos, one curved wordmark, one mixed-component wordmark, and
+one slanted wordmark.
+
+## Still Not Claimed
+
+The current work preserves editable geometry and records `ocr_text: null`. OCR,
+recognized text, font reconstruction, and live SVG text output remain out of
+scope until separately justified.

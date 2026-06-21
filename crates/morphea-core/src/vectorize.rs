@@ -5925,6 +5925,13 @@ fn lettering_component_group(
         .iter()
         .filter(|component| matches!(component, ComponentPrimitive::Polygon(_)))
         .count();
+    let diagonal_component_count = components
+        .iter()
+        .filter(|component| match component {
+            ComponentPrimitive::Polygon(polygon) => polygon_has_diagonal_edge(*polygon),
+            _ => false,
+        })
+        .count();
     let mut group = scene_group_with_metadata(
         group_id,
         children,
@@ -5943,6 +5950,10 @@ fn lettering_component_group(
         group.metadata.insert(
             "polygon_component_count".to_owned(),
             serde_json::json!(polygon_component_count),
+        );
+        group.metadata.insert(
+            "diagonal_component_count".to_owned(),
+            serde_json::json!(diagonal_component_count),
         );
         group.metadata.insert(
             "curved_component_count".to_owned(),
@@ -6592,7 +6603,8 @@ fn detect_lettering_polygon_component(
     let points = detect_upright_triangle(mask, width, height)
         .or_else(|| detect_upright_pentagon(mask, width, height))
         .or_else(|| detect_upright_hexagon(mask, width, height))
-        .or_else(|| detect_upright_star(mask, width, height))?;
+        .or_else(|| detect_upright_star(mask, width, height))
+        .or_else(|| detect_simple_polygon(mask, width, height, 6))?;
     polygon_primitive_from_points(&points)
 }
 
@@ -6608,6 +6620,15 @@ fn polygon_primitive_from_points(points: &[Point]) -> Option<PolygonPrimitive> {
         points: polygon_points,
         point_count: points.len(),
     })
+}
+
+fn polygon_has_diagonal_edge(polygon: PolygonPrimitive) -> bool {
+    let points = polygon.points();
+    points
+        .iter()
+        .zip(points.iter().cycle().skip(1))
+        .take(points.len())
+        .any(|(start, end)| start.x != end.x && start.y != end.y)
 }
 
 fn mask_for_rect(mask: &[u8], width: u32, height: u32, rect: Rect) -> Vec<u8> {
@@ -13204,6 +13225,117 @@ mod tests {
         assert_eq!(
             vectorization.scene_graph.groups[0].metadata["polygon_component_count"],
             1
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["diagonal_component_count"],
+            1
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["ocr_text"],
+            serde_json::Value::Null
+        );
+    }
+
+    #[test]
+    fn slanted_lettering_polygons_create_mixed_logotype_group() {
+        let width = 512;
+        let height = 512;
+        let stem = Rect {
+            x: 52,
+            y: 172,
+            width: 30,
+            height: 156,
+        };
+        let first_slant = vec![
+            Point { x: 116, y: 328 },
+            Point { x: 146, y: 178 },
+            Point { x: 186, y: 178 },
+            Point { x: 156, y: 328 },
+        ];
+        let middle_slant = vec![
+            Point { x: 218, y: 208 },
+            Point { x: 258, y: 184 },
+            Point { x: 328, y: 328 },
+            Point { x: 282, y: 328 },
+        ];
+        let counter = RectCircleCutout {
+            rect: Rect {
+                x: 352,
+                y: 206,
+                width: 70,
+                height: 122,
+            },
+            circle: Ellipse {
+                cx: 387.0,
+                cy: 267.0,
+                rx: 22.0,
+                ry: 22.0,
+            },
+        };
+        let short_stem = Rect {
+            x: 452,
+            y: 244,
+            width: 28,
+            height: 84,
+        };
+        let mut mask = vec![0; (width * height) as usize];
+        for y in 0..height {
+            for x in 0..width {
+                let px = f64::from(x) + 0.5;
+                let py = f64::from(y) + 0.5;
+                let inside_stem = x >= stem.x
+                    && y >= stem.y
+                    && x < stem.x + stem.width
+                    && y < stem.y + stem.height;
+                let inside_first_slant = point_inside_polygon(px, py, &first_slant);
+                let inside_middle_slant = point_inside_polygon(px, py, &middle_slant);
+                let inside_counter = x >= counter.rect.x
+                    && y >= counter.rect.y
+                    && x < counter.rect.x + counter.rect.width
+                    && y < counter.rect.y + counter.rect.height
+                    && !point_inside_ellipse(x, y, counter.circle, 0.0);
+                let inside_short_stem = x >= short_stem.x
+                    && y >= short_stem.y
+                    && x < short_stem.x + short_stem.width
+                    && y < short_stem.y + short_stem.height;
+                if inside_stem
+                    || inside_first_slant
+                    || inside_middle_slant
+                    || inside_counter
+                    || inside_short_stem
+                {
+                    mask[(y * width + x) as usize] = 255;
+                }
+            }
+        }
+
+        let components = detect_lettering_component_primitives(&mask, width, height).unwrap();
+        let vectorization = lettering_component_primitives_vectorization(
+            width,
+            height,
+            [30, 41, 59, 255],
+            &components,
+        );
+
+        assert_eq!(components.len(), 5);
+        assert!(matches!(components[0], ComponentPrimitive::Rectangle(_)));
+        assert!(matches!(components[1], ComponentPrimitive::Polygon(_)));
+        assert!(matches!(components[2], ComponentPrimitive::Polygon(_)));
+        assert!(matches!(
+            components[3],
+            ComponentPrimitive::RectCircleCutout(_)
+        ));
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["lettering_group_kind"],
+            "mixed_component_logotype"
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["polygon_component_count"],
+            2
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["diagonal_component_count"],
+            2
         );
         assert_eq!(
             vectorization.scene_graph.groups[0].metadata["ocr_text"],

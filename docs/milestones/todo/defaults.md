@@ -3,6 +3,9 @@
 Date: 2026-06-21
 Status: Planning guardrails
 
+- Keep batches small enough to validate fully before commit.
+- Prefer generated or authored fictional test graphics before introducing
+  licensed real-world media.
 - Do not shell out to image tools in product paths; use Rust-core library code.
 - Do not hard-code an eight-color target for logo normalization.
 - Do not downscale arbitrary high-resolution logo inputs unless a configured
@@ -11,3 +14,5 @@ Status: Planning guardrails
   drive strict gates.
 - Prefer small cohesive fixture/mechanism batches with full drift, smoke, docs,
   and test validation before commit.
+- Do not claim OCR, recognized text, font reconstruction, or live SVG text
+  output from lettering-like grouping evidence.

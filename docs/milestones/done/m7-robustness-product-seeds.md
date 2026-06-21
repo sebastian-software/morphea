@@ -1,0 +1,26 @@
+# M7 Done: Robustness, Materials, and Product Surface Seeds
+
+Date: 2026-06-21
+Status: Seeded
+
+## Implemented or Seeded
+
+- Low-resolution, palette-reduced, JPEG-compressed, noisy, and blurred
+  degradation fixtures.
+- Generated-logo robustness fixtures and smoke gates.
+- Narrow material reconstruction and deferred-material paths.
+- Deterministic bundled test mode.
+- Batch reports for eval, analyze, and vectorize smoke paths.
+- SVG compatibility sample, demo gallery, vectorize review index, and
+  product-through demo command.
+
+## Validation Anchors
+
+- Degradation and generated-logo smoke gates.
+- Material fixture gates where reconstruction is intentionally supported.
+- Stable machine-readable `batch_report.json` artifacts.
+
+## Still Open Elsewhere
+
+Broader material reconstruction, unsupported-effect policies, and product
+surface growth remain todo work.

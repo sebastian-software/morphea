@@ -1,33 +1,40 @@
 # Milestone Plan
 
 Date: 2026-06-21
-Status: Current sorted working view
+Status: Sorted working inventory
 
-This directory keeps the short milestone inventory split by state. The
-long-form milestone definitions remain in
-[Implementation Milestones](../implementation-milestones.md), and detailed
-implementation evidence remains in
-[Implementation Progress](../implementation-progress.md).
+This directory is the compact milestone inventory. It deliberately separates
+completed or seeded evidence from open work:
 
-## Views
+- [Done](done/README.md): validated implementation slices that exist in the
+  repo.
+- [Todo](todo/README.md): remaining slices that should still be implemented,
+  validated, or decided.
 
-- [Done](done/README.md): implemented or seeded milestone areas with current
-  validation evidence.
-- [Todo](todo/README.md): open near-term and later milestone work.
+The canonical target bars stay in
+[Implementation Milestones](../implementation-milestones.md). Detailed running
+evidence stays in [Implementation Progress](../implementation-progress.md).
 
-## Current Inventory
+## Current State
 
-| State | Scope | Detail |
+| State | Milestone area | Summary |
 | --- | --- | --- |
-| Done | M0-M1 foundations | Golden fixtures, drift gates, reports, and qualitative gate contract. |
-| Done | M2-M3 vectorization | Raster evidence, normalization, deterministic vector output, and generated-logo smoke. |
-| Done | M4-M7 seeds | Topology families, lettering groups, AI proposal plumbing, robustness, and product-report seeds. |
-| Todo | Near term | Qualitative sample provenance and broader synthetic wordmark/logotype coverage. |
-| Todo | Later | Deeper topology/layer policies, real AI providers, materials, and product-surface expansion. |
+| Done | M0 | Runnable Rust workspace, CLI skeleton, schemas, runtime contracts, and CI smoke. |
+| Done | M1 | 200 committed Golden fixtures, fixture drift checks, evaluation reports, and a seeded qualitative gate contract. |
+| Done | M2 | Raster evidence, palette/background handling, overlays, correction logs, and library-internal logo normalization. |
+| Done | M3 | Deterministic editable SVG export, SceneGraph/RegionGraph output, compatibility gates, and generated-logo smoke. |
+| Done | M4 | Seeded topology, cutout, occlusion, same-color, export-equivalence, and layer-order evidence. |
+| Done | M5 | Stroke seeds, repetition evidence, pseudo-lettering, icon/wordmark, curved, mixed, and slanted logotype groups. |
+| Done | M6 | Structured AI proposal boundary and deterministic ablation reporting, with real models disabled by default. |
+| Done | M7 | Degradation fixtures, generated-logo robustness smoke, narrow material handling, deterministic mode, and review reports. |
+| Todo | M1 | Curated qualitative samples with explicit source/license/permission provenance. |
+| Todo | M4 | Deeper layer policies, amodal breadth, latent gaps, and blocking same-color export decisions. |
+| Todo | M5 | Broader synthetic wordmark/logotype variation before any OCR or live-text claims. |
+| Todo | M6 | Real proposal providers only after rejection/ablation gates are strong enough. |
+| Todo | M7 | Broader material reconstruction and product-surface expansion without forking smoke reports. |
 
 ## Maintenance Rule
 
-Move work from `todo/` to `done/` only after the relevant fixtures, gates,
-reports, docs, and tests have been updated and validated. Keep this directory
-as the compact planning view; avoid duplicating full milestone specifications
-from the canonical docs.
+Move an item from `todo/` to `done/` only when the relevant fixtures, gates,
+reports, docs, and tests are updated and green. Keep this directory short; link
+to the long-form docs instead of copying full milestone specifications here.
