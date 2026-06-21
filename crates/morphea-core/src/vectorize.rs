@@ -1689,6 +1689,11 @@ fn color_segment_editable_from_rgba(
         return rectangle_behind_ellipse_overlay_vectorization(width, height, overlay);
     }
     if let Some(overlay) =
+        detect_circle_behind_circle_occlusion(raw, width, height, color_tolerance)
+    {
+        return ellipse_behind_ellipse_overlay_vectorization(width, height, overlay);
+    }
+    if let Some(overlay) =
         detect_ellipse_behind_ellipse_overlay(raw, width, height, color_tolerance)
     {
         return ellipse_behind_ellipse_overlay_vectorization(width, height, overlay);
@@ -8122,6 +8127,172 @@ fn detect_ellipse_behind_ellipse_overlay(
     best
 }
 
+fn detect_circle_behind_circle_occlusion(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    color_tolerance: u8,
+) -> Option<EllipseBehindEllipseOverlay> {
+    let seeds = dominant_opaque_color_seeds(raw)
+        .into_iter()
+        .take(2)
+        .collect::<Vec<_>>();
+    if seeds.len() < 2 {
+        return None;
+    }
+
+    let masks = seeds
+        .iter()
+        .map(|seed| color_family_mask(raw, *seed, color_tolerance))
+        .collect::<Vec<_>>();
+    let mut best: Option<EllipseBehindEllipseOverlay> = None;
+
+    for occluder_index in 0..seeds.len() {
+        let Some(occluder) =
+            detect_solid_axis_aligned_ellipse(&masks[occluder_index], width, height)
+        else {
+            continue;
+        };
+        if circle_axis_mismatch(occluder) > 0.001 {
+            continue;
+        }
+        for base_index in 0..seeds.len() {
+            if base_index == occluder_index {
+                continue;
+            }
+            let Some(base_circle) =
+                infer_circle_occluded_by_circle(&masks[base_index], width, height, occluder)
+            else {
+                continue;
+            };
+            let Some(confidence) = circle_occlusion_match_confidence(
+                &masks[base_index],
+                width,
+                height,
+                base_circle,
+                occluder,
+            ) else {
+                continue;
+            };
+            let candidate = EllipseBehindEllipseOverlay {
+                base_ellipse: base_circle,
+                base_fill: seeds[base_index],
+                foreground_ellipse: occluder,
+                foreground_fill: seeds[occluder_index],
+                confidence,
+            };
+            if best
+                .as_ref()
+                .map(|current| candidate.confidence > current.confidence)
+                .unwrap_or(true)
+            {
+                best = Some(candidate);
+            }
+        }
+    }
+
+    best.filter(|overlay| overlay.confidence >= 0.95)
+}
+
+fn infer_circle_occluded_by_circle(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    occluder: Ellipse,
+) -> Option<Ellipse> {
+    let (visible, visible_pixels) = visible_bounding_rect(mask, width, height)?;
+    if visible.width < 16 || visible.height < 16 {
+        return None;
+    }
+
+    let radius = f64::from(visible.height) / 2.0;
+    if radius < 8.0 {
+        return None;
+    }
+    let base_circle = Ellipse {
+        cx: f64::from(visible.x) + radius,
+        cy: f64::from(visible.y) + radius,
+        rx: radius,
+        ry: radius,
+    };
+    if (base_circle.cy - occluder.cy).abs() > 2.0 || occluder.cx <= base_circle.cx {
+        return None;
+    }
+
+    let base_right = base_circle.cx + base_circle.rx;
+    let occluder_right = occluder.cx + occluder.rx;
+    if occluder_right <= base_right + 2.0 {
+        return None;
+    }
+    let center_distance = (occluder.cx - base_circle.cx).abs();
+    if center_distance >= base_circle.rx + occluder.rx
+        || center_distance <= (base_circle.rx - occluder.rx).abs()
+    {
+        return None;
+    }
+
+    let visible_ratio =
+        visible_pixels as f64 / (std::f64::consts::PI * base_circle.rx * base_circle.ry);
+    (0.45..=0.92)
+        .contains(&visible_ratio)
+        .then_some(base_circle)
+}
+
+fn circle_occlusion_match_confidence(
+    base_mask: &[u8],
+    width: u32,
+    height: u32,
+    base_circle: Ellipse,
+    occluder: Ellipse,
+) -> Option<f64> {
+    let left = (base_circle.cx - base_circle.rx).floor().max(0.0) as u32;
+    let top = (base_circle.cy - base_circle.ry).floor().max(0.0) as u32;
+    let right = (base_circle.cx + base_circle.rx)
+        .ceil()
+        .min(f64::from(width)) as u32;
+    let bottom = (base_circle.cy + base_circle.ry)
+        .ceil()
+        .min(f64::from(height)) as u32;
+    let mut mismatches = 0_u64;
+    let mut union = 0_u64;
+    let mut occluded_area = 0_u64;
+
+    for y in top..bottom {
+        for x in left..right {
+            let base_delta = (ellipse_equation_value(x, y, base_circle) - 1.0).abs();
+            let occluder_delta = (ellipse_equation_value(x, y, occluder) - 1.0).abs();
+            if base_delta <= 0.04 || occluder_delta <= 0.04 {
+                continue;
+            }
+            let inside_base = point_inside_ellipse(x, y, base_circle, 0.0);
+            let inside_occluder = point_inside_ellipse(x, y, occluder, 0.0);
+            if inside_base && inside_occluder {
+                occluded_area += 1;
+            }
+            let actual = is_on(base_mask, width, height, x, y);
+            let expected = inside_base && !inside_occluder;
+            if actual || expected {
+                union += 1;
+            }
+            if actual != expected {
+                mismatches += 1;
+            }
+        }
+    }
+
+    if union == 0 || occluded_area < 64 {
+        return None;
+    }
+    let mismatch_ratio = mismatches as f64 / union as f64;
+    (mismatch_ratio <= 0.03).then_some(1.0 - mismatch_ratio)
+}
+
+fn ellipse_equation_value(x: u32, y: u32, ellipse: Ellipse) -> f64 {
+    let px = (f64::from(x) + 0.5 - ellipse.cx) / ellipse.rx;
+    let py = (f64::from(y) + 0.5 - ellipse.cy) / ellipse.ry;
+    px * px + py * py
+}
+
 fn detect_ellipse_behind_rectangle_overlay(
     raw: &[u8],
     width: u32,
@@ -9990,6 +10161,95 @@ mod tests {
         assert_eq!(vectorization.scene_graph.nodes[0].metadata["z_order"], 0);
         assert_eq!(vectorization.scene_graph.nodes[1].kind, "rectangle");
         assert_eq!(vectorization.scene_graph.nodes[1].metadata["z_order"], 1);
+    }
+
+    #[test]
+    fn detects_circle_behind_circle_occlusion() {
+        let width = 512;
+        let height = 512;
+        let base_circle = Ellipse {
+            cx: 224.0,
+            cy: 256.0,
+            rx: 128.0,
+            ry: 128.0,
+        };
+        let occluder = Ellipse {
+            cx: 320.0,
+            cy: 256.0,
+            rx: 96.0,
+            ry: 96.0,
+        };
+        let base_fill = [31, 111, 235, 255];
+        let occluder_fill = [215, 58, 73, 255];
+        let raw = ellipse_ellipse_overlay_rgba(
+            width,
+            height,
+            base_circle,
+            occluder,
+            base_fill,
+            occluder_fill,
+        );
+
+        let overlay = detect_circle_behind_circle_occlusion(&raw, width, height, 0).unwrap();
+        assert_eq!(overlay.base_fill, base_fill);
+        assert_eq!(overlay.foreground_fill, occluder_fill);
+        assert!((overlay.base_ellipse.cx - base_circle.cx).abs() <= 1.0);
+        assert!((overlay.base_ellipse.rx - base_circle.rx).abs() <= 1.0);
+        assert_eq!(overlay.foreground_ellipse, occluder);
+        assert!(overlay.confidence > 0.99);
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_circle_with_foreground_circle_layer"
+        );
+        assert_eq!(vectorization.path_count, 2);
+        assert_eq!(vectorization.node_count, 8);
+        assert_eq!(vectorization.scene_graph.nodes[0].kind, "circle");
+        assert_eq!(vectorization.scene_graph.nodes[1].kind, "circle");
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["construction"],
+            "amodal_full_circle"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[1].metadata["construction"],
+            "foreground_circle"
+        );
+        assert_eq!(vectorization.scene_graph.nodes[0].metadata["z_order"], 0);
+        assert_eq!(vectorization.scene_graph.nodes[1].metadata["z_order"], 1);
+    }
+
+    #[test]
+    fn circle_occlusion_detector_ignores_contained_foreground_circle() {
+        let width = 128;
+        let height = 128;
+        let base_circle = Ellipse {
+            cx: 64.0,
+            cy: 64.0,
+            rx: 48.0,
+            ry: 48.0,
+        };
+        let foreground_circle = Ellipse {
+            cx: 78.0,
+            cy: 60.0,
+            rx: 14.0,
+            ry: 14.0,
+        };
+        let raw = ellipse_ellipse_overlay_rgba(
+            width,
+            height,
+            base_circle,
+            foreground_circle,
+            [29, 78, 216, 255],
+            [249, 115, 22, 255],
+        );
+
+        assert!(detect_circle_behind_circle_occlusion(&raw, width, height, 0).is_none());
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        assert_eq!(
+            vectorization.scene_graph.scene_id,
+            "editable_circle_with_foreground_circle_layer"
+        );
     }
 
     #[test]

@@ -917,6 +917,16 @@ impl PrimitiveFixtureSpec {
                 ),
             ];
         }
+        if self.primitive_kind == "occlusion_circle_behind_circle_pair" {
+            return vec![
+                self.mask_svg_for_body(
+                    r##"  <path id="shape_000_visible" fill="#000000" fill-rule="evenodd" d="M224 128 A128 128 0 1 1 224 384 A128 128 0 1 1 224 128 Z M320 160 A96 96 0 1 0 320 352 A96 96 0 1 0 320 160 Z"/>"##,
+                ),
+                self.mask_svg_for_body(
+                    r##"  <circle id="shape_001_visible" cx="320" cy="256" r="96" fill="#000000"/>"##,
+                ),
+            ];
+        }
         if self.primitive_kind == "occlusion_ellipse_pair" {
             return vec![
                 self.mask_svg_for_body(
@@ -1264,7 +1274,9 @@ impl PrimitiveFixtureSpec {
     }
 
     fn amodal_mask_svgs(&self) -> Vec<(usize, String)> {
-        if self.primitive_kind == "occlusion_pair" {
+        if self.primitive_kind == "occlusion_pair"
+            || self.primitive_kind == "occlusion_circle_behind_circle_pair"
+        {
             vec![(
                 0,
                 self.svg_for_body(
@@ -1689,6 +1701,48 @@ impl PrimitiveFixtureSpec {
                         ("y".to_owned(), serde_json::json!(128.0)),
                         ("width".to_owned(), serde_json::json!(176.0)),
                         ("height".to_owned(), serde_json::json!(256.0)),
+                        ("layer_index".to_owned(), serde_json::json!(1)),
+                        ("z_order".to_owned(), serde_json::json!(1)),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#d73a49".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_001.png".to_owned()),
+                    amodal_mask: None,
+                },
+            ];
+        }
+
+        if self.primitive_kind == "occlusion_circle_behind_circle_pair" {
+            return vec![
+                ShapeTruth {
+                    shape_id: "shape_000".to_owned(),
+                    kind: "circle".to_owned(),
+                    expected_strategy: "amodal-circle-under-circle".to_owned(),
+                    params: [
+                        ("cx".to_owned(), serde_json::json!(224.0)),
+                        ("cy".to_owned(), serde_json::json!(256.0)),
+                        ("r".to_owned(), serde_json::json!(128.0)),
+                        ("layer_index".to_owned(), serde_json::json!(0)),
+                        ("z_order".to_owned(), serde_json::json!(0)),
+                        ("occluded_by".to_owned(), serde_json::json!(["shape_001"])),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: Some("#1f6feb".to_owned()),
+                    stroke: None,
+                    visible_mask: Some("masks/visible_shape_000.png".to_owned()),
+                    amodal_mask: Some("masks/amodal_shape_000.png".to_owned()),
+                },
+                ShapeTruth {
+                    shape_id: "shape_001".to_owned(),
+                    kind: "circle".to_owned(),
+                    expected_strategy: "foreground-circle-layer".to_owned(),
+                    params: [
+                        ("cx".to_owned(), serde_json::json!(320.0)),
+                        ("cy".to_owned(), serde_json::json!(256.0)),
+                        ("r".to_owned(), serde_json::json!(96.0)),
                         ("layer_index".to_owned(), serde_json::json!(1)),
                         ("z_order".to_owned(), serde_json::json!(1)),
                     ]
@@ -3618,6 +3672,8 @@ impl PrimitiveFixtureSpec {
             Vec::new()
         } else if self.primitive_kind == "occlusion_pair" {
             vec!["circle".to_owned(), "rectangle".to_owned()]
+        } else if self.primitive_kind == "occlusion_circle_behind_circle_pair" {
+            vec!["circle".to_owned(), "circle".to_owned()]
         } else if self.primitive_kind == "occlusion_ellipse_pair" {
             vec!["ellipse".to_owned(), "rectangle".to_owned()]
         } else if self.primitive_kind == "foreground_circle_on_rectangle"
@@ -4325,6 +4381,19 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             family: "layer_occlusion",
             svg_body: r##"  <circle id="shape_000" cx="224" cy="256" r="128" fill="#1f6feb"/>
   <rect id="shape_001" x="224" y="128" width="176" height="256" fill="#d73a49"/>"##,
+            palette: &["#1f6feb", "#d73a49"],
+            fill: None,
+            stroke: None,
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "layer-occlusion-circle-behind-circle",
+            title: "Circle Behind Circle Occlusion",
+            primitive_kind: "occlusion_circle_behind_circle_pair",
+            family: "layer_occlusion",
+            svg_body: r##"  <circle id="shape_000" cx="224" cy="256" r="128" fill="#1f6feb"/>
+  <circle id="shape_001" cx="320" cy="256" r="96" fill="#d73a49"/>"##,
             palette: &["#1f6feb", "#d73a49"],
             fill: None,
             stroke: None,
@@ -6747,7 +6816,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 168);
+        assert_eq!(summary.fixture_count, 169);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
