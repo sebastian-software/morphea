@@ -1946,17 +1946,41 @@ fn contour_baseline_from_mask(
         ));
     }
     svg.push_str("</svg>\n");
+    let mut nodes = Vec::new();
+    if !paths.is_empty() {
+        let mut node = scene_node("node_000", "path");
+        node.metadata
+            .insert("editability_fallback".to_owned(), serde_json::json!(true));
+        node.metadata.insert(
+            "fallback_kind".to_owned(),
+            serde_json::json!("filled_contour"),
+        );
+        node.metadata.insert(
+            "fallback_reason".to_owned(),
+            serde_json::json!("unsupported_geometry"),
+        );
+        nodes.push(node);
+    }
+    let mut scene_graph = scene_graph("faithful_contour", nodes);
+    if !paths.is_empty() {
+        scene_graph
+            .metadata
+            .insert("editability_fallback".to_owned(), serde_json::json!(true));
+        scene_graph.metadata.insert(
+            "fallback_kind".to_owned(),
+            serde_json::json!("filled_contour"),
+        );
+        scene_graph.metadata.insert(
+            "fallback_reason".to_owned(),
+            serde_json::json!("unsupported_geometry"),
+        );
+    }
+
     BaselineVectorization {
         svg,
         path_count,
         node_count,
-        scene_graph: scene_graph(
-            "faithful_contour",
-            (!paths.is_empty())
-                .then(|| scene_node("node_000", "path"))
-                .into_iter()
-                .collect(),
-        ),
+        scene_graph,
     }
 }
 
@@ -2028,6 +2052,9 @@ fn same_color_overlap_ambiguity_fallback_from_mask(
             ("ambiguity", serde_json::json!(true)),
             ("ambiguity_kind", serde_json::json!("same_color_overlap")),
             ("construction", serde_json::json!("visible_union_fallback")),
+            ("editability_fallback", serde_json::json!(true)),
+            ("fallback_kind", serde_json::json!("filled_contour")),
+            ("fallback_reason", serde_json::json!("unsupported_geometry")),
             (
                 "rejected_alternative",
                 serde_json::json!("split_same_color_amodal_rectangles"),
@@ -2048,6 +2075,17 @@ fn same_color_overlap_ambiguity_fallback_from_mask(
     scene_graph
         .metadata
         .insert("same_color_ambiguity".to_owned(), serde_json::json!(true));
+    scene_graph
+        .metadata
+        .insert("editability_fallback".to_owned(), serde_json::json!(true));
+    scene_graph.metadata.insert(
+        "fallback_kind".to_owned(),
+        serde_json::json!("filled_contour"),
+    );
+    scene_graph.metadata.insert(
+        "fallback_reason".to_owned(),
+        serde_json::json!("unsupported_geometry"),
+    );
     scene_graph.metadata.insert(
         "ambiguity_strategy".to_owned(),
         serde_json::json!("fallback_visible_union"),
@@ -10485,6 +10523,14 @@ mod tests {
             "visible_union_fallback"
         );
         assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["editability_fallback"],
+            true
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["fallback_kind"],
+            "filled_contour"
+        );
+        assert_eq!(
             vectorization.scene_graph.metadata["same_color_verified_split_candidate_count"],
             1
         );
@@ -10883,6 +10929,24 @@ mod tests {
         let vectorization = color_segment_baseline_from_rgba(&raw, 2, 2, 0);
         assert_eq!(vectorization.path_count, 1);
         assert_eq!(vectorization.node_count, 4);
+    }
+
+    #[test]
+    fn contour_baseline_records_editability_fallback_warning() {
+        let mask = vec![255, 255, 255, 255];
+        let vectorization = contour_baseline_from_mask(&mask, 2, 2, [31, 111, 235, 255]);
+        assert_eq!(
+            vectorization.scene_graph.metadata["editability_fallback"],
+            true
+        );
+        assert_eq!(
+            vectorization.scene_graph.metadata["fallback_kind"],
+            "filled_contour"
+        );
+        assert_eq!(
+            vectorization.scene_graph.nodes[0].metadata["fallback_reason"],
+            "unsupported_geometry"
+        );
     }
 
     #[test]

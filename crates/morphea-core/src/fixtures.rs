@@ -1611,7 +1611,15 @@ impl PrimitiveFixtureSpec {
                 },
             ]);
         }
-        if self.primitive_kind == "centerline_stroke" {
+        if self.expects_stroke_fallback() {
+            gates.push(MetricGate {
+                metric: "stroke_fallback_recovery".to_owned(),
+                direction: MetricDirection::Min,
+                value: None,
+                family: "structure".to_owned(),
+                blocking: true,
+            });
+        } else if self.primitive_kind == "centerline_stroke" {
             gates.push(MetricGate {
                 metric: "stroke_detail_recovery".to_owned(),
                 direction: MetricDirection::Min,
@@ -3497,6 +3505,20 @@ impl PrimitiveFixtureSpec {
         if let Some(linejoin) = self.svg_attribute("stroke-linejoin") {
             params.insert("linejoin".to_owned(), serde_json::json!(linejoin));
         }
+        if self.expects_stroke_fallback() {
+            params.insert(
+                "expected_stroke_fallback".to_owned(),
+                serde_json::json!(true),
+            );
+            params.insert(
+                "stroke_fallback_kind".to_owned(),
+                serde_json::json!("filled_contour"),
+            );
+            params.insert(
+                "stroke_fallback_reason".to_owned(),
+                serde_json::json!("unsupported_centerline_template"),
+            );
+        }
         if let Some(symmetry) = reflection_symmetry(&centerline_points) {
             params.insert("symmetry_candidate".to_owned(), serde_json::json!(true));
             params.insert("symmetry_kind".to_owned(), serde_json::json!(symmetry.kind));
@@ -3532,8 +3554,14 @@ impl PrimitiveFixtureSpec {
         Some(&self.svg_body[start..end])
     }
 
+    fn expects_stroke_fallback(&self) -> bool {
+        self.fixture_id == "stroke-polyline-freeform-round-join-fallback"
+    }
+
     fn expected_primitives(&self) -> Vec<String> {
-        if self.primitive_kind == "occlusion_pair" {
+        if self.expects_stroke_fallback() {
+            Vec::new()
+        } else if self.primitive_kind == "occlusion_pair" {
             vec!["circle".to_owned(), "rectangle".to_owned()]
         } else if self.primitive_kind == "occlusion_ellipse_pair" {
             vec!["ellipse".to_owned(), "rectangle".to_owned()]
@@ -6326,6 +6354,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             connected_components: 1,
             holes: 0,
         },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-polyline-freeform-round-join-fallback",
+            title: "Freeform Round-Join Stroke Fallback",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M104 320 L176 176 L256 272 L328 144 L408 304" fill="none" stroke="#bf3989" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>"##,
+            palette: &["#bf3989"],
+            fill: None,
+            stroke: Some("#bf3989"),
+            connected_components: 1,
+            holes: 0,
+        },
     ]
 }
 
@@ -6603,7 +6643,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 166);
+        assert_eq!(summary.fixture_count, 167);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());

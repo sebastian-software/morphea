@@ -596,6 +596,9 @@ fn demo_html_stdout_summary(
         "stroke_detail_summary": compact_stroke_detail_stdout_summary(
             report.get("stroke_detail_summary")
         ),
+        "stroke_fallback_summary": compact_stroke_fallback_stdout_summary(
+            report.get("stroke_fallback_summary")
+        ),
         "export_equivalence_summary": compact_export_equivalence_stdout_summary(
             report.get("export_equivalence_summary")
         ),
@@ -804,6 +807,30 @@ fn compact_stroke_detail_stdout_summary(summary: Option<&serde_json::Value>) -> 
             "recovered_linecaps",
             "expected_linejoins",
             "recovered_linejoins",
+        ],
+    )
+}
+
+fn compact_stroke_fallback_stdout_summary(
+    summary: Option<&serde_json::Value>,
+) -> serde_json::Value {
+    compact_summary_fields(
+        summary,
+        &[
+            "case_count",
+            "skipped_count",
+            "expected_case_count",
+            "recovered_case_count",
+            "missed_case_count",
+            "expected_fallback_count",
+            "matched_fallback_count",
+            "min_recovery",
+            "max_recovery",
+            "average_recovery",
+            "expected_fallback_kinds",
+            "recovered_fallback_kinds",
+            "expected_fallback_reasons",
+            "recovered_fallback_reasons",
         ],
     )
 }
@@ -2035,6 +2062,12 @@ fn push_report_reconstruction_summaries(html: &mut String, summary: Option<&serd
             "missed_case_count",
         ),
         (
+            "stroke fallback",
+            "stroke_fallback_summary",
+            "recovered_case_count",
+            "missed_case_count",
+        ),
+        (
             "export equivalence",
             "export_equivalence_summary",
             "recovered_case_count",
@@ -2510,6 +2543,7 @@ fn deterministic_smoke_phase_summary(report: &serde_json::Value) -> serde_json::
         "layer_order_summary",
         "lettering_summary",
         "stroke_detail_summary",
+        "stroke_fallback_summary",
         "same_color_ambiguity_summary",
         "export_equivalence_summary",
     ] {
@@ -3636,6 +3670,7 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
     let min_stroke_detail_recovery = args
         .min_stroke_detail_recovery
         .unwrap_or_else(|| default_min_stroke_detail_recovery(args.profile));
+    let min_stroke_fallback_recovery = default_min_stroke_fallback_recovery(args.profile);
     let min_symmetry_recovery = args
         .min_symmetry_recovery
         .unwrap_or_else(|| default_min_symmetry_recovery(args.profile));
@@ -3669,6 +3704,7 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
     let mut layer_order_records = Vec::new();
     let mut lettering_records = Vec::new();
     let mut stroke_detail_records = Vec::new();
+    let mut stroke_fallback_records = Vec::new();
     let mut same_color_ambiguity_records = Vec::new();
     let mut export_equivalence_records = Vec::new();
     let mut batch_construction_decisions = Vec::new();
@@ -3699,6 +3735,7 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
                 layer_order_records.push(SmokeLayerOrderRecord::skipped());
                 lettering_records.push(SmokeLetteringRecord::skipped());
                 stroke_detail_records.push(SmokeStrokeDetailRecord::skipped());
+                stroke_fallback_records.push(SmokeStrokeFallbackRecord::skipped());
                 same_color_ambiguity_records.push(SmokeSameColorAmbiguityRecord::skipped());
                 export_equivalence_records.push(SmokeExportEquivalenceRecord::skipped());
                 timing_records.push(SmokeTimingRecord::skipped());
@@ -3787,6 +3824,25 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
             let max_stroke_centerline_distance = max_f64(&stroke_centerline_distances);
             let stroke_detail_recovery =
                 stroke_detail_recovery(expected_stroke_details, matched_stroke_details);
+            let expected_stroke_fallback_records =
+                expected_stroke_fallback_records(&bundle.ground_truth);
+            let recovered_stroke_fallback_records =
+                recovered_stroke_fallback_records(&result.scene_nodes);
+            let expected_stroke_fallbacks = expected_stroke_fallback_records.len();
+            let matched_stroke_fallbacks = matched_stroke_fallbacks(
+                &expected_stroke_fallback_records,
+                &recovered_stroke_fallback_records,
+            );
+            let stroke_fallback_recovery =
+                stroke_fallback_recovery(expected_stroke_fallbacks, matched_stroke_fallbacks);
+            stroke_fallback_records.push(SmokeStrokeFallbackRecord {
+                skipped: false,
+                expected_fallback_count: expected_stroke_fallbacks,
+                matched_fallback_count: matched_stroke_fallbacks,
+                recovery: stroke_fallback_recovery,
+                expected_fallbacks: expected_stroke_fallback_records.clone(),
+                recovered_fallbacks: recovered_stroke_fallback_records.clone(),
+            });
             let expected_symmetry_records =
                 expected_symmetry_records(&bundle.ground_truth, input.width, input.height);
             let recovered_symmetry_records = recovered_symmetry_records(&result.scene_nodes);
@@ -3946,6 +4002,8 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
             let stroke_recovery_passed = stroke_recovery >= min_stroke_recovery;
             let stroke_detail_recovery_passed =
                 stroke_detail_recovery >= min_stroke_detail_recovery;
+            let stroke_fallback_recovery_passed =
+                stroke_fallback_recovery >= min_stroke_fallback_recovery;
             let symmetry_recovery_passed = symmetry_recovery >= min_symmetry_recovery;
             let cutout_recovery_passed = cutout_recovery >= min_cutout_recovery;
             let amodal_recovery_passed = amodal_recovery >= min_amodal_recovery;
@@ -3971,6 +4029,10 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
                 SmokeGateRecord::measured("instance_recovery", instance_recovery_passed),
                 SmokeGateRecord::measured("stroke_recovery", stroke_recovery_passed),
                 SmokeGateRecord::measured("stroke_detail_recovery", stroke_detail_recovery_passed),
+                SmokeGateRecord::measured(
+                    "stroke_fallback_recovery",
+                    stroke_fallback_recovery_passed,
+                ),
                 SmokeGateRecord::measured("symmetry_recovery", symmetry_recovery_passed),
                 SmokeGateRecord::measured("cutout_recovery", cutout_recovery_passed),
                 SmokeGateRecord::measured("amodal_recovery", amodal_recovery_passed),
@@ -4038,6 +4100,12 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
                 "max_centerline_distance": max_stroke_centerline_distance,
                 "stroke_detail_recovery": stroke_detail_recovery,
                 "min_stroke_detail_recovery": min_stroke_detail_recovery,
+                "expected_stroke_fallbacks": expected_stroke_fallbacks,
+                "matched_stroke_fallbacks": matched_stroke_fallbacks,
+                "expected_fallback_records": expected_stroke_fallback_records,
+                "recovered_fallback_records": recovered_stroke_fallback_records,
+                "stroke_fallback_recovery": stroke_fallback_recovery,
+                "min_stroke_fallback_recovery": min_stroke_fallback_recovery,
                 "expected_symmetry_candidates": expected_symmetry_records.len(),
                 "matched_symmetry_candidates": matched_symmetry_count,
                 "expected_symmetry_records": expected_symmetry_records,
@@ -4160,6 +4228,7 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
                 "instance_recovery": instance_recovery,
                 "stroke_recovery": stroke_recovery,
                 "stroke_detail_recovery": stroke_detail_recovery,
+                "stroke_fallback_recovery": stroke_fallback_recovery,
                 "symmetry_recovery": symmetry_recovery,
                 "cutout_recovery": cutout_recovery,
                 "amodal_recovery": amodal_recovery,
@@ -4214,6 +4283,7 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
     let layer_order_summary = smoke_layer_order_summary(&layer_order_records);
     let lettering_summary = smoke_lettering_summary(&lettering_records);
     let stroke_detail_summary = smoke_stroke_detail_summary(&stroke_detail_records);
+    let stroke_fallback_summary = smoke_stroke_fallback_summary(&stroke_fallback_records);
     let same_color_ambiguity_summary =
         smoke_same_color_ambiguity_summary(&same_color_ambiguity_records);
     let export_equivalence_summary = smoke_export_equivalence_summary(&export_equivalence_records);
@@ -4241,6 +4311,7 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
             layer_order_summary: &layer_order_summary,
             lettering_summary: &lettering_summary,
             stroke_detail_summary: &stroke_detail_summary,
+            stroke_fallback_summary: &stroke_fallback_summary,
             export_equivalence_summary: &export_equivalence_summary,
             same_color_ambiguity_summary: &same_color_ambiguity_summary,
             timing_summary: &timing_summary,
@@ -4303,10 +4374,12 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
     summary["review_index_summary"] = review_index_summary;
     summary["compatibility_sample_summary"] = compatibility_sample_summary;
     summary["min_symmetry_recovery"] = serde_json::json!(min_symmetry_recovery);
+    summary["min_stroke_fallback_recovery"] = serde_json::json!(min_stroke_fallback_recovery);
     summary["primitive_summary"] = primitive_summary;
     summary["group_summary"] = group_summary;
     summary["instance_summary"] = instance_summary;
     summary["stroke_summary"] = stroke_summary;
+    summary["stroke_fallback_summary"] = stroke_fallback_summary;
     summary["symmetry_summary"] = symmetry_summary;
     summary["cutout_summary"] = cutout_summary;
     write_smoke_batch_report(&batch_report, &summary)?;
@@ -4409,6 +4482,7 @@ const VECTORIZE_SMOKE_GATE_NAMES: &[&str] = &[
     "instance_recovery",
     "stroke_recovery",
     "stroke_detail_recovery",
+    "stroke_fallback_recovery",
     "symmetry_recovery",
     "cutout_recovery",
     "amodal_recovery",
@@ -4769,6 +4843,28 @@ impl SmokeStrokeDetailRecord {
             expected_details: Vec::new(),
             recovered_details: Vec::new(),
             centerline_distances: Vec::new(),
+        }
+    }
+}
+
+struct SmokeStrokeFallbackRecord {
+    skipped: bool,
+    expected_fallback_count: usize,
+    matched_fallback_count: usize,
+    recovery: f64,
+    expected_fallbacks: Vec<serde_json::Value>,
+    recovered_fallbacks: Vec<serde_json::Value>,
+}
+
+impl SmokeStrokeFallbackRecord {
+    fn skipped() -> Self {
+        Self {
+            skipped: true,
+            expected_fallback_count: 0,
+            matched_fallback_count: 0,
+            recovery: 1.0,
+            expected_fallbacks: Vec::new(),
+            recovered_fallbacks: Vec::new(),
         }
     }
 }
@@ -5318,6 +5414,116 @@ fn smoke_stroke_detail_summary(records: &[SmokeStrokeDetailRecord]) -> serde_jso
     })
 }
 
+fn smoke_stroke_fallback_summary(records: &[SmokeStrokeFallbackRecord]) -> serde_json::Value {
+    let mut expected_case_count = 0;
+    let mut recovered_case_count = 0;
+    let mut expected_fallback_count = 0;
+    let mut matched_fallback_count = 0;
+    let mut skipped_count = 0;
+    let mut min_recovery: Option<f64> = None;
+    let mut max_recovery: Option<f64> = None;
+    let mut total_recovery = 0.0;
+    let mut expected_fallback_kinds = BTreeMap::<String, usize>::new();
+    let mut recovered_fallback_kinds = BTreeMap::<String, usize>::new();
+    let mut expected_fallback_reasons = BTreeMap::<String, usize>::new();
+    let mut recovered_fallback_reasons = BTreeMap::<String, usize>::new();
+
+    for record in records {
+        if record.skipped {
+            skipped_count += 1;
+            continue;
+        }
+        if record.expected_fallback_count == 0 {
+            continue;
+        }
+
+        expected_case_count += 1;
+        expected_fallback_count += record.expected_fallback_count;
+        matched_fallback_count += record.matched_fallback_count;
+        total_recovery += record.recovery;
+        min_recovery = Some(
+            min_recovery
+                .map(|current| current.min(record.recovery))
+                .unwrap_or(record.recovery),
+        );
+        max_recovery = Some(
+            max_recovery
+                .map(|current| current.max(record.recovery))
+                .unwrap_or(record.recovery),
+        );
+        if record.recovery >= 1.0 {
+            recovered_case_count += 1;
+        }
+
+        for fallback in &record.expected_fallbacks {
+            if let Some(kind) = fallback
+                .get("expected_fallback_kind")
+                .and_then(|value| value.as_str())
+            {
+                *expected_fallback_kinds.entry(kind.to_owned()).or_default() += 1;
+            }
+            if let Some(reason) = fallback
+                .get("expected_fallback_reason")
+                .and_then(|value| value.as_str())
+            {
+                *expected_fallback_reasons
+                    .entry(reason.to_owned())
+                    .or_default() += 1;
+            }
+        }
+        for fallback in &record.recovered_fallbacks {
+            if let Some(kind) = fallback
+                .get("fallback_kind")
+                .and_then(|value| value.as_str())
+            {
+                *recovered_fallback_kinds.entry(kind.to_owned()).or_default() += 1;
+            }
+            if let Some(reason) = fallback
+                .get("fallback_reason")
+                .and_then(|value| value.as_str())
+            {
+                *recovered_fallback_reasons
+                    .entry(reason.to_owned())
+                    .or_default() += 1;
+            }
+        }
+    }
+
+    let summarize_counts = |items: BTreeMap<String, usize>| {
+        items
+            .into_iter()
+            .map(|(name, count)| {
+                serde_json::json!({
+                    "name": name,
+                    "count": count,
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    let average_recovery = if expected_case_count == 0 {
+        None
+    } else {
+        Some(total_recovery / expected_case_count as f64)
+    };
+
+    serde_json::json!({
+        "case_count": records.len(),
+        "skipped_count": skipped_count,
+        "expected_case_count": expected_case_count,
+        "recovered_case_count": recovered_case_count,
+        "missed_case_count": expected_case_count - recovered_case_count,
+        "expected_fallback_count": expected_fallback_count,
+        "matched_fallback_count": matched_fallback_count,
+        "min_recovery": min_recovery,
+        "max_recovery": max_recovery,
+        "average_recovery": average_recovery,
+        "expected_fallback_kinds": summarize_counts(expected_fallback_kinds),
+        "recovered_fallback_kinds": summarize_counts(recovered_fallback_kinds),
+        "expected_fallback_reasons": summarize_counts(expected_fallback_reasons),
+        "recovered_fallback_reasons": summarize_counts(recovered_fallback_reasons),
+    })
+}
+
 fn smoke_same_color_ambiguity_summary(
     records: &[SmokeSameColorAmbiguityRecord],
 ) -> serde_json::Value {
@@ -5858,6 +6064,7 @@ struct VectorizeSmokeIndexArtifacts<'a> {
     layer_order_summary: &'a serde_json::Value,
     lettering_summary: &'a serde_json::Value,
     stroke_detail_summary: &'a serde_json::Value,
+    stroke_fallback_summary: &'a serde_json::Value,
     export_equivalence_summary: &'a serde_json::Value,
     same_color_ambiguity_summary: &'a serde_json::Value,
     timing_summary: &'a serde_json::Value,
@@ -6385,6 +6592,14 @@ fn push_vectorize_reconstruction_summary(
         html,
         "stroke detail",
         artifacts.stroke_detail_summary,
+        "recovered_case_count",
+        "expected_case_count",
+        "missed_case_count",
+    );
+    push_vectorize_reconstruction_row(
+        html,
+        "stroke fallback",
+        artifacts.stroke_fallback_summary,
         "recovered_case_count",
         "expected_case_count",
         "missed_case_count",
@@ -7549,6 +7764,14 @@ fn stroke_recovery(ground_truth: &GroundTruth, recovered_primitives: &[String]) 
     recovered_stroke_count(recovered_primitives).min(expected) as f64 / expected as f64
 }
 
+fn stroke_fallback_recovery(expected: usize, matched: usize) -> f64 {
+    if expected == 0 {
+        1.0
+    } else {
+        matched.min(expected) as f64 / expected as f64
+    }
+}
+
 fn stroke_detail_recovery(expected: usize, matched: usize) -> f64 {
     if expected == 0 {
         1.0
@@ -7574,7 +7797,7 @@ fn expected_stroke_detail_records(
     ground_truth
         .shapes
         .iter()
-        .filter(|shape| shape.kind == "centerline_stroke")
+        .filter(|shape| shape.kind == "centerline_stroke" && !shape_expects_stroke_fallback(shape))
         .map(|shape| {
             let source_width = shape
                 .params
@@ -7610,6 +7833,7 @@ fn expected_symmetry_records(
         .iter()
         .filter(|shape| {
             shape.kind == "centerline_stroke"
+                && !shape_expects_stroke_fallback(shape)
                 && shape
                     .params
                     .get("symmetry_candidate")
@@ -7679,6 +7903,52 @@ fn recovered_symmetry_records(scene_nodes: &[SceneNode]) -> Vec<serde_json::Valu
         .collect()
 }
 
+fn expected_stroke_fallback_records(ground_truth: &GroundTruth) -> Vec<serde_json::Value> {
+    ground_truth
+        .shapes
+        .iter()
+        .filter(|shape| shape_expects_stroke_fallback(shape))
+        .map(|shape| {
+            serde_json::json!({
+                "shape_id": shape.shape_id.as_str(),
+                "expected_fallback_kind": shape.params.get("stroke_fallback_kind").cloned(),
+                "expected_fallback_reason": shape.params.get("stroke_fallback_reason").cloned(),
+                "centerline_kind": shape.params.get("centerline_kind").cloned(),
+                "linecap": shape.params.get("linecap").cloned(),
+                "linejoin": shape.params.get("linejoin").cloned(),
+                "point_count": shape.params.get("point_count").cloned(),
+            })
+        })
+        .collect()
+}
+
+fn recovered_stroke_fallback_records(scene_nodes: &[SceneNode]) -> Vec<serde_json::Value> {
+    scene_nodes
+        .iter()
+        .filter(|node| {
+            node.kind == "path"
+                && node
+                    .metadata
+                    .get("editability_fallback")
+                    .and_then(|value| value.as_bool())
+                    .unwrap_or(false)
+                && node
+                    .metadata
+                    .get("fallback_kind")
+                    .and_then(|value| value.as_str())
+                    == Some("filled_contour")
+        })
+        .map(|node| {
+            serde_json::json!({
+                "node_id": node.node_id.as_str(),
+                "kind": node.kind.as_str(),
+                "fallback_kind": node.metadata.get("fallback_kind").cloned(),
+                "fallback_reason": node.metadata.get("fallback_reason").cloned(),
+            })
+        })
+        .collect()
+}
+
 fn matched_stroke_details(
     expected: &[serde_json::Value],
     recovered: &[serde_json::Value],
@@ -7688,6 +7958,24 @@ fn matched_stroke_details(
     for expected_detail in expected {
         let Some((index, _detail)) = recovered.iter().enumerate().find(|(index, detail)| {
             !used[*index] && stroke_detail_matches(expected_detail, detail)
+        }) else {
+            continue;
+        };
+        used[index] = true;
+        matched += 1;
+    }
+    matched
+}
+
+fn matched_stroke_fallbacks(
+    expected: &[serde_json::Value],
+    recovered: &[serde_json::Value],
+) -> usize {
+    let mut used = vec![false; recovered.len()];
+    let mut matched = 0_usize;
+    for expected_fallback in expected {
+        let Some((index, _fallback)) = recovered.iter().enumerate().find(|(index, fallback)| {
+            !used[*index] && stroke_fallback_matches(expected_fallback, fallback)
         }) else {
             continue;
         };
@@ -7713,6 +8001,18 @@ fn matched_symmetry_records(
         matched += 1;
     }
     matched
+}
+
+fn stroke_fallback_matches(expected: &serde_json::Value, recovered: &serde_json::Value) -> bool {
+    optional_string_matches_by_keys(
+        expected,
+        recovered,
+        "expected_fallback_kind",
+        "fallback_kind",
+    ) && recovered
+        .get("fallback_reason")
+        .and_then(|value| value.as_str())
+        .is_some()
 }
 
 fn stroke_detail_matches(expected: &serde_json::Value, recovered: &serde_json::Value) -> bool {
@@ -7876,10 +8176,25 @@ fn optional_string_matches(
     recovered: &serde_json::Value,
     field: &str,
 ) -> bool {
-    let Some(expected_value) = expected.get(field).and_then(|value| value.as_str()) else {
+    optional_string_matches_by_keys(expected, recovered, field, field)
+}
+
+fn optional_string_matches_by_keys(
+    expected: &serde_json::Value,
+    recovered: &serde_json::Value,
+    expected_field: &str,
+    recovered_field: &str,
+) -> bool {
+    let Some(expected_value) = expected
+        .get(expected_field)
+        .and_then(|value| value.as_str())
+    else {
         return true;
     };
-    recovered.get(field).and_then(|value| value.as_str()) == Some(expected_value)
+    recovered
+        .get(recovered_field)
+        .and_then(|value| value.as_str())
+        == Some(expected_value)
 }
 
 fn optional_u64_matches(
@@ -7928,8 +8243,17 @@ fn expected_centerline_strokes(ground_truth: &GroundTruth) -> usize {
     ground_truth
         .shapes
         .iter()
-        .filter(|shape| shape.kind == "centerline_stroke")
+        .filter(|shape| shape.kind == "centerline_stroke" && !shape_expects_stroke_fallback(shape))
         .count()
+}
+
+fn shape_expects_stroke_fallback(shape: &morphea_core::fixtures::ShapeTruth) -> bool {
+    shape.kind == "centerline_stroke"
+        && shape
+            .params
+            .get("expected_stroke_fallback")
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false)
 }
 
 fn recovered_stroke_count(recovered_primitives: &[String]) -> usize {
@@ -8662,6 +8986,13 @@ fn default_min_stroke_detail_recovery(profile: VectorizeProfile) -> f64 {
     }
 }
 
+fn default_min_stroke_fallback_recovery(profile: VectorizeProfile) -> f64 {
+    match profile {
+        VectorizeProfile::Faithful => 0.0,
+        VectorizeProfile::Editable => 1.0,
+    }
+}
+
 fn default_min_symmetry_recovery(profile: VectorizeProfile) -> f64 {
     match profile {
         VectorizeProfile::Faithful => 0.0,
@@ -8766,6 +9097,8 @@ fn scaled_pixel_error_gate_for_fixture(
         "layer-foreground-star-on-rectangle" | "layer-foreground-offset-star-on-rectangle"
     ) {
         scaled * 1.25
+    } else if fixture_id == "stroke-polyline-freeform-round-join-fallback" {
+        scaled * 2.5
     } else {
         scaled
     }
@@ -9174,6 +9507,30 @@ mod tests {
                 {"name": "round", "count": 4},
             ],
         });
+        report["stroke_fallback_summary"] = serde_json::json!({
+            "case_count": 227,
+            "skipped_count": 10,
+            "expected_case_count": 1,
+            "recovered_case_count": 1,
+            "missed_case_count": 0,
+            "expected_fallback_count": 1,
+            "matched_fallback_count": 1,
+            "min_recovery": 1.0,
+            "max_recovery": 1.0,
+            "average_recovery": 1.0,
+            "expected_fallback_kinds": [
+                {"name": "filled_contour", "count": 1},
+            ],
+            "recovered_fallback_kinds": [
+                {"name": "filled_contour", "count": 1},
+            ],
+            "expected_fallback_reasons": [
+                {"name": "unsupported_centerline_template", "count": 1},
+            ],
+            "recovered_fallback_reasons": [
+                {"name": "unsupported_geometry", "count": 1},
+            ],
+        });
         report["export_equivalence_summary"] = serde_json::json!({
             "case_count": 227,
             "skipped_count": 10,
@@ -9379,6 +9736,10 @@ mod tests {
         assert_eq!(summary["layer_order_summary"]["matched_layer_count"], 104);
         assert_eq!(summary["lettering_summary"]["matched_group_count"], 4);
         assert_eq!(summary["stroke_detail_summary"]["matched_detail_count"], 24);
+        assert_eq!(
+            summary["stroke_fallback_summary"]["matched_fallback_count"],
+            1
+        );
         assert_eq!(
             summary["export_equivalence_summary"]["recovered_union_count"],
             8
@@ -9750,6 +10111,15 @@ mod tests {
             "max_centerline_distance": 0.25,
             "average_centerline_distance": 0.125,
         });
+        report["stroke_fallback_summary"] = serde_json::json!({
+            "case_count": 227,
+            "skipped_count": 10,
+            "expected_case_count": 1,
+            "recovered_case_count": 1,
+            "missed_case_count": 0,
+            "expected_fallback_count": 1,
+            "matched_fallback_count": 1,
+        });
         report["primitive_summary"] = recovery_summary_fixture("primitive_recovery", 217, 217, 1.0);
         report["group_summary"] = recovery_summary_fixture("group_recovery", 217, 217, 1.0);
         report["instance_summary"] = recovery_summary_fixture("instance_recovery", 217, 217, 1.0);
@@ -9824,6 +10194,10 @@ mod tests {
         assert_eq!(summary["layer_order_summary"]["matched_layer_count"], 104);
         assert_eq!(summary["lettering_summary"]["matched_group_count"], 4);
         assert_eq!(summary["stroke_detail_summary"]["matched_detail_count"], 24);
+        assert_eq!(
+            summary["stroke_fallback_summary"]["matched_fallback_count"],
+            1
+        );
         assert_eq!(
             summary["export_equivalence_summary"]["recovered_union_count"],
             8
@@ -10041,6 +10415,15 @@ mod tests {
                     });
                     summary["symmetry_summary"] =
                         recovery_summary_fixture("symmetry_recovery", 217, 217, 1.0);
+                    summary["stroke_fallback_summary"] = serde_json::json!({
+                        "case_count": 227,
+                        "skipped_count": 10,
+                        "expected_case_count": 1,
+                        "recovered_case_count": 1,
+                        "missed_case_count": 0,
+                        "expected_fallback_count": 1,
+                        "matched_fallback_count": 1,
+                    });
                     summary
                 },
             },
@@ -10192,6 +10575,10 @@ mod tests {
         assert_eq!(
             phases[4]["summary"]["stroke_detail_summary"]["matched_detail_count"],
             24
+        );
+        assert_eq!(
+            phases[4]["summary"]["stroke_fallback_summary"]["matched_fallback_count"],
+            1
         );
         assert_eq!(
             phases[4]["summary"]["export_equivalence_summary"]["recovered_case_count"],
@@ -10427,6 +10814,15 @@ mod tests {
                 "max_centerline_distance": 0.25,
                 "average_centerline_distance": 0.125,
             },
+            "stroke_fallback_summary": {
+                "case_count": 227,
+                "skipped_count": 10,
+                "expected_case_count": 1,
+                "recovered_case_count": 1,
+                "missed_case_count": 0,
+                "expected_fallback_count": 1,
+                "matched_fallback_count": 1,
+            },
             "export_equivalence_summary": {
                 "case_count": 227,
                 "skipped_count": 10,
@@ -10637,11 +11033,12 @@ mod tests {
         assert!(html.contains("<li>symmetry: 217 / 217 cases, 0 failed, min 1.0</li>"));
         assert!(html.contains("<li>cutout: 217 / 217 cases, 0 failed, min 1.0</li>"));
         assert!(html.contains("<th>reconstruction</th>"));
-        assert!(html.contains("<summary>5 reconstruction summaries</summary>"));
+        assert!(html.contains("<summary>6 reconstruction summaries</summary>"));
         assert!(html.contains("<li>amodal: 52 / 52 cases, 0 missed</li>"));
         assert!(html.contains("<li>layer order: 52 / 52 cases, 0 missed</li>"));
         assert!(html.contains("<li>lettering: 3 / 3 cases, 0 missed</li>"));
         assert!(html.contains("<li>stroke detail: 24 / 24 cases, 0 missed</li>"));
+        assert!(html.contains("<li>stroke fallback: 1 / 1 cases, 0 missed</li>"));
         assert!(html.contains("<li>export equivalence: 8 / 8 cases, 0 missed</li>"));
         assert!(html.contains("<th>same color</th>"));
         assert!(html.contains("<summary>8 / 8 cases, 0 missed</summary>"));
@@ -11240,6 +11637,11 @@ mod tests {
             "recovered_case_count": 2,
             "missed_case_count": 0,
         });
+        let stroke_fallback_summary = serde_json::json!({
+            "expected_case_count": 0,
+            "recovered_case_count": 0,
+            "missed_case_count": 0,
+        });
         let export_equivalence_summary = serde_json::json!({
             "expected_union_count": 1,
             "recovered_union_count": 1,
@@ -11277,6 +11679,7 @@ mod tests {
                 layer_order_summary: &layer_order_summary,
                 lettering_summary: &lettering_summary,
                 stroke_detail_summary: &stroke_detail_summary,
+                stroke_fallback_summary: &stroke_fallback_summary,
                 export_equivalence_summary: &export_equivalence_summary,
                 same_color_ambiguity_summary: &same_color_ambiguity_summary,
                 timing_summary: &timing_summary,
@@ -11451,6 +11854,11 @@ mod tests {
             "recovered_case_count": 0,
             "missed_case_count": 0,
         });
+        let stroke_fallback_summary = serde_json::json!({
+            "expected_case_count": 0,
+            "recovered_case_count": 0,
+            "missed_case_count": 0,
+        });
         let export_equivalence_summary = serde_json::json!({
             "expected_union_count": 0,
             "recovered_union_count": 0,
@@ -11498,6 +11906,7 @@ mod tests {
                 layer_order_summary: &layer_order_summary,
                 lettering_summary: &lettering_summary,
                 stroke_detail_summary: &stroke_detail_summary,
+                stroke_fallback_summary: &stroke_fallback_summary,
                 export_equivalence_summary: &export_equivalence_summary,
                 same_color_ambiguity_summary: &same_color_ambiguity_summary,
                 timing_summary: &timing_summary,
@@ -12117,6 +12526,102 @@ mod tests {
     }
 
     #[test]
+    fn stroke_recovery_excludes_expected_fallback_centerline_strokes() {
+        let ground_truth = GroundTruth {
+            schema_version: SCHEMA_VERSION.to_owned(),
+            fixture_id: "stroke-fallback-test".to_owned(),
+            viewport: morphea_core::fixtures::Viewport {
+                width: 512,
+                height: 512,
+            },
+            palette: vec![],
+            shapes: vec![
+                morphea_core::fixtures::ShapeTruth {
+                    shape_id: "shape_000".to_owned(),
+                    kind: "centerline_stroke".to_owned(),
+                    expected_strategy: "primitive-centerline_stroke".to_owned(),
+                    params: [
+                        ("linecap".to_owned(), serde_json::json!("round")),
+                        ("stroke_width".to_owned(), serde_json::json!(40.0)),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: None,
+                    stroke: Some("#000000".to_owned()),
+                    visible_mask: None,
+                    amodal_mask: None,
+                },
+                morphea_core::fixtures::ShapeTruth {
+                    shape_id: "shape_001".to_owned(),
+                    kind: "centerline_stroke".to_owned(),
+                    expected_strategy: "primitive-centerline_stroke".to_owned(),
+                    params: [
+                        (
+                            "expected_stroke_fallback".to_owned(),
+                            serde_json::json!(true),
+                        ),
+                        (
+                            "stroke_fallback_kind".to_owned(),
+                            serde_json::json!("filled_contour"),
+                        ),
+                        (
+                            "stroke_fallback_reason".to_owned(),
+                            serde_json::json!("unsupported_centerline_template"),
+                        ),
+                        ("linecap".to_owned(), serde_json::json!("round")),
+                        ("linejoin".to_owned(), serde_json::json!("round")),
+                        ("point_count".to_owned(), serde_json::json!(5)),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    fill: None,
+                    stroke: Some("#000000".to_owned()),
+                    visible_mask: None,
+                    amodal_mask: None,
+                },
+            ],
+            groups: vec![],
+            topology: Default::default(),
+            metadata: Default::default(),
+        };
+        let recovered = vec![SceneNode {
+            node_id: "node_000".to_owned(),
+            kind: "path".to_owned(),
+            parent_group: None,
+            metadata: [
+                ("editability_fallback".to_owned(), serde_json::json!(true)),
+                (
+                    "fallback_kind".to_owned(),
+                    serde_json::json!("filled_contour"),
+                ),
+                (
+                    "fallback_reason".to_owned(),
+                    serde_json::json!("unsupported_geometry"),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        }];
+
+        assert_eq!(expected_centerline_strokes(&ground_truth), 1);
+        assert_eq!(stroke_recovery(&ground_truth, &["stroke".to_owned()]), 1.0);
+        assert_eq!(
+            expected_stroke_detail_records(&ground_truth, 512, 512).len(),
+            1
+        );
+
+        let expected_fallbacks = expected_stroke_fallback_records(&ground_truth);
+        let recovered_fallbacks = recovered_stroke_fallback_records(&recovered);
+        let matched_fallbacks = matched_stroke_fallbacks(&expected_fallbacks, &recovered_fallbacks);
+        assert_eq!(expected_fallbacks.len(), 1);
+        assert_eq!(matched_fallbacks, 1);
+        assert_eq!(
+            stroke_fallback_recovery(expected_fallbacks.len(), matched_fallbacks),
+            1.0
+        );
+    }
+
+    #[test]
     fn stroke_detail_recovery_matches_scaled_width_cap_join_and_point_count() {
         let ground_truth = GroundTruth {
             schema_version: SCHEMA_VERSION.to_owned(),
@@ -12532,6 +13037,14 @@ mod tests {
     }
 
     #[test]
+    fn editable_smoke_defaults_to_full_stroke_fallback_recovery_gate() {
+        assert_eq!(
+            default_min_stroke_fallback_recovery(VectorizeProfile::Editable),
+            1.0
+        );
+    }
+
+    #[test]
     fn faithful_smoke_defaults_to_reporting_symmetry_recovery() {
         assert_eq!(
             default_min_symmetry_recovery(VectorizeProfile::Faithful),
@@ -12941,6 +13454,66 @@ mod tests {
         assert_eq!(summary["expected_linejoins"][0]["count"], 1);
         assert_eq!(summary["recovered_linejoins"][0]["name"], "round");
         assert_eq!(summary["recovered_linejoins"][0]["count"], 1);
+    }
+
+    #[test]
+    fn smoke_stroke_fallback_summary_counts_expected_and_recovered_fallbacks() {
+        let summary = smoke_stroke_fallback_summary(&[
+            SmokeStrokeFallbackRecord {
+                skipped: false,
+                expected_fallback_count: 1,
+                matched_fallback_count: 1,
+                recovery: 1.0,
+                expected_fallbacks: vec![serde_json::json!({
+                    "expected_fallback_kind": "filled_contour",
+                    "expected_fallback_reason": "unsupported_centerline_template",
+                })],
+                recovered_fallbacks: vec![serde_json::json!({
+                    "fallback_kind": "filled_contour",
+                    "fallback_reason": "unsupported_geometry",
+                })],
+            },
+            SmokeStrokeFallbackRecord {
+                skipped: false,
+                expected_fallback_count: 1,
+                matched_fallback_count: 0,
+                recovery: 0.0,
+                expected_fallbacks: vec![serde_json::json!({
+                    "expected_fallback_kind": "filled_contour",
+                    "expected_fallback_reason": "unsupported_centerline_template",
+                })],
+                recovered_fallbacks: Vec::new(),
+            },
+            SmokeStrokeFallbackRecord {
+                skipped: false,
+                expected_fallback_count: 0,
+                matched_fallback_count: 0,
+                recovery: 1.0,
+                expected_fallbacks: Vec::new(),
+                recovered_fallbacks: Vec::new(),
+            },
+            SmokeStrokeFallbackRecord::skipped(),
+        ]);
+
+        assert_eq!(summary["case_count"], 4);
+        assert_eq!(summary["skipped_count"], 1);
+        assert_eq!(summary["expected_case_count"], 2);
+        assert_eq!(summary["recovered_case_count"], 1);
+        assert_eq!(summary["missed_case_count"], 1);
+        assert_eq!(summary["expected_fallback_count"], 2);
+        assert_eq!(summary["matched_fallback_count"], 1);
+        assert_eq!(summary["min_recovery"], 0.0);
+        assert_eq!(summary["max_recovery"], 1.0);
+        assert_eq!(summary["average_recovery"], 0.5);
+        assert_eq!(
+            summary["expected_fallback_kinds"][0]["name"],
+            "filled_contour"
+        );
+        assert_eq!(summary["expected_fallback_kinds"][0]["count"], 2);
+        assert_eq!(
+            summary["recovered_fallback_reasons"][0]["name"],
+            "unsupported_geometry"
+        );
     }
 
     #[test]
@@ -13485,6 +14058,28 @@ mod tests {
                 "layer-foreground-offset-star-on-rectangle"
             ),
             0.0025
+        );
+    }
+
+    #[test]
+    fn stroke_fallback_pixel_error_gate_allows_outline_antialias_delta() {
+        assert_eq!(
+            scaled_pixel_error_gate_for_fixture(
+                0.001,
+                512,
+                "stroke",
+                "stroke-polyline-freeform-round-join-fallback"
+            ),
+            0.0025
+        );
+        assert_eq!(
+            scaled_pixel_error_gate_for_fixture(
+                0.001,
+                256,
+                "stroke",
+                "stroke-polyline-freeform-round-join-fallback"
+            ),
+            0.005
         );
     }
 

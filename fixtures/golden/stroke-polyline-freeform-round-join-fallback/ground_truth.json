@@ -1,0 +1,58 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "stroke-polyline-freeform-round-join-fallback",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#bf3989"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "centerline_stroke",
+      "expected_strategy": "primitive-centerline_stroke",
+      "params": {
+        "centerline_kind": "polyline",
+        "centerline_points": [
+          [
+            104.0,
+            320.0
+          ],
+          [
+            176.0,
+            176.0
+          ],
+          [
+            256.0,
+            272.0
+          ],
+          [
+            328.0,
+            144.0
+          ],
+          [
+            408.0,
+            304.0
+          ]
+        ],
+        "expected_stroke_fallback": true,
+        "linecap": "round",
+        "linejoin": "round",
+        "point_count": 5,
+        "stroke_fallback_kind": "filled_contour",
+        "stroke_fallback_reason": "unsupported_centerline_template",
+        "stroke_width": 36.0
+      },
+      "stroke": "#bf3989",
+      "visible_mask": "masks/visible_shape_000.png"
+    }
+  ],
+  "groups": [],
+  "topology": {
+    "connected_components": 1,
+    "holes": 0
+  },
+  "metadata": {}
+}
