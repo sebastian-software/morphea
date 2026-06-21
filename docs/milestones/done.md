@@ -22,8 +22,10 @@ long-form evidence remains in [Implementation Progress](../implementation-progre
 
 ## Recent Validated Slice
 
+- Added a Rust-core logo raster normalizer exposed through `morphea vectorize --normalize-raster logo`.
+- The normalizer preserves input resolution, estimates border background when not configured, dynamically clusters foreground colors, maps antialias/boundary pixels into dominant color families, removes small color components, writes `normalized-input.png`, and reports normalization provenance.
+- The 10 AI-generated logo experiments now vectorize from raw 1254x1254 inputs through the native normalizer without external image tools; the worst path count in the measured set dropped to 13 while normalized render error stayed below 0.001.
 - Added four synthetic logo/logotype Golden fixtures: two segment logotypes and two icon/wordmark logos.
 - Golden fixture count increased from 193 to 197.
 - Added the milestone plan requirement for a Rust-core logo-raster normalizer instead of external ImageMagick-style preprocessing.
 - Verified before commit with fixture drift, eval/analyze/vectorize smoke, deterministic test mode, `cargo fmt`, `cargo clippy`, `cargo test`, and documentation consistency checks.
-

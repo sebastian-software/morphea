@@ -11,6 +11,9 @@ use morphea_core::{
         LayerMaskBundle, LayerMaskOptions, analyze_raster_to_layer_mask_bundle,
         attach_visible_iou_from_ground_truth, write_layer_mask_bundle,
     },
+    raster_normalize::{
+        LogoRasterNormalizeOptions, LogoRasterNormalizeReport, normalize_logo_raster_file,
+    },
     region_graph::{RegionGraphOptions, build_region_graph_from_image},
     schema::{
         AiProposalBundle, ArtifactKind, ArtifactRef, Metadata, QualitativeReviewSet,
@@ -364,6 +367,9 @@ struct VectorizeInputArgs {
     /// Optional background RGB color to ignore, e.g. #ffffff.
     #[arg(long)]
     background: Option<String>,
+    /// Optional raster normalization mode before vectorization.
+    #[arg(long, value_enum, default_value_t = RasterNormalizeMode::None)]
+    normalize_raster: RasterNormalizeMode,
 }
 
 #[derive(Debug, Args)]
@@ -430,6 +436,12 @@ struct VectorizeSmokeArgs {
 enum VectorizeProfile {
     Faithful,
     Editable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum RasterNormalizeMode {
+    None,
+    Logo,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -3635,6 +3647,7 @@ fn vectorize_input(args: VectorizeInputArgs) -> anyhow::Result<()> {
         args.artifacts.as_ref(),
         args.profile,
         args.background.as_deref().map(parse_rgb_hex).transpose()?,
+        args.normalize_raster,
     )?;
     println!("{}", serde_json::to_string_pretty(&result.summary)?);
     Ok(())
@@ -3793,6 +3806,7 @@ fn run_vectorize_smoke(args: VectorizeSmokeArgs) -> anyhow::Result<VectorizeSmok
                 artifacts.as_ref(),
                 args.profile,
                 background,
+                RasterNormalizeMode::None,
             )?;
             timing_records.push(SmokeTimingRecord::measured(
                 started.elapsed().as_millis(),
@@ -7184,16 +7198,52 @@ fn vectorize_to_output(
     artifacts: Option<&PathBuf>,
     profile: VectorizeProfile,
     background: Option<[u8; 3]>,
+    normalize_raster: RasterNormalizeMode,
 ) -> anyhow::Result<VectorizeOutput> {
+    let mut normalization_artifact = None;
+    let mut normalization_report: Option<LogoRasterNormalizeReport> = None;
+    let mut effective_input = input.clone();
+    let mut effective_background = background;
+    if normalize_raster == RasterNormalizeMode::Logo {
+        let normalized_input_path = output.with_file_name("normalized-input.png");
+        if let Some(parent) = normalized_input_path.parent() {
+            fs::create_dir_all(parent)
+                .with_context(|| format!("failed to create {}", parent.display()))?;
+        }
+        let report = normalize_logo_raster_file(
+            input,
+            &normalized_input_path,
+            LogoRasterNormalizeOptions {
+                background,
+                color_tolerance: 8,
+                ..LogoRasterNormalizeOptions::default()
+            },
+        )
+        .with_context(|| format!("failed to normalize logo raster {}", input.display()))?;
+        effective_background = effective_background.or_else(|| report.background_rgb());
+        normalization_artifact = Some(ArtifactRef {
+            kind: ArtifactKind::InputRaster,
+            path: normalized_input_path.display().to_string(),
+            width: Some(report.input_width),
+            height: Some(report.input_height),
+            sha256: None,
+        });
+        effective_input = normalized_input_path;
+        normalization_report = Some(report);
+    }
     let options = VectorizeOptions {
-        background,
+        background: effective_background,
         color_tolerance: 8,
     };
     let vectorization = match profile {
-        VectorizeProfile::Faithful => vectorize_visible_alpha_baseline_with_options(input, options),
-        VectorizeProfile::Editable => vectorize_visible_alpha_editable_with_options(input, options),
+        VectorizeProfile::Faithful => {
+            vectorize_visible_alpha_baseline_with_options(&effective_input, options)
+        }
+        VectorizeProfile::Editable => {
+            vectorize_visible_alpha_editable_with_options(&effective_input, options)
+        }
     }
-    .with_context(|| format!("failed to vectorize {}", input.display()))?;
+    .with_context(|| format!("failed to vectorize {}", effective_input.display()))?;
     if let Some(parent) = output.parent() {
         fs::create_dir_all(parent)
             .with_context(|| format!("failed to create {}", parent.display()))?;
@@ -7212,13 +7262,18 @@ fn vectorize_to_output(
     .with_context(|| format!("failed to write {}", scene_graph_path.display()))?;
     let region_graph = build_region_graph_from_image(
         input.display().to_string(),
-        input,
+        &effective_input,
         RegionGraphOptions {
-            background,
+            background: effective_background,
             ..RegionGraphOptions::default()
         },
     )
-    .with_context(|| format!("failed to extract region graph from {}", input.display()))?;
+    .with_context(|| {
+        format!(
+            "failed to extract region graph from {}",
+            effective_input.display()
+        )
+    })?;
     let region_graph_path = output.with_file_name("region_graph.json");
     fs::write(
         &region_graph_path,
@@ -7227,12 +7282,15 @@ fn vectorize_to_output(
     .with_context(|| format!("failed to write {}", region_graph_path.display()))?;
     let comparison = compare_svg_to_raster(
         &vectorization.svg,
-        input,
+        &effective_input,
         artifacts.map(PathBuf::as_path),
-        background,
+        effective_background,
     )
     .with_context(|| "failed to compare vectorized output against input raster")?;
     let mut artifacts = comparison.artifacts;
+    if let Some(artifact) = normalization_artifact {
+        artifacts.push(artifact);
+    }
     artifacts.push(ArtifactRef {
         kind: ArtifactKind::SceneGraph,
         path: scene_graph_path.display().to_string(),
@@ -7263,6 +7321,9 @@ fn vectorize_to_output(
             "scene_graph": scene_graph_path,
             "region_graph": region_graph_path,
             "profile": vectorize_profile_name(profile),
+            "input": input,
+            "effective_input": effective_input,
+            "raster_normalization": normalization_report,
             "render_metrics": comparison.metrics,
             "topology_metrics": topology_metrics,
             "compatibility": compatibility,
