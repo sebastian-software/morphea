@@ -6608,10 +6608,22 @@ fn round_join_polyline_template_points(rect: Rect, radius: f64) -> Vec<Vec<(f64,
             (right, bottom),
         ],
         vec![
+            (right, top),
+            (center, top),
+            (center, bottom),
+            (left, bottom),
+        ],
+        vec![
             (left, bottom),
             (center, bottom),
             (center, top),
             (right, top),
+        ],
+        vec![
+            (right, bottom),
+            (center, bottom),
+            (center, top),
+            (left, top),
         ],
         vec![
             (left, middle),
@@ -6622,6 +6634,7 @@ fn round_join_polyline_template_points(rect: Rect, radius: f64) -> Vec<Vec<(f64,
         vec![(left, top), (left, bottom), (right, bottom), (right, top)],
         vec![(left, bottom), (left, top), (right, top), (right, bottom)],
         vec![(right, top), (left, top), (left, bottom), (right, bottom)],
+        vec![(left, top), (right, top), (right, bottom), (left, bottom)],
     ]
 }
 
@@ -6677,10 +6690,22 @@ fn miter_join_polyline_template_points(rect: Rect, radius: f64) -> Vec<Vec<(f64,
             (x_max, bottom_axis),
         ],
         vec![
+            (x_max, top_axis),
+            (center_x, top_axis),
+            (center_x, bottom_axis),
+            (x_min, bottom_axis),
+        ],
+        vec![
             (x_min, bottom_axis),
             (center_x, bottom_axis),
             (center_x, top_axis),
             (x_max, top_axis),
+        ],
+        vec![
+            (x_max, bottom_axis),
+            (center_x, bottom_axis),
+            (center_x, top_axis),
+            (x_min, top_axis),
         ],
         vec![
             (left_axis, y_min),
@@ -6699,6 +6724,12 @@ fn miter_join_polyline_template_points(rect: Rect, radius: f64) -> Vec<Vec<(f64,
             (left_axis, top_axis),
             (left_axis, bottom_axis),
             (x_max, bottom_axis),
+        ],
+        vec![
+            (x_min, top_axis),
+            (right_axis, top_axis),
+            (right_axis, bottom_axis),
+            (x_min, bottom_axis),
         ],
     ]
 }
@@ -11318,6 +11349,17 @@ mod tests {
             linecap: StrokeLineCap::Round,
             linejoin: StrokeLineJoin::Round,
         };
+        let mirrored_step_stroke = PolylineStroke {
+            points: vec![
+                (384.0, 160.0),
+                (256.0, 160.0),
+                (256.0, 352.0),
+                (128.0, 352.0),
+            ],
+            width: 36.0,
+            linecap: StrokeLineCap::Round,
+            linejoin: StrokeLineJoin::Round,
+        };
         let u_stroke = PolylineStroke {
             points: vec![
                 (144.0, 160.0),
@@ -11335,6 +11377,17 @@ mod tests {
                 (144.0, 160.0),
                 (144.0, 352.0),
                 (368.0, 352.0),
+            ],
+            width: 36.0,
+            linecap: StrokeLineCap::Round,
+            linejoin: StrokeLineJoin::Round,
+        };
+        let mirrored_c_stroke = PolylineStroke {
+            points: vec![
+                (144.0, 160.0),
+                (368.0, 160.0),
+                (368.0, 352.0),
+                (144.0, 352.0),
             ],
             width: 36.0,
             linecap: StrokeLineCap::Round,
@@ -11361,8 +11414,10 @@ mod tests {
         for (name, stroke) in [
             ("l", &l_stroke),
             ("step", &step_stroke),
+            ("mirrored-step", &mirrored_step_stroke),
             ("u", &u_stroke),
             ("c", &c_stroke),
+            ("mirrored-c", &mirrored_c_stroke),
             ("inverted-u", &inverted_u_stroke),
             ("checkmark", &checkmark_stroke),
         ] {
@@ -11435,6 +11490,17 @@ mod tests {
             linecap: StrokeLineCap::Butt,
             linejoin: StrokeLineJoin::Miter,
         };
+        let mirrored_step_stroke = PolylineStroke {
+            points: vec![
+                (384.0, 160.0),
+                (256.0, 160.0),
+                (256.0, 352.0),
+                (128.0, 352.0),
+            ],
+            width: 36.0,
+            linecap: StrokeLineCap::Butt,
+            linejoin: StrokeLineJoin::Miter,
+        };
         let u_stroke = PolylineStroke {
             points: vec![
                 (144.0, 160.0),
@@ -11457,6 +11523,17 @@ mod tests {
             linecap: StrokeLineCap::Butt,
             linejoin: StrokeLineJoin::Miter,
         };
+        let mirrored_c_stroke = PolylineStroke {
+            points: vec![
+                (144.0, 160.0),
+                (368.0, 160.0),
+                (368.0, 352.0),
+                (144.0, 352.0),
+            ],
+            width: 36.0,
+            linecap: StrokeLineCap::Butt,
+            linejoin: StrokeLineJoin::Miter,
+        };
         let inverted_u_stroke = PolylineStroke {
             points: vec![
                 (144.0, 352.0),
@@ -11472,8 +11549,10 @@ mod tests {
         for (name, stroke) in [
             ("l", &l_stroke),
             ("step", &step_stroke),
+            ("mirrored-step", &mirrored_step_stroke),
             ("u", &u_stroke),
             ("c", &c_stroke),
+            ("mirrored-c", &mirrored_c_stroke),
             ("inverted-u", &inverted_u_stroke),
         ] {
             let mask = polyline_stroke_mask(width, height, stroke);

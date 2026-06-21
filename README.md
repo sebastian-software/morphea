@@ -148,7 +148,7 @@ Next stages:
 
 ## Current Developer Commands
 
-The implementation is now a small but runnable M0-M7 seed with 162 Golden
+The implementation is now a small but runnable M0-M7 seed with 166 Golden
 fixtures, smoke gates, and vectorization reports that expose construction
 decision traces for selected constructions and rejected alternatives:
 
@@ -273,9 +273,9 @@ report slices: schema validation, CLI scaffolding, evaluation reports, stable
 smoke `batch_report.json` artifacts with per-family, SVG compatibility,
 construction-decision, primitive/group/instance/stroke/cutout recovery,
 lettering, stroke-detail, symmetry, same-color ambiguity, and demo-gallery summaries, a
-162-fixture Golden set including thirty-seven centerline stroke cases across
+166-fixture Golden set including forty-one centerline stroke cases across
 horizontal, vertical, short, wide, diagonal, upward, offset, horizontal and vertical semicircle arc, round-join
-polyline, miter-join polyline, and checkmark variants, two-color mark, horizontal and vertical
+polyline, miter-join polyline, mirrored step/C polyline, and checkmark variants, two-color mark, horizontal and vertical
 same-color repeated block, dot, ellipse, triangle, hexagon, pentagon, and star cases,
 same-color nonuniform repeated-block, repeated-ellipse, repeated-triangle,
 repeated-hexagon, repeated-pentagon, and repeated-star cases, symmetric, offset, three-shape,

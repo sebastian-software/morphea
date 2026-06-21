@@ -6195,6 +6195,30 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "stroke-polyline-mirrored-step-round-join",
+            title: "Mirrored Step Round-Join Stroke Polyline",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M384 160 L256 160 L256 352 L128 352" fill="none" stroke="#8250df" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>"##,
+            palette: &["#8250df"],
+            fill: None,
+            stroke: Some("#8250df"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-polyline-mirrored-step-miter-join",
+            title: "Mirrored Step Miter-Join Stroke Polyline",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M384 160 L256 160 L256 352 L128 352" fill="none" stroke="#8250df" stroke-width="36" stroke-linecap="butt" stroke-linejoin="miter"/>"##,
+            palette: &["#8250df"],
+            fill: None,
+            stroke: Some("#8250df"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "stroke-polyline-u-miter-join",
             title: "U-Shaped Miter-Join Stroke Polyline",
             primitive_kind: "centerline_stroke",
@@ -6212,6 +6236,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             primitive_kind: "centerline_stroke",
             family: "stroke",
             svg_body: r##"  <path id="shape_000" d="M368 160 L144 160 L144 352 L368 352" fill="none" stroke="#8250df" stroke-width="36" stroke-linecap="butt" stroke-linejoin="miter"/>"##,
+            palette: &["#8250df"],
+            fill: None,
+            stroke: Some("#8250df"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-polyline-mirrored-c-miter-join",
+            title: "Mirrored C-Shaped Miter-Join Stroke Polyline",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M144 160 L368 160 L368 352 L144 352" fill="none" stroke="#8250df" stroke-width="36" stroke-linecap="butt" stroke-linejoin="miter"/>"##,
             palette: &["#8250df"],
             fill: None,
             stroke: Some("#8250df"),
@@ -6260,6 +6296,18 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             primitive_kind: "centerline_stroke",
             family: "stroke",
             svg_body: r##"  <path id="shape_000" d="M368 160 L144 160 L144 352 L368 352" fill="none" stroke="#8250df" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>"##,
+            palette: &["#8250df"],
+            fill: None,
+            stroke: Some("#8250df"),
+            connected_components: 1,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "stroke-polyline-mirrored-c-round-join",
+            title: "Mirrored C-Shaped Round-Join Stroke Polyline",
+            primitive_kind: "centerline_stroke",
+            family: "stroke",
+            svg_body: r##"  <path id="shape_000" d="M144 160 L368 160 L368 352 L144 352" fill="none" stroke="#8250df" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>"##,
             palette: &["#8250df"],
             fill: None,
             stroke: Some("#8250df"),
@@ -6555,7 +6603,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 162);
+        assert_eq!(summary.fixture_count, 166);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
