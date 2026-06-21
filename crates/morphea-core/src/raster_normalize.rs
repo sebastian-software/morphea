@@ -196,7 +196,7 @@ pub fn normalize_logo_rgba(
         input_width: width,
         input_height: height,
         scaled: false,
-        color_distance: "rgb".to_owned(),
+        color_distance: "rgb+oklab_merge".to_owned(),
         original_color_count,
         normalized_color_count,
         palette_candidate_count: palette.len(),
@@ -289,10 +289,11 @@ fn dynamic_palette_candidates(
             }
         }
         if let Some(existing_index) = palette.iter().position(|seed| {
-            rgb_distance_sq(
+            palette_colors_should_merge(
                 [color.rgba[0], color.rgba[1], color.rgba[2]],
                 [seed.rgba[0], seed.rgba[1], seed.rgba[2]],
-            ) <= palette_merge_threshold_sq(tolerance)
+                tolerance,
+            )
         }) {
             palette[existing_index].count += color.count;
             continue;
@@ -550,6 +551,45 @@ fn rgb_distance_sq(left: [u8; 3], right: [u8; 3]) -> u32 {
     (red * red + green * green + blue * blue) as u32
 }
 
+fn palette_colors_should_merge(left: [u8; 3], right: [u8; 3], tolerance: u8) -> bool {
+    rgb_distance_sq(left, right) <= palette_merge_threshold_sq(tolerance)
+        || oklab_distance_sq(left, right) <= palette_merge_threshold_oklab_sq(tolerance)
+}
+
+fn oklab_distance_sq(left: [u8; 3], right: [u8; 3]) -> f32 {
+    let left = rgb_to_oklab(left);
+    let right = rgb_to_oklab(right);
+    let lightness = left[0] - right[0];
+    let a = left[1] - right[1];
+    let b = left[2] - right[2];
+    lightness * lightness + a * a + b * b
+}
+
+fn rgb_to_oklab(rgb: [u8; 3]) -> [f32; 3] {
+    let red = srgb_channel_to_linear(rgb[0]);
+    let green = srgb_channel_to_linear(rgb[1]);
+    let blue = srgb_channel_to_linear(rgb[2]);
+
+    let l = (0.412_221_46 * red + 0.536_332_55 * green + 0.051_445_995 * blue).cbrt();
+    let m = (0.211_903_5 * red + 0.680_699_5 * green + 0.107_396_96 * blue).cbrt();
+    let s = (0.088_302_46 * red + 0.281_718_85 * green + 0.629_978_7 * blue).cbrt();
+
+    [
+        0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s,
+        1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s,
+        0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s,
+    ]
+}
+
+fn srgb_channel_to_linear(value: u8) -> f32 {
+    let value = f32::from(value) / 255.0;
+    if value <= 0.04045 {
+        value / 12.92
+    } else {
+        ((value + 0.055) / 1.055).powf(2.4)
+    }
+}
+
 fn ratio(part: u64, total: u64) -> f64 {
     if total == 0 {
         0.0
@@ -571,6 +611,11 @@ fn foreground_assignment_threshold_sq(tolerance: u8) -> u32 {
 fn palette_merge_threshold_sq(tolerance: u8) -> u32 {
     let threshold = u32::from(tolerance).max(10) + 34;
     threshold * threshold * 3
+}
+
+fn palette_merge_threshold_oklab_sq(tolerance: u8) -> f32 {
+    let threshold = (f32::from(tolerance.max(10)) + 34.0) / 255.0 * 0.45;
+    threshold * threshold
 }
 
 fn rgb_to_hex(rgb: [u8; 3]) -> String {
@@ -622,7 +667,7 @@ mod tests {
         assert_eq!(output.width, width);
         assert_eq!(output.height, height);
         assert!(!output.report.scaled);
-        assert_eq!(output.report.color_distance, "rgb");
+        assert_eq!(output.report.color_distance, "rgb+oklab_merge");
         assert!(output.report.original_color_count > output.report.normalized_color_count);
         assert!(output.report.normalized_color_count <= 3);
         assert_eq!(output.report.background_source.as_deref(), Some("border"));
@@ -630,5 +675,35 @@ mod tests {
         assert!(output.report.remapped_pixel_ratio > 0.0);
         assert!(output.report.antialias_boundary_ratio <= 1.0);
         assert!(output.report.denoised_pixel_ratio <= 1.0);
+    }
+
+    #[test]
+    fn logo_normalizer_merges_perceptually_close_palette_candidates() {
+        let width = 6;
+        let height = 4;
+        let mut raw = vec![];
+        for _ in 0..(width * height) {
+            raw.extend_from_slice(&[255, 255, 255, 255]);
+        }
+        for y in 1..3 {
+            for x in 1..3 {
+                let index = pixel_index(width, x, y);
+                raw[index..index + 4].copy_from_slice(&[160, 64, 64, 255]);
+            }
+            for x in 3..5 {
+                let index = pixel_index(width, x, y);
+                raw[index..index + 4].copy_from_slice(&[176, 16, 0, 255]);
+            }
+        }
+        assert!(
+            rgb_distance_sq([160, 64, 64], [176, 16, 0])
+                > palette_merge_threshold_sq(LogoRasterNormalizeOptions::default().color_tolerance)
+        );
+
+        let output =
+            normalize_logo_rgba(&raw, width, height, LogoRasterNormalizeOptions::default());
+
+        assert_eq!(output.report.color_distance, "rgb+oklab_merge");
+        assert_eq!(output.report.palette_candidate_count, 1);
     }
 }

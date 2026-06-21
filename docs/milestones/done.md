@@ -22,6 +22,8 @@ long-form evidence remains in [Implementation Progress](../implementation-progre
 
 ## Recent Validated Slice
 
+- Added conservative perceptual palette clustering for logo normalization: palette candidates still map through stable RGB nearest-seed assignment, but candidate merging now also accepts OKLab-near foreground colors.
+- Verified the perceptual merge against generated-logo gates without path/node regression: max path count stayed 13 and max node count stayed 10022 on the 10-logo smoke.
 - Extended logo normalization provenance with `color_distance`, remapped-pixel, denoised-pixel, and antialias-boundary ratios so coverage evidence is comparable across input sizes.
 - Added `morphea analyze --normalize-raster logo` for single-raster LayerMaskBundle analysis through the same Rust-core logo normalizer used by vectorization.
 - Normalized analysis writes `normalized-input.png`, analyzes that effective input without downscaling, and records original input, effective input, and raster-normalization provenance in bundle metadata.
