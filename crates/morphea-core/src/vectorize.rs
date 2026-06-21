@@ -624,6 +624,12 @@ pub fn vectorize_visible_alpha_editable_with_options(
                 .with_editability_metadata(),
         );
     }
+    if let Some(rows) = detect_lettering_component_primitive_rows(&mask, width, height) {
+        return Ok(
+            lettering_component_primitive_rows_vectorization(width, height, fill, &rows)
+                .with_editability_metadata(),
+        );
+    }
     if let Some(ellipse) = detect_solid_axis_aligned_ellipse(&mask, width, height) {
         return Ok(ellipse_vectorization(width, height, fill, ellipse).with_editability_metadata());
     }
@@ -2150,6 +2156,27 @@ fn color_segment_editable_visible_regions_from_rgba(
                 node_count += component_primitive_node_count(*component);
             }
             groups.push(lettering_component_group(&group_id, child_ids, &components));
+            continue;
+        }
+        if let Some(rows) = detect_lettering_component_primitive_rows(&mask, width, height) {
+            for components in rows {
+                let group_id = format!("group_{:03}", groups.len());
+                let mut child_ids = vec![];
+                for component in &components {
+                    elements.push(component_primitive_element(seed, *component));
+                    let node_id = format!("node_{node_index:03}");
+                    child_ids.push(node_id.clone());
+                    nodes.push(component_primitive_scene_node(
+                        &node_id,
+                        *component,
+                        Some(&group_id),
+                    ));
+                    node_index += 1;
+                    path_count += 1;
+                    node_count += component_primitive_node_count(*component);
+                }
+                groups.push(lettering_component_group(&group_id, child_ids, &components));
+            }
             continue;
         }
         if let Some(rects) = detect_axis_aligned_rectangle_components(&mask, width, height) {
@@ -3854,6 +3881,56 @@ fn lettering_component_primitives_vectorization(
             "editable_lettering_counter_components",
             nodes,
             vec![lettering_component_group(group_id, child_ids, components)],
+        ),
+    }
+}
+
+fn lettering_component_primitive_rows_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    fill: [u8; 4],
+    rows: &[Vec<ComponentPrimitive>],
+) -> BaselineVectorization {
+    let mut elements = vec![];
+    let mut nodes = vec![];
+    let mut groups = vec![];
+    let mut node_index = 0_u32;
+    let mut node_count = 0_u32;
+    let mut path_count = 0_u32;
+
+    for (group_index, components) in rows.iter().enumerate() {
+        let group_id = format!("group_{group_index:03}");
+        let mut child_ids = vec![];
+        for component in components {
+            let node_id = format!("node_{node_index:03}");
+            elements.push(component_primitive_element(fill, *component));
+            nodes.push(component_primitive_scene_node(
+                &node_id,
+                *component,
+                Some(&group_id),
+            ));
+            child_ids.push(node_id);
+            node_count += component_primitive_node_count(*component);
+            node_index += 1;
+            path_count += 1;
+        }
+        groups.push(lettering_component_group(&group_id, child_ids, components));
+    }
+
+    let mut svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">"#
+    );
+    svg.push_str(&elements.join(""));
+    svg.push_str("</svg>\n");
+
+    BaselineVectorization {
+        svg,
+        path_count,
+        node_count,
+        scene_graph: scene_graph_with_groups(
+            "editable_stacked_lettering_components",
+            nodes,
+            groups,
         ),
     }
 }
@@ -6555,6 +6632,85 @@ fn detect_lettering_component_primitives(
     width: u32,
     height: u32,
 ) -> Option<Vec<ComponentPrimitive>> {
+    let mut primitives = detect_lettering_component_primitive_candidates(mask, width, height)?;
+    primitives.sort_by_key(|component| {
+        let rect = component.bounds();
+        (rect.x, rect.y)
+    });
+    let bounds = primitives
+        .iter()
+        .map(|component| component.bounds())
+        .collect::<Vec<_>>();
+    is_lettering_like_rectangle_group(&bounds).then_some(primitives)
+}
+
+fn detect_lettering_component_primitive_rows(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<Vec<Vec<ComponentPrimitive>>> {
+    let mut primitives = detect_lettering_component_primitive_candidates(mask, width, height)?;
+    primitives.sort_by_key(|component| {
+        let rect = component.bounds();
+        (rect.y + rect.height, rect.x)
+    });
+
+    let mut rows: Vec<Vec<ComponentPrimitive>> = vec![];
+    for primitive in primitives {
+        let bounds = primitive.bounds();
+        let baseline = bounds.y + bounds.height;
+        if let Some(row) = rows.iter_mut().find(|row| {
+            row.first()
+                .map(|first| {
+                    let first_bounds = first.bounds();
+                    (first_bounds.y + first_bounds.height).abs_diff(baseline) <= 4
+                })
+                .unwrap_or(false)
+        }) {
+            row.push(primitive);
+        } else {
+            rows.push(vec![primitive]);
+        }
+    }
+
+    if rows.len() < 2 {
+        return None;
+    }
+
+    for row in &mut rows {
+        row.sort_by_key(|component| {
+            let rect = component.bounds();
+            (rect.x, rect.y)
+        });
+        let bounds = row
+            .iter()
+            .map(|component| component.bounds())
+            .collect::<Vec<_>>();
+        if !is_lettering_like_rectangle_group(&bounds) || !row_has_expressive_component(row) {
+            return None;
+        }
+    }
+
+    Some(rows)
+}
+
+fn row_has_expressive_component(components: &[ComponentPrimitive]) -> bool {
+    components.iter().any(|component| {
+        matches!(
+            component,
+            ComponentPrimitive::RoundedRect(_)
+                | ComponentPrimitive::Ellipse(_)
+                | ComponentPrimitive::RectCircleCutout(_)
+                | ComponentPrimitive::Polygon(_)
+        )
+    })
+}
+
+fn detect_lettering_component_primitive_candidates(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<Vec<ComponentPrimitive>> {
     let components = mask_components(mask, width, height);
     if components.len() < 4 {
         return None;
@@ -6586,24 +6742,19 @@ fn detect_lettering_component_primitives(
             primitives.push(ComponentPrimitive::Polygon(polygon));
             continue;
         }
-        let cutout = detect_rect_with_circle_cutout(&component_mask, width, height)?;
-        has_expressive_component = true;
-        primitives.push(ComponentPrimitive::RectCircleCutout(cutout));
+        if let Some(cutout) = detect_rect_with_circle_cutout(&component_mask, width, height) {
+            has_expressive_component = true;
+            primitives.push(ComponentPrimitive::RectCircleCutout(cutout));
+            continue;
+        }
+        return None;
     }
 
     if !has_expressive_component {
         return None;
     }
 
-    primitives.sort_by_key(|component| {
-        let rect = component.bounds();
-        (rect.x, rect.y)
-    });
-    let bounds = primitives
-        .iter()
-        .map(|component| component.bounds())
-        .collect::<Vec<_>>();
-    is_lettering_like_rectangle_group(&bounds).then_some(primitives)
+    Some(primitives)
 }
 
 fn detect_lettering_polygon_component(
@@ -11120,6 +11271,140 @@ mod tests {
         assert_eq!(
             lettering_group.metadata["ocr_text"],
             serde_json::Value::Null
+        );
+    }
+
+    #[test]
+    fn editable_color_segments_recover_stacked_wordmark_rows() {
+        let width = 160;
+        let height = 96;
+        let top_round = RoundedRect {
+            rect: Rect {
+                x: 10,
+                y: 10,
+                width: 10,
+                height: 28,
+            },
+            rx: 5.0,
+            ry: 5.0,
+        };
+        let top_counter = RectCircleCutout {
+            rect: Rect {
+                x: 30,
+                y: 12,
+                width: 22,
+                height: 26,
+            },
+            circle: Ellipse {
+                cx: 41.0,
+                cy: 25.0,
+                rx: 5.0,
+                ry: 5.0,
+            },
+        };
+        let top_taper = vec![
+            Point { x: 62, y: 38 },
+            Point { x: 70, y: 12 },
+            Point { x: 80, y: 12 },
+            Point { x: 86, y: 38 },
+        ];
+        let top_terminal = RoundedRect {
+            rect: Rect {
+                x: 98,
+                y: 16,
+                width: 12,
+                height: 22,
+            },
+            rx: 6.0,
+            ry: 6.0,
+        };
+        let bottom_ellipse = Ellipse {
+            cx: 18.0,
+            cy: 72.0,
+            rx: 8.0,
+            ry: 16.0,
+        };
+        let bottom_taper = vec![
+            Point { x: 38, y: 88 },
+            Point { x: 46, y: 58 },
+            Point { x: 58, y: 58 },
+            Point { x: 66, y: 88 },
+        ];
+        let bottom_counter = RectCircleCutout {
+            rect: Rect {
+                x: 78,
+                y: 58,
+                width: 22,
+                height: 30,
+            },
+            circle: Ellipse {
+                cx: 89.0,
+                cy: 73.0,
+                rx: 5.0,
+                ry: 5.0,
+            },
+        };
+        let bottom_round = RoundedRect {
+            rect: Rect {
+                x: 116,
+                y: 62,
+                width: 16,
+                height: 26,
+            },
+            rx: 8.0,
+            ry: 8.0,
+        };
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let px = f64::from(x) + 0.5;
+                let py = f64::from(y) + 0.5;
+                let inside_top_counter = x >= top_counter.rect.x
+                    && y >= top_counter.rect.y
+                    && x < top_counter.rect.x + top_counter.rect.width
+                    && y < top_counter.rect.y + top_counter.rect.height
+                    && !point_inside_ellipse(x, y, top_counter.circle, 0.0);
+                let inside_bottom_counter = x >= bottom_counter.rect.x
+                    && y >= bottom_counter.rect.y
+                    && x < bottom_counter.rect.x + bottom_counter.rect.width
+                    && y < bottom_counter.rect.y + bottom_counter.rect.height
+                    && !point_inside_ellipse(x, y, bottom_counter.circle, 0.0);
+                if point_inside_rounded_rect(x, y, top_round, 0.0)
+                    || inside_top_counter
+                    || point_inside_polygon(px, py, &top_taper)
+                    || point_inside_rounded_rect(x, y, top_terminal, 0.0)
+                    || point_inside_ellipse(x, y, bottom_ellipse, 0.0)
+                    || point_inside_polygon(px, py, &bottom_taper)
+                    || inside_bottom_counter
+                    || point_inside_rounded_rect(x, y, bottom_round, 0.0)
+                {
+                    raw.extend_from_slice(&[12, 74, 110, 255]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+
+        assert_eq!(vectorization.path_count, 8);
+        let lettering_groups = vectorization
+            .scene_graph
+            .groups
+            .iter()
+            .filter(|group| group.metadata["relationship"] == "lettering_like_group")
+            .collect::<Vec<_>>();
+        assert_eq!(lettering_groups.len(), 2, "{lettering_groups:#?}");
+        assert!(lettering_groups.iter().all(|group| {
+            group.metadata["lettering_group_kind"] == "mixed_component_logotype"
+                && group.metadata["glyph_component_count"] == 4
+                && group.metadata["counter_count"] == 1
+                && group.metadata["polygon_component_count"] == 1
+                && group.metadata["ocr_text"] == serde_json::Value::Null
+        }));
+        assert_ne!(
+            lettering_groups[0].metadata["baseline_y"],
+            lettering_groups[1].metadata["baseline_y"]
         );
     }
 

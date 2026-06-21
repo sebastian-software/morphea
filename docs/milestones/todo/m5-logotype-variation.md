@@ -7,7 +7,8 @@ Status: Open near-term work
 
 - Continue beyond segmented, curved-component, mixed-component, slanted,
   tapered, counter-rich icon/wordmark, multicolor wordmark, and contrast
-  wordmark logotypes toward broader synthetic wordmark variation.
+  wordmark, and stacked wordmark logotypes toward broader synthetic wordmark
+  variation.
 - Add generated or authored fictional wordmark fixtures with broader
   stroke-contrast-like glyph geometry, less template-like spacing, additional
   curved/tapered components, counters, icon/wordmark separation, and multi-color
@@ -18,8 +19,8 @@ Status: Open near-term work
 ## Candidate Slices
 
 - Add a craft or service wordmark only when it introduces a new spacing,
-  primitive-family, or grouping failure mode beyond the current contrast
-  wordmark seed.
+  primitive-family, or grouping failure mode beyond the current contrast and
+  stacked wordmark seeds.
 - Add broader multicolor wordmark variants only when they introduce a new
   primitive-family or spacing failure mode.
 - Add a generated fictional logo batch once the authored synthetic cases cover

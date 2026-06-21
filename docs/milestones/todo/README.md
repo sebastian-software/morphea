@@ -1,6 +1,6 @@
 # Milestone Todo
 
-Date: 2026-06-21
+Date: 2026-06-22
 Status: Open implementation inventory
 
 This directory records milestone work that is not yet done. The detailed target
@@ -30,3 +30,10 @@ bars remain in [Implementation Milestones](../../implementation-milestones.md).
 
 Open items stay here until the implementation, generated artifacts, reports,
 docs, and relevant tests are all updated in the same validated slice.
+
+## What Is Not Open Here
+
+The current same-color stacked wordmark row-splitting slice is done and tracked
+in [M5 Stacked Wordmark Row Splitting](../done/m5-stacked-wordmark-row-splitting.md).
+Further M5 work should introduce genuinely new variation rather than repeating
+that case.

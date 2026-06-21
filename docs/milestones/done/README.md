@@ -12,25 +12,27 @@ the state-sorted companion to the long-form
 | Area | Document | Current done state |
 | --- | --- | --- |
 | M0 | [Repository and Runtime Foundation](m0-foundation.md) | Workspace, CLI, schemas, runtime contracts, and CI smoke exist. |
-| M1 | [Fixtures and Evaluation](m1-fixtures-evaluation.md) | 205 Golden fixture bundles, drift checks, evaluation output, and qualitative-gate contract are seeded. |
+| M1 | [Fixtures and Evaluation](m1-fixtures-evaluation.md) | 206 Golden fixture bundles, drift checks, evaluation output, and qualitative-gate contract are seeded. |
 | M2 | [Raster Evidence and Logo Normalization](m2-raster-evidence.md) | Raster analysis, palette/background handling, overlays, and Rust-core logo normalization are implemented. |
 | M3 | [Baseline Vectorization and Logo Smoke](m3-vectorization-logo-smoke.md) | Deterministic SVG export, SceneGraph/RegionGraph reports, compatibility gates, and generated-logo smoke exist. |
 | M4 | [Topology and Layer Seeds](m4-topology-layer-seeds.md) | Topology, cutout, occlusion, same-color, export-equivalence, and layer-order seed cases are gated. |
-| M5 | [Strokes, Repetition, and Lettering Seeds](m5-lettering-logotype-seeds.md) | Stroke, repetition, pseudo-lettering, icon/wordmark, curved, mixed, slanted, tapered, mixed icon-wordmark, counter-rich icon-wordmark, multicolor wordmark, and contrast wordmark groups are seeded. |
+| M5 | [Strokes, Repetition, and Lettering Seeds](m5-lettering-logotype-seeds.md) | Stroke, repetition, pseudo-lettering, icon/wordmark, curved, mixed, slanted, tapered, mixed icon-wordmark, counter-rich icon-wordmark, multicolor wordmark, contrast wordmark, and stacked wordmark groups are seeded. |
+| M5 | [Stacked Wordmark Row Splitting](m5-stacked-wordmark-row-splitting.md) | The latest same-color two-line wordmark slice is validated as two independent editable lettering groups. |
 | M6 | [AI Proposal Boundary](m6-ai-proposal-boundary.md) | Structured proposal boundary and deterministic ablation reporting exist, with real models disabled by default. |
 | M7 | [Robustness, Materials, and Product Surface Seeds](m7-robustness-product-seeds.md) | Degradation, generated-logo robustness, narrow material handling, deterministic mode, and review reports are seeded. |
 
 ## Latest Done Slice
 
-The latest validated slice adds the contrast wordmark gate:
+The latest validated slice adds the stacked wordmark gate. See
+[Stacked Wordmark Row Splitting](m5-stacked-wordmark-row-splitting.md) for the
+small standalone record.
 
-- `logotype-luna-salon-contrast-wordmark` brings the Golden fixture corpus to 205
+- `logotype-taro-craft-stacked-wordmark` brings the Golden fixture corpus to 206
   committed fixture bundles.
-- A fictional salon-style wordmark now gates heavier stroke-contrast-like
-  geometry, rounded terminals, two counters, and nonuniform spacing as one
-  efficient mixed-component `lettering_like_group`.
-- The recovered group keeps rounded, compound-counter, ellipse, polygon, and
-  tapered primitive geometry while preserving `ocr_text: null`.
+- A fictional craft-style stacked wordmark now gates same-color row splitting
+  into two efficient mixed-component `lettering_like_group`s.
+- The recovered groups keep rounded, ellipse, polygon, and tapered primitive
+  geometry while preserving `ocr_text: null`.
 
 ## Promotion Rule
 

@@ -3,9 +3,9 @@
 Date: 2026-06-22
 Status: Sorted by completion state
 
-This directory is the compact milestone inventory. It separates completed or
-seeded evidence from work that still needs implementation, validation, or an
-explicit decision:
+This directory is the compact milestone inventory. It separates completed
+evidence from work that still needs implementation, validation, or an explicit
+decision:
 
 - [Done](done/README.md): validated slices that exist in the repo.
 - [Todo](todo/README.md): remaining slices that are still open.
@@ -19,11 +19,11 @@ evidence stays in [Implementation Progress](../implementation-progress.md).
 | State | Milestone area | Summary |
 | --- | --- | --- |
 | Done | M0 | Runnable Rust workspace, CLI skeleton, schemas, runtime contracts, and CI smoke. |
-| Done | M1 | 205 committed Golden fixtures, fixture drift checks, evaluation reports, and a seeded qualitative gate contract. |
+| Done | M1 | 206 committed Golden fixtures, fixture drift checks, evaluation reports, and a seeded qualitative gate contract. |
 | Done | M2 | Raster evidence, palette/background handling, overlays, correction logs, and library-internal logo normalization. |
 | Done | M3 | Deterministic editable SVG export, SceneGraph/RegionGraph output, compatibility gates, and generated-logo smoke. |
 | Done | M4 | Seeded topology, cutout, occlusion, same-color, export-equivalence, and layer-order evidence. |
-| Done | M5 | Stroke seeds, repetition evidence, pseudo-lettering, icon/wordmark, mixed icon-wordmark, counter-rich icon-wordmark, multicolor wordmark, contrast wordmark, curved, mixed, slanted, and tapered logotype groups. |
+| Done | M5 | Stroke seeds, repetition evidence, pseudo-lettering, icon/wordmark, mixed icon-wordmark, counter-rich icon-wordmark, multicolor wordmark, contrast wordmark, stacked wordmark, curved, mixed, slanted, and tapered logotype groups. |
 | Done | M6 | Structured AI proposal boundary and deterministic ablation reporting, with real models disabled by default. |
 | Done | M7 | Degradation fixtures, generated-logo robustness smoke, narrow material handling, deterministic mode, and review reports. |
 | Todo | M1 | Curated qualitative samples with explicit source/license/permission provenance. |
@@ -40,6 +40,13 @@ evidence stays in [Implementation Progress](../implementation-progress.md).
 3. Add M4/M7 depth only when the new case family is materially different from
    the seeded evidence.
 4. Keep M6 real providers behind deterministic rejection and ablation gates.
+
+## How To Read This
+
+- `done/` is the source of truth for what already has repo evidence.
+- `todo/` is the source of truth for what remains open.
+- The long-form milestone plan remains stable and should not be edited just to
+  move completed slices between `todo/` and `done/`.
 
 ## Maintenance Rule
 
