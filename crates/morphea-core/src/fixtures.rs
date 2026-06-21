@@ -4539,6 +4539,48 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "mark-same-color-nonuniform-repeat-hexagons",
+            title: "Same-Color Nonuniform Repeated Hexagons",
+            primitive_kind: "same_color_nonuniform_polygon_repetition",
+            family: "mark",
+            svg_body: r##"  <polygon id="shape_000" points="112,176 180,216 180,296 112,336 44,296 44,216" fill="#0969da"/>
+  <polygon id="shape_001" points="256,176 324,216 324,296 256,336 188,296 188,216" fill="#0969da"/>
+  <polygon id="shape_002" points="408,176 476,216 476,296 408,336 340,296 340,216" fill="#0969da"/>"##,
+            palette: &["#0969da", "#0969da", "#0969da"],
+            fill: None,
+            stroke: None,
+            connected_components: 3,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "mark-same-color-nonuniform-repeat-pentagons",
+            title: "Same-Color Nonuniform Repeated Pentagons",
+            primitive_kind: "same_color_nonuniform_polygon_repetition",
+            family: "mark",
+            svg_body: r##"  <polygon id="shape_000" points="104,176 176,231 148,320 60,320 32,231" fill="#0969da"/>
+  <polygon id="shape_001" points="256,176 328,231 300,320 212,320 184,231" fill="#0969da"/>
+  <polygon id="shape_002" points="416,176 488,231 460,320 372,320 344,231" fill="#0969da"/>"##,
+            palette: &["#0969da", "#0969da", "#0969da"],
+            fill: None,
+            stroke: None,
+            connected_components: 3,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "mark-same-color-nonuniform-repeat-stars",
+            title: "Same-Color Nonuniform Repeated Stars",
+            primitive_kind: "same_color_nonuniform_polygon_repetition",
+            family: "mark",
+            svg_body: r##"  <polygon id="shape_000" points="92,188 109,239 160,240 119,273 134,324 92,293 50,324 65,273 24,240 75,239" fill="#0969da"/>
+  <polygon id="shape_001" points="252,188 269,239 320,240 279,273 294,324 252,293 210,324 225,273 184,240 235,239" fill="#0969da"/>
+  <polygon id="shape_002" points="408,188 425,239 476,240 435,273 450,324 408,293 366,324 381,273 340,240 391,239" fill="#0969da"/>"##,
+            palette: &["#0969da", "#0969da", "#0969da"],
+            fill: None,
+            stroke: None,
+            connected_components: 3,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "mark-abutting-rectangles-export-equivalence",
             title: "Abutting Rectangles Export Equivalence",
             primitive_kind: "export_equivalent_abutting_rectangles",
@@ -6184,7 +6226,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 155);
+        assert_eq!(summary.fixture_count, 158);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());

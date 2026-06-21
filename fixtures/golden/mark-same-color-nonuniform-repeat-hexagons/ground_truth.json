@@ -1,0 +1,58 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "mark-same-color-nonuniform-repeat-hexagons",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#0969da",
+    "#0969da",
+    "#0969da"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "polygon",
+      "expected_strategy": "primitive-polygon",
+      "params": {},
+      "fill": "#0969da",
+      "visible_mask": "masks/visible_shape_000.png"
+    },
+    {
+      "shape_id": "shape_001",
+      "kind": "polygon",
+      "expected_strategy": "primitive-polygon",
+      "params": {},
+      "fill": "#0969da",
+      "visible_mask": "masks/visible_shape_001.png"
+    },
+    {
+      "shape_id": "shape_002",
+      "kind": "polygon",
+      "expected_strategy": "primitive-polygon",
+      "params": {},
+      "fill": "#0969da",
+      "visible_mask": "masks/visible_shape_002.png"
+    }
+  ],
+  "groups": [
+    {
+      "group_id": "group_000",
+      "children": [
+        "shape_000",
+        "shape_001",
+        "shape_002"
+      ],
+      "kind": "same_color_repetition",
+      "metadata": {
+        "expected_instance_candidate": false
+      }
+    }
+  ],
+  "topology": {
+    "connected_components": 3,
+    "holes": 0
+  },
+  "metadata": {}
+}
