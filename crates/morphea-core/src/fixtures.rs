@@ -5518,6 +5518,25 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 0,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "mark-same-color-repeat-blocks-grid",
+            title: "Grid Same-Color Repeated Blocks",
+            primitive_kind: "multi_shape_mark",
+            family: "mark",
+            svg_body: r##"  <rect id="shape_000" x="96" y="136" width="64" height="64" fill="#0969da"/>
+  <rect id="shape_001" x="224" y="136" width="64" height="64" fill="#0969da"/>
+  <rect id="shape_002" x="352" y="136" width="64" height="64" fill="#0969da"/>
+  <rect id="shape_003" x="96" y="280" width="64" height="64" fill="#0969da"/>
+  <rect id="shape_004" x="224" y="280" width="64" height="64" fill="#0969da"/>
+  <rect id="shape_005" x="352" y="280" width="64" height="64" fill="#0969da"/>"##,
+            palette: &[
+                "#0969da", "#0969da", "#0969da", "#0969da", "#0969da", "#0969da",
+            ],
+            fill: None,
+            stroke: None,
+            connected_components: 6,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "mark-same-color-nonuniform-repeat-blocks",
             title: "Same-Color Nonuniform Repeated Blocks",
             primitive_kind: "same_color_nonuniform_repetition",
@@ -5895,6 +5914,44 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             fill: None,
             stroke: None,
             connected_components: 3,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "mark-same-color-repeat-dots-grid",
+            title: "Grid Same-Color Repeated Dots",
+            primitive_kind: "multi_shape_circle_mark",
+            family: "mark",
+            svg_body: r##"  <circle id="shape_000" cx="128" cy="176" r="32" fill="#0969da"/>
+  <circle id="shape_001" cx="256" cy="176" r="32" fill="#0969da"/>
+  <circle id="shape_002" cx="384" cy="176" r="32" fill="#0969da"/>
+  <circle id="shape_003" cx="128" cy="336" r="32" fill="#0969da"/>
+  <circle id="shape_004" cx="256" cy="336" r="32" fill="#0969da"/>
+  <circle id="shape_005" cx="384" cy="336" r="32" fill="#0969da"/>"##,
+            palette: &[
+                "#0969da", "#0969da", "#0969da", "#0969da", "#0969da", "#0969da",
+            ],
+            fill: None,
+            stroke: None,
+            connected_components: 6,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
+            fixture_id: "mark-same-color-repeat-ellipses-grid",
+            title: "Grid Same-Color Repeated Ellipses",
+            primitive_kind: "multi_shape_ellipse_mark",
+            family: "mark",
+            svg_body: r##"  <ellipse id="shape_000" cx="128" cy="176" rx="44" ry="28" fill="#0969da"/>
+  <ellipse id="shape_001" cx="256" cy="176" rx="44" ry="28" fill="#0969da"/>
+  <ellipse id="shape_002" cx="384" cy="176" rx="44" ry="28" fill="#0969da"/>
+  <ellipse id="shape_003" cx="128" cy="336" rx="44" ry="28" fill="#0969da"/>
+  <ellipse id="shape_004" cx="256" cy="336" rx="44" ry="28" fill="#0969da"/>
+  <ellipse id="shape_005" cx="384" cy="336" rx="44" ry="28" fill="#0969da"/>"##,
+            palette: &[
+                "#0969da", "#0969da", "#0969da", "#0969da", "#0969da", "#0969da",
+            ],
+            fill: None,
+            stroke: None,
+            connected_components: 6,
             holes: 0,
         },
         &PrimitiveFixtureSpec {
@@ -7403,7 +7460,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 182);
+        assert_eq!(summary.fixture_count, 185);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());

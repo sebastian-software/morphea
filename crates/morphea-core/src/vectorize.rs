@@ -3099,7 +3099,7 @@ fn rectangle_instance_exportable(rects: &[Rect]) -> bool {
         && rects
             .iter()
             .all(|rect| rect.width == first.width && rect.height == first.height)
-        && uniform_spacing(rects).is_some()
+        && rectangle_repetition_layout(rects).is_some()
 }
 
 fn rectangle_instance_elements(fill: [u8; 4], rects: &[Rect], symbol_id: &str) -> String {
@@ -3195,7 +3195,7 @@ fn circle_instance_exportable(circles: &[Ellipse]) -> bool {
         && circles.iter().all(|circle| {
             (circle.rx - first.rx).abs() <= 0.001 && (circle.ry - first.ry).abs() <= 0.001
         })
-        && uniform_circle_spacing(circles).is_some()
+        && ellipse_repetition_layout(circles).is_some()
 }
 
 fn circle_instance_elements(fill: [u8; 4], circles: &[Ellipse], symbol_id: &str) -> String {
@@ -3277,7 +3277,7 @@ fn ellipse_instance_exportable(ellipses: &[Ellipse]) -> bool {
         && ellipses.iter().all(|ellipse| {
             (ellipse.rx - first.rx).abs() <= 0.001 && (ellipse.ry - first.ry).abs() <= 0.001
         })
-        && uniform_circle_spacing(ellipses).is_some()
+        && ellipse_repetition_layout(ellipses).is_some()
 }
 
 fn ellipse_instance_elements(fill: [u8; 4], ellipses: &[Ellipse], symbol_id: &str) -> String {
@@ -5460,7 +5460,7 @@ fn annotate_rectangle_repetition_group(group: &mut SceneGroup, rects: &[Rect]) {
     let uniform_size = rects
         .iter()
         .all(|rect| rect.width == first_rect.width && rect.height == first_rect.height);
-    let spacing = uniform_spacing(rects);
+    let spacing = rectangle_repetition_layout(rects);
     let instance_candidate = uniform_size && spacing.is_some() && rects.len() > 1;
 
     group.metadata.insert(
@@ -5477,21 +5477,7 @@ fn annotate_rectangle_repetition_group(group: &mut SceneGroup, rects: &[Rect]) {
         .metadata
         .insert("uniform_size".to_owned(), serde_json::json!(uniform_size));
 
-    if let Some((dx, dy)) = spacing {
-        group
-            .metadata
-            .insert("uniform_spacing".to_owned(), serde_json::json!(true));
-        group
-            .metadata
-            .insert("spacing_dx".to_owned(), serde_json::json!(dx));
-        group
-            .metadata
-            .insert("spacing_dy".to_owned(), serde_json::json!(dy));
-    } else {
-        group
-            .metadata
-            .insert("uniform_spacing".to_owned(), serde_json::json!(false));
-    }
+    annotate_repetition_spacing(group, spacing);
 }
 
 fn rectangle_component_group(group_id: &str, children: Vec<String>, rects: &[Rect]) -> SceneGroup {
@@ -5686,7 +5672,7 @@ fn annotate_circle_repetition_group(group: &mut SceneGroup, circles: &[Ellipse])
     let uniform_size = circles.iter().all(|circle| {
         (circle.rx - first_circle.rx).abs() <= 0.001 && (circle.ry - first_circle.ry).abs() <= 0.001
     });
-    let spacing = uniform_circle_spacing(circles);
+    let spacing = ellipse_repetition_layout(circles);
     let instance_candidate = uniform_size && spacing.is_some() && circles.len() > 1;
 
     group.metadata.insert(
@@ -5704,7 +5690,43 @@ fn annotate_circle_repetition_group(group: &mut SceneGroup, circles: &[Ellipse])
         .metadata
         .insert("uniform_size".to_owned(), serde_json::json!(uniform_size));
 
-    if let Some((dx, dy)) = spacing {
+    annotate_repetition_spacing(group, spacing);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RepetitionSpacing {
+    Linear {
+        dx: i64,
+        dy: i64,
+    },
+    Grid {
+        columns: usize,
+        rows: usize,
+        dx: i64,
+        dy: i64,
+    },
+}
+
+impl RepetitionSpacing {
+    fn kind(self) -> &'static str {
+        match self {
+            RepetitionSpacing::Linear { .. } => "linear",
+            RepetitionSpacing::Grid { .. } => "grid",
+        }
+    }
+
+    fn spacing_delta(self) -> (i64, i64) {
+        match self {
+            RepetitionSpacing::Linear { dx, dy } | RepetitionSpacing::Grid { dx, dy, .. } => {
+                (dx, dy)
+            }
+        }
+    }
+}
+
+fn annotate_repetition_spacing(group: &mut SceneGroup, spacing: Option<RepetitionSpacing>) {
+    if let Some(spacing) = spacing {
+        let (dx, dy) = spacing.spacing_delta();
         group
             .metadata
             .insert("uniform_spacing".to_owned(), serde_json::json!(true));
@@ -5714,11 +5736,46 @@ fn annotate_circle_repetition_group(group: &mut SceneGroup, circles: &[Ellipse])
         group
             .metadata
             .insert("spacing_dy".to_owned(), serde_json::json!(dy));
+        group
+            .metadata
+            .insert("spacing_kind".to_owned(), serde_json::json!(spacing.kind()));
+        if let RepetitionSpacing::Grid { columns, rows, .. } = spacing {
+            group
+                .metadata
+                .insert("grid_columns".to_owned(), serde_json::json!(columns));
+            group
+                .metadata
+                .insert("grid_rows".to_owned(), serde_json::json!(rows));
+        }
     } else {
         group
             .metadata
             .insert("uniform_spacing".to_owned(), serde_json::json!(false));
     }
+}
+
+fn rectangle_repetition_layout(rects: &[Rect]) -> Option<RepetitionSpacing> {
+    uniform_spacing(rects)
+        .map(|(dx, dy)| RepetitionSpacing::Linear { dx, dy })
+        .or_else(|| {
+            let points = rects
+                .iter()
+                .map(|rect| (i64::from(rect.x), i64::from(rect.y)))
+                .collect::<Vec<_>>();
+            uniform_grid_spacing(&points)
+        })
+}
+
+fn ellipse_repetition_layout(ellipses: &[Ellipse]) -> Option<RepetitionSpacing> {
+    uniform_circle_spacing(ellipses)
+        .map(|(dx, dy)| RepetitionSpacing::Linear { dx, dy })
+        .or_else(|| {
+            let points = ellipses
+                .iter()
+                .map(|ellipse| (ellipse.cx.round() as i64, ellipse.cy.round() as i64))
+                .collect::<Vec<_>>();
+            uniform_grid_spacing(&points)
+        })
 }
 
 fn uniform_spacing(rects: &[Rect]) -> Option<(i64, i64)> {
@@ -5738,6 +5795,52 @@ fn uniform_spacing(rects: &[Rect]) -> Option<(i64, i64)> {
                 && i64::from(pair[1].y) - i64::from(pair[0].y) == dy
         })
         .then_some((dx, dy))
+}
+
+fn uniform_grid_spacing(points: &[(i64, i64)]) -> Option<RepetitionSpacing> {
+    if points.len() < 4 {
+        return None;
+    }
+
+    let xs = sorted_unique_positions(points.iter().map(|(x, _)| *x));
+    let ys = sorted_unique_positions(points.iter().map(|(_, y)| *y));
+    if xs.len() < 2 || ys.len() < 2 || xs.len() * ys.len() != points.len() {
+        return None;
+    }
+
+    let dx = uniform_position_delta(&xs)?;
+    let dy = uniform_position_delta(&ys)?;
+    let covers_grid = ys
+        .iter()
+        .all(|y| xs.iter().all(|x| points.contains(&(*x, *y))));
+    covers_grid.then_some(RepetitionSpacing::Grid {
+        columns: xs.len(),
+        rows: ys.len(),
+        dx,
+        dy,
+    })
+}
+
+fn sorted_unique_positions(values: impl Iterator<Item = i64>) -> Vec<i64> {
+    let mut values = values.collect::<Vec<_>>();
+    values.sort_unstable();
+    values.dedup();
+    values
+}
+
+fn uniform_position_delta(values: &[i64]) -> Option<i64> {
+    if values.len() < 2 {
+        return None;
+    }
+
+    let delta = values[1] - values[0];
+    if delta <= 0 {
+        return None;
+    }
+    values
+        .windows(2)
+        .all(|pair| pair[1] - pair[0] == delta)
+        .then_some(delta)
 }
 
 fn uniform_circle_spacing(circles: &[Ellipse]) -> Option<(i64, i64)> {
@@ -11006,6 +11109,10 @@ mod tests {
             0
         );
         assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["spacing_kind"],
+            "linear"
+        );
+        assert_eq!(
             vectorization.scene_graph.groups[0].metadata["export_strategy"],
             "svg_symbol_use_instances"
         );
@@ -11016,6 +11123,80 @@ mod tests {
         assert!(vectorization.svg.contains("<symbol id=\"symbol_rect_000\""));
         assert!(vectorization.svg.contains("<use href=\"#symbol_rect_000\""));
         assert!(!vectorization.svg.contains("<path"));
+    }
+
+    #[test]
+    fn rectangle_grid_repetition_exports_symbol_instances() {
+        let width = 192;
+        let height = 128;
+        let rects = vec![
+            Rect {
+                x: 16,
+                y: 16,
+                width: 24,
+                height: 20,
+            },
+            Rect {
+                x: 72,
+                y: 16,
+                width: 24,
+                height: 20,
+            },
+            Rect {
+                x: 128,
+                y: 16,
+                width: 24,
+                height: 20,
+            },
+            Rect {
+                x: 16,
+                y: 72,
+                width: 24,
+                height: 20,
+            },
+            Rect {
+                x: 72,
+                y: 72,
+                width: 24,
+                height: 20,
+            },
+            Rect {
+                x: 128,
+                y: 72,
+                width: 24,
+                height: 20,
+            },
+        ];
+
+        let vectorization = rectangles_vectorization(width, height, [9, 105, 218, 255], &rects);
+
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["relationship"],
+            "same_color_repetition"
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["instance_candidate"],
+            true
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["spacing_kind"],
+            "grid"
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["grid_columns"],
+            3
+        );
+        assert_eq!(vectorization.scene_graph.groups[0].metadata["grid_rows"], 2);
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["spacing_dx"],
+            56
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["spacing_dy"],
+            56
+        );
+        assert!(vectorization.svg.contains("<symbol id=\"symbol_rect_000\""));
+        assert!(vectorization.svg.contains("<use href=\"#symbol_rect_000\""));
     }
 
     #[test]
@@ -11087,6 +11268,92 @@ mod tests {
             vectorization.scene_graph.groups[0].metadata["symbol_element"],
             true
         );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["spacing_kind"],
+            "linear"
+        );
+        assert!(
+            vectorization
+                .svg
+                .contains("<symbol id=\"symbol_circle_000\"")
+        );
+        assert!(
+            vectorization
+                .svg
+                .contains("<use href=\"#symbol_circle_000\"")
+        );
+    }
+
+    #[test]
+    fn circle_grid_repetition_exports_symbol_instances() {
+        let width = 176;
+        let height = 128;
+        let mut mask = vec![0; (width * height) as usize];
+        for circle in [
+            Ellipse {
+                cx: 32.0,
+                cy: 32.0,
+                rx: 12.0,
+                ry: 12.0,
+            },
+            Ellipse {
+                cx: 88.0,
+                cy: 32.0,
+                rx: 12.0,
+                ry: 12.0,
+            },
+            Ellipse {
+                cx: 144.0,
+                cy: 32.0,
+                rx: 12.0,
+                ry: 12.0,
+            },
+            Ellipse {
+                cx: 32.0,
+                cy: 88.0,
+                rx: 12.0,
+                ry: 12.0,
+            },
+            Ellipse {
+                cx: 88.0,
+                cy: 88.0,
+                rx: 12.0,
+                ry: 12.0,
+            },
+            Ellipse {
+                cx: 144.0,
+                cy: 88.0,
+                rx: 12.0,
+                ry: 12.0,
+            },
+        ] {
+            for y in 0..height {
+                for x in 0..width {
+                    if point_inside_ellipse(x, y, circle, 0.0) {
+                        mask[(y * width + x) as usize] = 255;
+                    }
+                }
+            }
+        }
+
+        let circles = detect_axis_aligned_circle_components(&mask, width, height).unwrap();
+        let vectorization =
+            circle_components_vectorization(width, height, [9, 105, 218, 255], &circles);
+
+        assert_eq!(circles.len(), 6);
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["instance_candidate"],
+            true
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["spacing_kind"],
+            "grid"
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["grid_columns"],
+            3
+        );
+        assert_eq!(vectorization.scene_graph.groups[0].metadata["grid_rows"], 2);
         assert!(
             vectorization
                 .svg
@@ -11167,6 +11434,92 @@ mod tests {
             vectorization.scene_graph.groups[0].metadata["symbol_element"],
             true
         );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["spacing_kind"],
+            "linear"
+        );
+        assert!(
+            vectorization
+                .svg
+                .contains("<symbol id=\"symbol_ellipse_000\"")
+        );
+        assert!(
+            vectorization
+                .svg
+                .contains("<use href=\"#symbol_ellipse_000\"")
+        );
+    }
+
+    #[test]
+    fn ellipse_grid_repetition_exports_symbol_instances() {
+        let width = 192;
+        let height = 128;
+        let mut mask = vec![0; (width * height) as usize];
+        for ellipse in [
+            Ellipse {
+                cx: 40.0,
+                cy: 36.0,
+                rx: 18.0,
+                ry: 12.0,
+            },
+            Ellipse {
+                cx: 96.0,
+                cy: 36.0,
+                rx: 18.0,
+                ry: 12.0,
+            },
+            Ellipse {
+                cx: 152.0,
+                cy: 36.0,
+                rx: 18.0,
+                ry: 12.0,
+            },
+            Ellipse {
+                cx: 40.0,
+                cy: 92.0,
+                rx: 18.0,
+                ry: 12.0,
+            },
+            Ellipse {
+                cx: 96.0,
+                cy: 92.0,
+                rx: 18.0,
+                ry: 12.0,
+            },
+            Ellipse {
+                cx: 152.0,
+                cy: 92.0,
+                rx: 18.0,
+                ry: 12.0,
+            },
+        ] {
+            for y in 0..height {
+                for x in 0..width {
+                    if point_inside_ellipse(x, y, ellipse, 0.0) {
+                        mask[(y * width + x) as usize] = 255;
+                    }
+                }
+            }
+        }
+
+        let ellipses = detect_axis_aligned_ellipse_components(&mask, width, height).unwrap();
+        let vectorization =
+            ellipse_components_vectorization(width, height, [9, 105, 218, 255], &ellipses);
+
+        assert_eq!(ellipses.len(), 6);
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["instance_candidate"],
+            true
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["spacing_kind"],
+            "grid"
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["grid_columns"],
+            3
+        );
+        assert_eq!(vectorization.scene_graph.groups[0].metadata["grid_rows"], 2);
         assert!(
             vectorization
                 .svg

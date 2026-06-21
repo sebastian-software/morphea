@@ -1,0 +1,85 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "mark-same-color-repeat-ellipses-grid",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#0969da",
+    "#0969da",
+    "#0969da",
+    "#0969da",
+    "#0969da",
+    "#0969da"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "ellipse",
+      "expected_strategy": "primitive-ellipse",
+      "params": {},
+      "fill": "#0969da",
+      "visible_mask": "masks/visible_shape_000.png"
+    },
+    {
+      "shape_id": "shape_001",
+      "kind": "ellipse",
+      "expected_strategy": "primitive-ellipse",
+      "params": {},
+      "fill": "#0969da",
+      "visible_mask": "masks/visible_shape_001.png"
+    },
+    {
+      "shape_id": "shape_002",
+      "kind": "ellipse",
+      "expected_strategy": "primitive-ellipse",
+      "params": {},
+      "fill": "#0969da",
+      "visible_mask": "masks/visible_shape_002.png"
+    },
+    {
+      "shape_id": "shape_003",
+      "kind": "ellipse",
+      "expected_strategy": "primitive-ellipse",
+      "params": {},
+      "fill": "#0969da",
+      "visible_mask": "masks/visible_shape_003.png"
+    },
+    {
+      "shape_id": "shape_004",
+      "kind": "ellipse",
+      "expected_strategy": "primitive-ellipse",
+      "params": {},
+      "fill": "#0969da",
+      "visible_mask": "masks/visible_shape_004.png"
+    },
+    {
+      "shape_id": "shape_005",
+      "kind": "ellipse",
+      "expected_strategy": "primitive-ellipse",
+      "params": {},
+      "fill": "#0969da",
+      "visible_mask": "masks/visible_shape_005.png"
+    }
+  ],
+  "groups": [
+    {
+      "group_id": "group_000",
+      "children": [
+        "shape_000",
+        "shape_001",
+        "shape_002",
+        "shape_003",
+        "shape_004",
+        "shape_005"
+      ],
+      "kind": "same_color_repetition"
+    }
+  ],
+  "topology": {
+    "connected_components": 6,
+    "holes": 0
+  },
+  "metadata": {}
+}
