@@ -4250,11 +4250,41 @@ impl PrimitiveFixtureSpec {
 
     fn synthetic_logo_group_truths(&self) -> Vec<GroupTruth> {
         if self.primitive_kind == "icon_wordmark_mark" {
+            return vec![
+                GroupTruth {
+                    group_id: "group_000".to_owned(),
+                    children: vec!["shape_000".to_owned()],
+                    kind: "icon_group".to_owned(),
+                    metadata: Metadata::new(),
+                },
+                GroupTruth {
+                    group_id: "group_001".to_owned(),
+                    children: (1..self.shape_count())
+                        .map(|index| format!("shape_{index:03}"))
+                        .collect(),
+                    kind: "lettering_like_group".to_owned(),
+                    metadata: [(
+                        "expected_lettering_group_kind".to_owned(),
+                        serde_json::json!("segmented_logotype"),
+                    )]
+                    .into_iter()
+                    .collect(),
+                },
+            ];
+        }
+        if self.primitive_kind == "lettering_like_mark" {
             return vec![GroupTruth {
                 group_id: "group_000".to_owned(),
-                children: vec!["shape_000".to_owned()],
-                kind: "icon_group".to_owned(),
-                metadata: Metadata::new(),
+                children: (0..self.shape_count())
+                    .map(|index| format!("shape_{index:03}"))
+                    .collect(),
+                kind: "lettering_like_group".to_owned(),
+                metadata: [(
+                    "expected_lettering_group_kind".to_owned(),
+                    serde_json::json!("segmented_logotype"),
+                )]
+                .into_iter()
+                .collect(),
             }];
         }
         vec![]

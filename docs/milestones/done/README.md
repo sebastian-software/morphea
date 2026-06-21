@@ -35,3 +35,5 @@ long-form evidence remains in
   12000.
 - Added four synthetic logo/logotype Golden fixtures: two segment logotypes and
   two icon/wordmark logos.
+- Promoted those synthetic logo/logotype fixtures from loose rectangle
+  components to gated segmented wordmark groups without OCR or SVG text output.

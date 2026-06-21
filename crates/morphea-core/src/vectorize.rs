@@ -5816,6 +5816,12 @@ fn rectangle_component_group(group_id: &str, children: Vec<String>, rects: &[Rec
             ],
         );
         annotate_lettering_like_group(&mut group, rects);
+        if is_segmented_logotype_rectangle_group(rects) {
+            group.metadata.insert(
+                "lettering_group_kind".to_owned(),
+                serde_json::json!("segmented_logotype"),
+            );
+        }
         group
     } else {
         let mut group = scene_group_with_metadata(
@@ -5954,6 +5960,9 @@ fn is_lettering_like_rectangle_group(rects: &[Rect]) -> bool {
     if rects.len() < 4 {
         return false;
     }
+    if is_segmented_logotype_rectangle_group(rects) {
+        return true;
+    }
     let ordered = rects_ordered_by_x(rects);
     if !rects_share_baseline(&ordered, 4) {
         return false;
@@ -5968,6 +5977,55 @@ fn is_lettering_like_rectangle_group(rects: &[Rect]) -> bool {
         .all(|rect| rect.width == first.width && rect.height == first.height);
     let uniform_spacing = uniform_spacing(&ordered).is_some();
     !uniform_size || !uniform_spacing
+}
+
+fn is_segmented_logotype_rectangle_group(rects: &[Rect]) -> bool {
+    if rects.len() < 8 {
+        return false;
+    }
+    if rectangle_instance_exportable(rects) {
+        return false;
+    }
+
+    let Some(bounds) = rects_bounding_box(rects) else {
+        return false;
+    };
+    if bounds.width < bounds.height.saturating_mul(2) {
+        return false;
+    }
+
+    let vertical_stems = rects
+        .iter()
+        .filter(|rect| {
+            rect.height >= rect.width.saturating_mul(2) && rect.height >= bounds.height / 2
+        })
+        .count();
+    let horizontal_bars = rects
+        .iter()
+        .filter(|rect| {
+            rect.width >= rect.height.saturating_mul(2) && rect.width >= bounds.width / 18
+        })
+        .count();
+
+    vertical_stems >= 3 && horizontal_bars >= 2
+}
+
+fn rects_bounding_box(rects: &[Rect]) -> Option<Rect> {
+    let first = *rects.first()?;
+    let (mut min_x, mut min_y) = (first.x, first.y);
+    let (mut max_x, mut max_y) = (first.x + first.width, first.y + first.height);
+    for rect in &rects[1..] {
+        min_x = min_x.min(rect.x);
+        min_y = min_y.min(rect.y);
+        max_x = max_x.max(rect.x + rect.width);
+        max_y = max_y.max(rect.y + rect.height);
+    }
+    Some(Rect {
+        x: min_x,
+        y: min_y,
+        width: max_x - min_x,
+        height: max_y - min_y,
+    })
 }
 
 fn rects_ordered_by_x(rects: &[Rect]) -> Vec<Rect> {
@@ -12678,6 +12736,112 @@ mod tests {
         assert_eq!(
             vectorization.scene_graph.groups[0].metadata["baseline_y"],
             328
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["ocr_text"],
+            serde_json::Value::Null
+        );
+    }
+
+    #[test]
+    fn segmented_logotype_rectangles_create_lettering_group() {
+        let rects = vec![
+            Rect {
+                x: 56,
+                y: 176,
+                width: 18,
+                height: 152,
+            },
+            Rect {
+                x: 112,
+                y: 176,
+                width: 18,
+                height: 152,
+            },
+            Rect {
+                x: 82,
+                y: 244,
+                width: 22,
+                height: 18,
+            },
+            Rect {
+                x: 158,
+                y: 176,
+                width: 18,
+                height: 152,
+            },
+            Rect {
+                x: 210,
+                y: 176,
+                width: 18,
+                height: 152,
+            },
+            Rect {
+                x: 180,
+                y: 176,
+                width: 28,
+                height: 18,
+            },
+            Rect {
+                x: 180,
+                y: 244,
+                width: 28,
+                height: 18,
+            },
+            Rect {
+                x: 256,
+                y: 176,
+                width: 18,
+                height: 152,
+            },
+            Rect {
+                x: 286,
+                y: 176,
+                width: 70,
+                height: 18,
+            },
+            Rect {
+                x: 286,
+                y: 244,
+                width: 52,
+                height: 18,
+            },
+            Rect {
+                x: 286,
+                y: 310,
+                width: 70,
+                height: 18,
+            },
+            Rect {
+                x: 384,
+                y: 176,
+                width: 18,
+                height: 152,
+            },
+            Rect {
+                x: 414,
+                y: 194,
+                width: 18,
+                height: 116,
+            },
+            Rect {
+                x: 444,
+                y: 176,
+                width: 18,
+                height: 152,
+            },
+        ];
+
+        assert!(is_segmented_logotype_rectangle_group(&rects));
+        assert!(is_lettering_like_rectangle_group(&rects));
+        let vectorization = rectangles_vectorization(512, 512, [18, 52, 59, 255], &rects);
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["relationship"],
+            "lettering_like_group"
+        );
+        assert_eq!(
+            vectorization.scene_graph.groups[0].metadata["lettering_group_kind"],
+            "segmented_logotype"
         );
         assert_eq!(
             vectorization.scene_graph.groups[0].metadata["ocr_text"],

@@ -22,6 +22,8 @@ Implemented or seeded:
 - Symmetry evidence.
 - Repetition and instance candidates.
 - Pseudo-lettering groups, counters, and icon/wordmark separation.
+- Segmented synthetic logotype/wordmark groups for rectangle stem/bar logos,
+  preserving primitive geometry and recording `ocr_text: null`.
 
 Open M5 logotype realism work remains in the todo view.
 

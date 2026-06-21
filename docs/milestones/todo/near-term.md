@@ -19,14 +19,14 @@ Rationale:
 
 Next work:
 
-- Expand beyond pseudo-letter groups toward more realistic synthetic logotypes
-  while still avoiding OCR, text recognition, or font reconstruction claims
-  until separately justified.
+- Continue beyond the current rectangle-segment logotypes toward more realistic
+  synthetic wordmarks while still avoiding OCR, text recognition, or font
+  reconstruction claims until separately justified.
 
 Useful first slices:
 
-- Add more realistic fictional wordmark/logotype fixtures generated or authored
-  from simple vector components.
+- Add generated or authored fictional wordmark fixtures that introduce
+  font-like curves, counters, and varied stroke contrast.
 - Keep grouping evidence focused on baseline, spacing, counters, icon/wordmark
   separation, and structural editability.
 - Gate recovery as `lettering_like_group`/wordmark grouping, not live SVG text.

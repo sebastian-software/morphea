@@ -114,6 +114,26 @@
         "shape_000"
       ],
       "kind": "icon_group"
+    },
+    {
+      "group_id": "group_001",
+      "children": [
+        "shape_001",
+        "shape_002",
+        "shape_003",
+        "shape_004",
+        "shape_005",
+        "shape_006",
+        "shape_007",
+        "shape_008",
+        "shape_009",
+        "shape_010",
+        "shape_011"
+      ],
+      "kind": "lettering_like_group",
+      "metadata": {
+        "expected_lettering_group_kind": "segmented_logotype"
+      }
     }
   ],
   "topology": {
