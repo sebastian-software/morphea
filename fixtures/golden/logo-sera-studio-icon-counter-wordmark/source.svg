@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#ffffff" fill-opacity="0"/>
+  <ellipse id="shape_000" cx="55" cy="256" rx="40" ry="32" fill="#be185d"/>
+  <rect id="shape_001" x="116" y="182" width="30" height="146" rx="15" fill="#111827"/>
+  <path id="shape_002" fill="#111827" fill-rule="evenodd" d="M170 198 H228 V328 H170 Z M199 243 A20 20 0 1 0 199 283 A20 20 0 1 0 199 243 Z"/>
+  <path id="shape_003" fill="#111827" d="M250 328 L276 214 L322 214 L352 328 Z"/>
+  <path id="shape_004" fill="#111827" fill-rule="evenodd" d="M370 188 H426 V328 H370 Z M398 236 A19 19 0 1 0 398 274 A19 19 0 1 0 398 236 Z"/>
+  <ellipse id="shape_005" cx="458" cy="260" rx="22" ry="68" fill="#111827"/>
+  <rect id="shape_006" x="486" y="188" width="20" height="140" rx="10" fill="#111827"/>
+</svg>

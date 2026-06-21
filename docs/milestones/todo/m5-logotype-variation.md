@@ -5,8 +5,9 @@ Status: Open near-term work
 
 ## Next Work
 
-- Continue beyond segmented, curved-component, mixed-component, slanted, and
-  tapered logotypes toward broader synthetic wordmark variation.
+- Continue beyond segmented, curved-component, mixed-component, slanted,
+  tapered, and counter-rich icon/wordmark logotypes toward broader synthetic
+  wordmark variation.
 - Add generated or authored fictional wordmark fixtures with broader
   stroke-contrast-like glyph geometry, less template-like spacing, additional
   curved/tapered components, counters, icon/wordmark separation, and multi-color
@@ -16,12 +17,12 @@ Status: Open near-term work
 
 ## Candidate Slices
 
-- Add a second mixed icon/wordmark family with more counters and non-uniform
-  spacing.
 - Add a fictional salon or craft wordmark with heavier stroke contrast and
   rounded terminals.
 - Add a fictional bank/trade wordmark with multi-color lettering components
   where color still separates into stable editable groups.
+- Add a generated fictional logo batch once the authored synthetic cases cover
+  enough primitive families to make failures easy to diagnose.
 
 ## Acceptance Bar
 

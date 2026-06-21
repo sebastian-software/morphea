@@ -10705,6 +10705,142 @@ mod tests {
     }
 
     #[test]
+    fn editable_color_segments_separate_icon_and_counter_wordmark_groups() {
+        let width = 192;
+        let height = 72;
+        let icon = Ellipse {
+            cx: 18.0,
+            cy: 36.0,
+            rx: 10.0,
+            ry: 10.0,
+        };
+        let left_round = RoundedRect {
+            rect: Rect {
+                x: 42,
+                y: 16,
+                width: 12,
+                height: 42,
+            },
+            rx: 6.0,
+            ry: 6.0,
+        };
+        let first_counter = RectCircleCutout {
+            rect: Rect {
+                x: 61,
+                y: 22,
+                width: 22,
+                height: 36,
+            },
+            circle: Ellipse {
+                cx: 72.0,
+                cy: 40.0,
+                rx: 6.0,
+                ry: 6.0,
+            },
+        };
+        let taper = vec![
+            Point { x: 92, y: 58 },
+            Point { x: 102, y: 24 },
+            Point { x: 114, y: 24 },
+            Point { x: 118, y: 58 },
+        ];
+        let second_counter = RectCircleCutout {
+            rect: Rect {
+                x: 126,
+                y: 18,
+                width: 21,
+                height: 40,
+            },
+            circle: Ellipse {
+                cx: 136.0,
+                cy: 38.0,
+                rx: 6.0,
+                ry: 6.0,
+            },
+        };
+        let oval = Ellipse {
+            cx: 160.0,
+            cy: 38.0,
+            rx: 7.0,
+            ry: 20.0,
+        };
+        let right_round = RoundedRect {
+            rect: Rect {
+                x: 177,
+                y: 17,
+                width: 10,
+                height: 41,
+            },
+            rx: 5.0,
+            ry: 5.0,
+        };
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let px = f64::from(x) + 0.5;
+                let py = f64::from(y) + 0.5;
+                let inside_first_counter = x >= first_counter.rect.x
+                    && y >= first_counter.rect.y
+                    && x < first_counter.rect.x + first_counter.rect.width
+                    && y < first_counter.rect.y + first_counter.rect.height
+                    && !point_inside_ellipse(x, y, first_counter.circle, 0.0);
+                let inside_second_counter = x >= second_counter.rect.x
+                    && y >= second_counter.rect.y
+                    && x < second_counter.rect.x + second_counter.rect.width
+                    && y < second_counter.rect.y + second_counter.rect.height
+                    && !point_inside_ellipse(x, y, second_counter.circle, 0.0);
+                if point_inside_ellipse(x, y, icon, 0.0) {
+                    raw.extend_from_slice(&[190, 24, 93, 255]);
+                } else if point_inside_rounded_rect(x, y, left_round, 0.0)
+                    || inside_first_counter
+                    || point_inside_polygon(px, py, &taper)
+                    || inside_second_counter
+                    || point_inside_ellipse(x, y, oval, 0.0)
+                    || point_inside_rounded_rect(x, y, right_round, 0.0)
+                {
+                    raw.extend_from_slice(&[17, 24, 39, 255]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+
+        assert_eq!(vectorization.path_count, 7);
+        assert!(
+            vectorization
+                .scene_graph
+                .groups
+                .iter()
+                .any(|group| group.metadata["relationship"] == "icon_group")
+        );
+        let lettering_group = vectorization
+            .scene_graph
+            .groups
+            .iter()
+            .find(|group| group.metadata["relationship"] == "lettering_like_group")
+            .unwrap();
+        assert_eq!(
+            lettering_group.metadata["lettering_group_kind"],
+            "mixed_component_logotype"
+        );
+        assert_eq!(lettering_group.metadata["glyph_component_count"], 6);
+        assert_eq!(lettering_group.metadata["counter_count"], 2);
+        assert_eq!(lettering_group.metadata["polygon_component_count"], 1);
+        assert_eq!(lettering_group.metadata["tapered_component_count"], 1);
+        assert_eq!(lettering_group.metadata["curved_component_count"], 3);
+        assert_ne!(
+            lettering_group.metadata["min_gap"],
+            lettering_group.metadata["max_gap"]
+        );
+        assert_eq!(
+            lettering_group.metadata["ocr_text"],
+            serde_json::Value::Null
+        );
+    }
+
+    #[test]
     fn lettering_counter_components_create_lettering_group_with_cutout() {
         let width = 128;
         let height = 48;

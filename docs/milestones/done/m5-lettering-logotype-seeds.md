@@ -11,6 +11,8 @@ Status: Seeded
 - Icon/wordmark separation.
 - Mixed-component icon/wordmark separation with a distinct icon color and
   tapered/counter wordmark color.
+- Counter-rich icon/wordmark separation with two compound-counter glyphs,
+  rounded/ellipse components, tapered geometry, and nonuniform spacing.
 - Segmented synthetic logotype groups for rectangle stem/bar logos.
 - Curved synthetic wordmark groups with rounded-rectangle, ellipse, and
   compound-counter glyph components.
@@ -23,9 +25,9 @@ Status: Seeded
 
 ## Current Synthetic Logo Corpus
 
-Nine synthetic logo/logotype Golden fixtures are gated: two segment logotypes,
-three icon/wordmark logos, one curved wordmark, one mixed-component wordmark,
-one slanted wordmark, and one tapered wordmark.
+Ten synthetic logo/logotype Golden fixtures are gated: two segment logotypes,
+four icon/wordmark logos, one curved wordmark, one mixed-component wordmark, one
+slanted wordmark, and one tapered wordmark.
 
 ## Still Not Claimed
 

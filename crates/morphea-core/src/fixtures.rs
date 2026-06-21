@@ -2098,6 +2098,40 @@ impl PrimitiveFixtureSpec {
                 .collect();
         }
 
+        if self.primitive_kind == "icon_counter_wordmark_mark" {
+            let shape_kinds = [
+                "ellipse",
+                "rounded_rectangle",
+                "compound_path",
+                "polygon",
+                "compound_path",
+                "ellipse",
+                "rounded_rectangle",
+            ];
+            return shape_kinds
+                .iter()
+                .enumerate()
+                .map(|(index, kind)| {
+                    let color = self
+                        .palette
+                        .get(index)
+                        .or_else(|| self.palette.last())
+                        .copied()
+                        .unwrap_or("#000000");
+                    ShapeTruth {
+                        shape_id: format!("shape_{index:03}"),
+                        kind: (*kind).to_owned(),
+                        expected_strategy: format!("primitive-{kind}"),
+                        params: Metadata::new(),
+                        fill: Some(color.to_owned()),
+                        stroke: None,
+                        visible_mask: Some(format!("masks/visible_shape_{index:03}.png")),
+                        amodal_mask: None,
+                    }
+                })
+                .collect();
+        }
+
         if self.primitive_kind == "lettering_curved_mark" {
             let shape_kinds = [
                 "rounded_rectangle",
@@ -4285,6 +4319,16 @@ impl PrimitiveFixtureSpec {
                 "polygon".to_owned(),
                 "rounded_rectangle".to_owned(),
             ]
+        } else if self.primitive_kind == "icon_counter_wordmark_mark" {
+            vec![
+                "ellipse".to_owned(),
+                "rounded_rectangle".to_owned(),
+                "compound_path".to_owned(),
+                "polygon".to_owned(),
+                "compound_path".to_owned(),
+                "ellipse".to_owned(),
+                "rounded_rectangle".to_owned(),
+            ]
         } else if self.primitive_kind == "lettering_counter_mark" {
             let mut primitives = vec!["compound_path".to_owned()];
             primitives.extend((1..self.shape_count()).map(|_| "rectangle".to_owned()));
@@ -4465,6 +4509,29 @@ impl PrimitiveFixtureSpec {
                 },
             ];
         }
+        if self.primitive_kind == "icon_counter_wordmark_mark" {
+            return vec![
+                GroupTruth {
+                    group_id: "group_000".to_owned(),
+                    children: vec!["shape_000".to_owned()],
+                    kind: "icon_group".to_owned(),
+                    metadata: Metadata::new(),
+                },
+                GroupTruth {
+                    group_id: "group_001".to_owned(),
+                    children: (1..self.shape_count())
+                        .map(|index| format!("shape_{index:03}"))
+                        .collect(),
+                    kind: "lettering_like_group".to_owned(),
+                    metadata: [(
+                        "expected_lettering_group_kind".to_owned(),
+                        serde_json::json!("mixed_component_logotype"),
+                    )]
+                    .into_iter()
+                    .collect(),
+                },
+            ];
+        }
         if self.primitive_kind == "lettering_like_mark" {
             return vec![GroupTruth {
                 group_id: "group_000".to_owned(),
@@ -4586,6 +4653,7 @@ impl PrimitiveFixtureSpec {
                 | "lettering_tapered_mark"
                 | "icon_wordmark_mark"
                 | "icon_mixed_wordmark_mark"
+                | "icon_counter_wordmark_mark"
         )
     }
 
@@ -7191,6 +7259,26 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 1,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "logo-sera-studio-icon-counter-wordmark",
+            title: "Synthetic Logo Sera Studio Icon Counter Wordmark",
+            primitive_kind: "icon_counter_wordmark_mark",
+            family: "synthetic-logo",
+            svg_body: r##"  <ellipse id="shape_000" cx="55" cy="256" rx="40" ry="32" fill="#be185d"/>
+  <rect id="shape_001" x="116" y="182" width="30" height="146" rx="15" fill="#111827"/>
+  <path id="shape_002" fill="#111827" fill-rule="evenodd" d="M170 198 H228 V328 H170 Z M199 243 A20 20 0 1 0 199 283 A20 20 0 1 0 199 243 Z"/>
+  <path id="shape_003" fill="#111827" d="M250 328 L276 214 L322 214 L352 328 Z"/>
+  <path id="shape_004" fill="#111827" fill-rule="evenodd" d="M370 188 H426 V328 H370 Z M398 236 A19 19 0 1 0 398 274 A19 19 0 1 0 398 236 Z"/>
+  <ellipse id="shape_005" cx="458" cy="260" rx="22" ry="68" fill="#111827"/>
+  <rect id="shape_006" x="486" y="188" width="20" height="140" rx="10" fill="#111827"/>"##,
+            palette: &[
+                "#be185d", "#111827", "#111827", "#111827", "#111827", "#111827", "#111827",
+            ],
+            fill: None,
+            stroke: None,
+            connected_components: 7,
+            holes: 2,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "logotype-liora-curved-wordmark",
             title: "Synthetic Logotype Liora Curved Wordmark",
             primitive_kind: "lettering_curved_mark",
@@ -8216,7 +8304,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 202);
+        assert_eq!(summary.fixture_count, 203);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
