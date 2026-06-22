@@ -51,6 +51,17 @@ Status: Open near-term work
   mode beyond the current segmented, mixed, counter-rich, multicolor, and
   curved-wordmark icon cases.
 
+## Preferred Next Slice Shape
+
+Pick one narrow fictional wordmark family and make it fully gate-backed:
+
+- one committed Golden fixture or one small generated-image batch;
+- explicit expected group metadata;
+- editable vectorization recovery with `ocr_text: null`;
+- smoke evidence for render quality, structure, SVG compatibility, path count,
+  node count, and lettering/icon group recovery;
+- a new `done/` document when the slice is green.
+
 ## Acceptance Bar
 
 - Fixtures remain synthetic or fictional unless M1 provenance has approved

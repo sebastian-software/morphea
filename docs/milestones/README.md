@@ -14,6 +14,15 @@ The canonical target bars stay in
 [Implementation Milestones](../implementation-milestones.md). Detailed running
 evidence stays in [Implementation Progress](../implementation-progress.md).
 
+## Directory Contract
+
+- `done/README.md` is the validated inventory, grouped by milestone area.
+- `done/*.md` records one completed slice or one stable milestone seed.
+- `todo/README.md` is the open-work queue, ordered by current priority.
+- `todo/*.md` records one remaining decision or implementable slice.
+- Finished work should be moved out of `todo/` instead of being described as
+  "not open" in the todo index.
+
 ## Snapshot
 
 | State | Milestone area | Summary |
@@ -34,13 +43,12 @@ evidence stays in [Implementation Progress](../implementation-progress.md).
 
 ## Current Working Order
 
-1. Continue M5 with another materially different synthetic wordmark variation
-   only when it exposes a new grouping or vectorization failure mode.
-2. Keep M1 qualitative or real-world samples deferred until provenance is
+1. M5 synthetic wordmark/logotype depth remains the near-term implementation
+   queue, but only for materially new geometry or grouping behavior.
+2. M1 qualitative or real-world samples stay deferred until provenance is
    explicit.
-3. Add M4/M7 depth only when the new case family is materially different from
-   the seeded evidence.
-4. Keep M6 real providers behind deterministic rejection and ablation gates.
+3. M4/M7 depth should add new evidence families, not near-duplicate fixtures.
+4. M6 real providers stay behind deterministic rejection and ablation gates.
 
 ## How To Read This
 
