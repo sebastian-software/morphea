@@ -6,16 +6,16 @@ Status: Open implementation inventory
 This directory records milestone work that is not yet done. The detailed target
 bars remain in [Implementation Milestones](../../implementation-milestones.md).
 
-## Open Inventory
+## Open Queue
 
-| Priority | Area | Document | Next decision or slice |
-| --- | --- | --- | --- |
-| 1 | M5 | [Logotype Variation](m5-logotype-variation.md) | Keep the broader backlog for synthetic/generated wordmark variation while excluding OCR and font claims. |
-| 2 | M1 | [Qualitative Samples](m1-qualitative-samples.md) | Decide approved provenance format before adding real-world or licensed samples. |
-| 3 | M4 | [Layer Policy Depth](m4-layer-policy-depth.md) | Add only materially new amodal, latent-gap, same-color, or layer-order evidence. |
-| 4 | M7 | [Materials and Product Expansion](m7-materials-product-expansion.md) | Expand materials/product reports without creating a parallel unchecked report path. |
-| 5 | M6 | [Real Proposal Providers](m6-real-providers.md) | Keep deferred until deterministic rejection and ablation gates are strong enough. |
-| Default | All | [Defaults for Open Work](defaults.md) | Use these guardrails for every new slice. |
+| Priority | Area | Document | Why still open | Next promotable slice |
+| --- | --- | --- | --- | --- |
+| 1 | M5 | [Logotype Variation](m5-logotype-variation.md) | Current logo/logotype coverage is strong for generated-layout grouping, but still synthetic-shape heavy. | Add one materially new fictional wordmark/logotype geometry with expected metadata and smoke evidence. |
+| 2 | M1 | [Qualitative Samples](m1-qualitative-samples.md) | Real or licensed examples need explicit provenance before they can support release claims. | Define source/license/permission metadata, then add a tiny approved qualitative sample set. |
+| 3 | M4 | [Layer Policy Depth](m4-layer-policy-depth.md) | Existing topology/layer seeds do not exhaust amodal, latent-gap, or same-color policy cases. | Add one new layer-policy evidence family with accepted and rejected construction candidates. |
+| 4 | M7 | [Materials and Product Expansion](m7-materials-product-expansion.md) | Materials and product reports are seeded, but only narrow material families are reconstructed. | Add one renderer-verified material family or product-report capability without forking smoke output. |
+| 5 | M6 | [Real Proposal Providers](m6-real-providers.md) | Provider runtime is intentionally deferred until deterministic rejection/ablation gates can protect quality. | Add a real provider only when reports can show accepted, rejected, and harmful proposals. |
+| Default | All | [Defaults for Open Work](defaults.md) | Guardrails apply to every open slice. | Keep every promoted slice small, validated, and committed independently. |
 
 ## Near-Term Priority
 
@@ -25,6 +25,17 @@ bars remain in [Implementation Milestones](../../implementation-milestones.md).
    metadata is explicit.
 3. M4/M7: add depth only where a new evidence family is materially different
    from the existing seeded cases.
+
+## Explicit Deferrals
+
+- Do not add real-world logo samples before the M1 provenance format is
+  approved.
+- Do not claim OCR, recognized text, font reconstruction, or SVG `<text>` export
+  from lettering-like group recovery.
+- Do not hard-wire a single palette size or external image-tool preprocessing
+  into product code.
+- Do not add more generated logo volume unless the current corpus exposes a
+  concrete coverage gap.
 
 ## Deferral Rule
 

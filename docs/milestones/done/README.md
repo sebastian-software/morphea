@@ -7,7 +7,11 @@ This directory records what is already implemented or seeded in the repo. It is
 the state-sorted companion to the long-form
 [Implementation Progress](../../implementation-progress.md).
 
-## Done Inventory
+## Completion Summary
+
+The repo is past the foundation phase and has validated seeds across M0-M7. In
+practice, "done" means the listed slice has concrete fixtures, reports, metadata,
+docs, and tests. It does not mean the whole topic is exhausted.
 
 ### Foundation And Cross-Cutting Seeds
 
@@ -22,7 +26,7 @@ the state-sorted companion to the long-form
 | M6 | [AI Proposal Boundary](m6-ai-proposal-boundary.md) | Structured proposal boundary and deterministic ablation reporting exist, with real models disabled by default. |
 | M7 | [Robustness, Materials, and Product Surface Seeds](m7-robustness-product-seeds.md) | Degradation, generated-logo robustness, narrow material handling, deterministic mode, and review reports are seeded. |
 
-### Generated-Logo Recognition Seeds
+### Generated-Logo Recognition
 
 | Area | Document | Current done state |
 | --- | --- | --- |
@@ -50,6 +54,16 @@ the state-sorted companion to the long-form
 | M5 | [Accent Wordmark](m5-accent-wordmark.md) | A synthetic logotype slice validates small above-baseline accent markers inside an editable lettering group. |
 | M5 | [Icon Multicolor Wordmark](m5-icon-multicolor-wordmark.md) | A synthetic logo slice validates one icon group plus two editable mixed-component wordmark color groups. |
 | M5 | [Stacked Wordmark Row Splitting](m5-stacked-wordmark-row-splitting.md) | Same-color two-line wordmark row splitting is validated as two independent editable lettering groups. |
+
+## Not Claimed Done
+
+These topics are intentionally not promoted by this inventory:
+
+- real-world or licensed logo samples without approved provenance metadata;
+- OCR, recognized text, font matching, or live SVG `<text>` output;
+- real AI proposal providers;
+- broad material reconstruction beyond the existing renderer-verified seeds;
+- exhaustive amodal/layer-policy coverage beyond the current seed families.
 
 ## Current High-Water Mark
 

@@ -29,6 +29,12 @@ Status: Open near-term work
 
 ## Candidate Slices
 
+- Add a star, concave, or otherwise non-convex counter wordmark to exercise a
+  counter family that is materially different from circle, rounded-rectangle,
+  polygon, ellipse, mixed, cross, and slot counters.
+- Add a font-inspired fictional wordmark batch only when the font/provenance
+  story is explicit. Prefer approved, redistributable OFL font files or
+  path-authored pseudo-type over implicit live font dependencies.
 - Add a craft or service wordmark only when it introduces a new spacing,
   primitive-family, or grouping failure mode beyond the current contrast and
   variable-spacing, rounded-counter, polygon-counter, ellipse-counter,

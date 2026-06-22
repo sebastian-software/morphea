@@ -1,14 +1,14 @@
-# Milestone Inventory
+# Milestone Plan
 
 Date: 2026-06-22
-Status: Sorted by completion state
+Status: Split into done and open work
 
-This directory is the compact milestone inventory. It separates completed
-evidence from work that still needs implementation, validation, or an explicit
-decision:
+This directory is the compact working view of the milestone plan. It is sorted
+by completion state instead of by original milestone order:
 
 - [Done](done/README.md): validated slices that exist in the repo.
-- [Todo](todo/README.md): remaining slices that are still open.
+- [Todo](todo/README.md): open slices that still need implementation,
+  validation, or an explicit decision.
 
 The canonical target bars stay in
 [Implementation Milestones](../implementation-milestones.md). Detailed running
@@ -16,14 +16,15 @@ evidence stays in [Implementation Progress](../implementation-progress.md).
 
 ## Directory Contract
 
-- `done/README.md` is the validated inventory, grouped by milestone area.
+- `done/README.md` is the validated inventory, grouped by milestone area and
+  implementation theme.
 - `done/*.md` records one completed slice or one stable milestone seed.
 - `todo/README.md` is the open-work queue, ordered by current priority.
 - `todo/*.md` records one remaining decision or implementable slice.
 - Finished work should be moved out of `todo/` instead of being described as
   "not open" in the todo index.
 
-## Snapshot
+## Current State
 
 | State | Milestone area | Summary |
 | --- | --- | --- |
@@ -44,11 +45,19 @@ evidence stays in [Implementation Progress](../implementation-progress.md).
 ## Current Working Order
 
 1. M5 synthetic wordmark/logotype depth remains the near-term implementation
-   queue, but only for materially new geometry or grouping behavior.
+   queue. The next slices should focus on new geometry or grouping behavior,
+   not more images of the same type.
 2. M1 qualitative or real-world samples stay deferred until provenance is
    explicit.
-3. M4/M7 depth should add new evidence families, not near-duplicate fixtures.
+3. M4/M7 depth should add new evidence families, not near-duplicate fixtures or
+   unchecked report paths.
 4. M6 real providers stay behind deterministic rejection and ablation gates.
+
+## Done/To-Do Boundary
+
+Work belongs in `done/` only after the repo contains evidence for it: fixtures
+or reports, expected metadata, smoke output, documentation, and relevant tests.
+Everything else stays in `todo/`, even when the direction is already agreed.
 
 ## How To Read This
 
