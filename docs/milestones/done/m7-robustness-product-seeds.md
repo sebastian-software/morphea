@@ -8,6 +8,7 @@ Status: Seeded
 - Low-resolution, palette-reduced, JPEG-compressed, noisy, and blurred
   degradation fixtures.
 - Generated-logo robustness fixtures and smoke gates.
+- Generated-logo contour-efficiency gate for normalized logo vectorization.
 - Narrow material reconstruction and deferred-material paths.
 - Deterministic bundled test mode.
 - Batch reports for eval, analyze, and vectorize smoke paths.
@@ -16,7 +17,8 @@ Status: Seeded
 
 ## Validation Anchors
 
-- Degradation and generated-logo smoke gates.
+- Degradation and generated-logo smoke gates, including the current 8k
+  generated-logo node budget.
 - Material fixture gates where reconstruction is intentionally supported.
 - Stable machine-readable `batch_report.json` artifacts.
 

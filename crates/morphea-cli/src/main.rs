@@ -461,7 +461,7 @@ struct VectorizeLogoSmokeArgs {
     #[arg(long, default_value_t = 16)]
     max_path_count: u32,
     /// Maximum allowed SVG node count after normalized vectorization.
-    #[arg(long, default_value_t = 12_000)]
+    #[arg(long, default_value_t = 8_000)]
     max_node_count: u32,
 }
 
@@ -7575,6 +7575,8 @@ fn vectorize_to_output(
     let options = VectorizeOptions {
         background: effective_background,
         color_tolerance: 8,
+        contour_simplification_tolerance: (normalize_raster == RasterNormalizeMode::Logo)
+            .then_some(0.5),
     };
     let vectorization = match profile {
         VectorizeProfile::Faithful => {
@@ -9696,7 +9698,7 @@ mod tests {
         assert_eq!(args.max_pixel_error, 0.001);
         assert_eq!(args.max_edge_error, 0.005);
         assert_eq!(args.max_path_count, 16);
-        assert_eq!(args.max_node_count, 12_000);
+        assert_eq!(args.max_node_count, 8_000);
     }
 
     #[test]

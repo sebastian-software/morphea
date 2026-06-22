@@ -369,10 +369,11 @@ impl BaselineVectorization {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VectorizeOptions {
     pub background: Option<[u8; 3]>,
     pub color_tolerance: u8,
+    pub contour_simplification_tolerance: Option<f64>,
 }
 
 impl Default for VectorizeOptions {
@@ -380,6 +381,7 @@ impl Default for VectorizeOptions {
         Self {
             background: None,
             color_tolerance: 8,
+            contour_simplification_tolerance: None,
         }
     }
 }
@@ -586,10 +588,14 @@ pub fn vectorize_visible_alpha_editable_with_options(
         return Ok(vectorization.with_editability_metadata());
     }
     if color_seed_count > 1 {
-        return Ok(
-            color_segment_editable_from_rgba(&raw, width, height, options.color_tolerance)
-                .with_editability_metadata(),
-        );
+        return Ok(color_segment_editable_from_rgba(
+            &raw,
+            width,
+            height,
+            options.color_tolerance,
+            options.contour_simplification_tolerance,
+        )
+        .with_editability_metadata());
     }
     let (mask, fill) = alpha_mask_and_dominant_fill(&raw);
     if let Some(rect) = detect_solid_axis_aligned_rectangle(&mask, width, height) {
@@ -2072,6 +2078,7 @@ fn color_segment_editable_from_rgba(
     width: u32,
     height: u32,
     color_tolerance: u8,
+    contour_simplification_tolerance: Option<f64>,
 ) -> BaselineVectorization {
     if let Some(overlay) =
         detect_rectangle_behind_rectangle_overlay(raw, width, height, color_tolerance)
@@ -2127,7 +2134,13 @@ fn color_segment_editable_from_rgba(
         }
     }
 
-    color_segment_editable_visible_regions_from_rgba(raw, width, height, color_tolerance)
+    color_segment_editable_visible_regions_from_rgba(
+        raw,
+        width,
+        height,
+        color_tolerance,
+        contour_simplification_tolerance,
+    )
 }
 
 fn color_segment_editable_visible_regions_from_rgba(
@@ -2135,6 +2148,7 @@ fn color_segment_editable_visible_regions_from_rgba(
     width: u32,
     height: u32,
     color_tolerance: u8,
+    contour_simplification_tolerance: Option<f64>,
 ) -> BaselineVectorization {
     let seeds = dominant_opaque_color_seeds(raw);
     if seeds.is_empty() {
@@ -2279,7 +2293,12 @@ fn color_segment_editable_visible_regions_from_rgba(
             continue;
         }
 
-        let paths = trace_mask_to_svg_paths(&mask, width, height);
+        let paths = trace_mask_to_svg_paths_with_simplification(
+            &mask,
+            width,
+            height,
+            contour_simplification_tolerance,
+        );
         if paths.is_empty() {
             continue;
         }
@@ -2319,7 +2338,7 @@ fn visible_remainder_occlusion_fallback_from_rgba(
     confidence: f64,
 ) -> BaselineVectorization {
     let mut fallback =
-        color_segment_editable_visible_regions_from_rgba(raw, width, height, color_tolerance);
+        color_segment_editable_visible_regions_from_rgba(raw, width, height, color_tolerance, None);
     fallback.scene_graph.scene_id = "visible_remainder_occlusion_fallback".to_owned();
     fallback.scene_graph.metadata.insert(
         "amodal_reconstruction".to_owned(),
@@ -10495,12 +10514,26 @@ pub struct TracedPath {
 }
 
 pub fn trace_mask_to_svg_paths(mask: &[u8], width: u32, height: u32) -> Vec<TracedPath> {
+    trace_mask_to_svg_paths_with_simplification(mask, width, height, None)
+}
+
+fn trace_mask_to_svg_paths_with_simplification(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    simplification_tolerance: Option<f64>,
+) -> Vec<TracedPath> {
     debug_assert_eq!(mask.len(), (width * height) as usize);
     trace_mask_to_point_loops(mask, width, height)
         .into_iter()
         .filter(|points| points.len() >= 3)
         .map(|points| {
-            let simplified = simplify_collinear(points);
+            let collinear_simplified = simplify_collinear(points);
+            let simplified = simplification_tolerance
+                .filter(|tolerance| *tolerance > 0.0)
+                .map(|tolerance| simplify_polygon(collinear_simplified.clone(), tolerance))
+                .filter(|simplified| simplified.len() >= 3)
+                .unwrap_or(collinear_simplified);
             TracedPath {
                 data: points_to_svg_path(&simplified),
                 node_count: simplified.len() as u32,
@@ -10957,7 +10990,7 @@ mod tests {
         let raw = vec![
             31, 111, 235, 255, 31, 111, 235, 255, 215, 58, 73, 255, 215, 58, 73, 255,
         ];
-        let vectorization = color_segment_editable_from_rgba(&raw, 4, 1, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, 4, 1, 0, None);
         assert_eq!(vectorization.path_count, 2);
         assert_eq!(vectorization.node_count, 8);
         assert_eq!(
@@ -11014,7 +11047,7 @@ mod tests {
         ];
         let raw = icon_wordmark_rgba(width, height, icon, &word_rects);
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
 
         assert_eq!(vectorization.path_count, 5);
         assert_eq!(vectorization.node_count, 20);
@@ -11121,7 +11154,7 @@ mod tests {
             }
         }
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
 
         assert_eq!(vectorization.path_count, 5);
         assert!(
@@ -11250,7 +11283,7 @@ mod tests {
             }
         }
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
 
         assert_eq!(vectorization.path_count, 7);
         assert!(
@@ -11389,7 +11422,7 @@ mod tests {
             }
         }
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
 
         assert_eq!(vectorization.path_count, 8);
         let lettering_groups = vectorization
@@ -11541,7 +11574,7 @@ mod tests {
             }
         }
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
 
         assert_eq!(vectorization.path_count, 9);
         assert_eq!(
@@ -11687,7 +11720,7 @@ mod tests {
             }
         }
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
 
         assert_eq!(vectorization.path_count, 8);
         let lettering_group = vectorization
@@ -11795,7 +11828,7 @@ mod tests {
             }
         }
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
 
         assert_eq!(vectorization.path_count, 6);
         let lettering_group = vectorization
@@ -11907,7 +11940,7 @@ mod tests {
             }
         }
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
 
         assert_eq!(vectorization.path_count, 7);
         let lettering_group = vectorization
@@ -12018,7 +12051,7 @@ mod tests {
             }
         }
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
 
         assert_eq!(vectorization.path_count, 7);
         let lettering_group = vectorization
@@ -12116,7 +12149,7 @@ mod tests {
             }
         }
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
 
         assert_eq!(vectorization.path_count, 5);
         let lettering_group = vectorization
@@ -12217,7 +12250,7 @@ mod tests {
             }
         }
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
 
         assert_eq!(vectorization.path_count, 5);
         assert_eq!(vectorization.node_count, 29);
@@ -12356,7 +12389,7 @@ mod tests {
             }
         }
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
 
         assert_eq!(vectorization.path_count, 8);
         let lettering_groups = vectorization
@@ -12981,7 +13014,7 @@ mod tests {
         assert_eq!(overlay.foreground_ellipse, occluder);
         assert!(overlay.confidence > 0.99);
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
         assert_eq!(
             vectorization.scene_graph.scene_id,
             "editable_circle_with_foreground_circle_layer"
@@ -13039,7 +13072,7 @@ mod tests {
         assert_eq!(overlay.foreground_ellipse, occluder);
         assert!(overlay.confidence > 0.98);
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
         assert_eq!(
             vectorization.scene_graph.scene_id,
             "editable_circle_with_foreground_ellipse_layer"
@@ -13111,7 +13144,7 @@ mod tests {
             assert_eq!(overlay.foreground_ellipse, occluder);
             assert!(overlay.confidence > 0.91);
 
-            let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+            let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
             assert_eq!(vectorization.scene_graph.scene_id, expected_scene_id);
             assert_eq!(vectorization.path_count, 2);
             assert_eq!(vectorization.node_count, 8);
@@ -13153,7 +13186,7 @@ mod tests {
         );
 
         assert!(detect_circle_behind_circle_occlusion(&raw, width, height, 0).is_none());
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
         assert_eq!(
             vectorization.scene_graph.scene_id,
             "editable_circle_with_foreground_circle_layer"
@@ -15472,6 +15505,7 @@ mod tests {
             VectorizeOptions {
                 background: Some([255, 255, 255]),
                 color_tolerance: 8,
+                ..VectorizeOptions::default()
             },
         );
 
@@ -15499,6 +15533,7 @@ mod tests {
             VectorizeOptions {
                 background: Some([15, 23, 42]),
                 color_tolerance: 8,
+                ..VectorizeOptions::default()
             },
         );
 
@@ -15516,6 +15551,32 @@ mod tests {
         let mask = vec![0, 0, 0, 0];
         let paths = trace_mask_to_svg_paths(&mask, 2, 2);
         assert!(paths.is_empty());
+    }
+
+    #[test]
+    fn optional_contour_simplification_reduces_stair_step_nodes() {
+        let width = 24;
+        let height = 24;
+        let mut mask = vec![0; (width * height) as usize];
+        for y in 4..20 {
+            for x in 4..=(4 + y / 2) {
+                mask[(y * width + x) as usize] = 255;
+            }
+        }
+
+        let faithful_nodes = trace_mask_to_svg_paths(&mask, width, height)
+            .iter()
+            .map(|path| path.node_count)
+            .sum::<u32>();
+        let simplified_nodes =
+            trace_mask_to_svg_paths_with_simplification(&mask, width, height, Some(0.5))
+                .iter()
+                .map(|path| path.node_count)
+                .sum::<u32>();
+
+        assert!(faithful_nodes > 0);
+        assert!(simplified_nodes > 0);
+        assert!(simplified_nodes < faithful_nodes);
     }
 
     #[test]
@@ -16928,7 +16989,7 @@ mod tests {
         assert_eq!(overlay.foreground_fill, foreground_fill);
         assert!(overlay.confidence > 0.9);
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
         assert_eq!(
             vectorization.scene_graph.scene_id,
             "editable_rectangle_with_foreground_circle_layer"
@@ -16989,7 +17050,7 @@ mod tests {
         assert!((overlay.foreground_ellipse.ry - ellipse.ry).abs() <= 1.0);
         assert!(overlay.confidence > 0.9);
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
         assert_eq!(
             vectorization.scene_graph.scene_id,
             "editable_rectangle_with_foreground_ellipse_layer"
@@ -17050,7 +17111,7 @@ mod tests {
         assert!((overlay.foreground_ellipse.rx - foreground_circle.rx).abs() <= 1.0);
         assert!(overlay.confidence > 0.9);
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
         assert_eq!(
             vectorization.scene_graph.scene_id,
             "editable_ellipse_with_foreground_circle_layer"
@@ -17116,7 +17177,7 @@ mod tests {
         assert!((overlay.foreground_ellipse.ry - foreground_ellipse.ry).abs() <= 1.0);
         assert!(overlay.confidence > 0.9);
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
         assert_eq!(
             vectorization.scene_graph.scene_id,
             "editable_ellipse_with_foreground_ellipse_layer"
@@ -17172,7 +17233,7 @@ mod tests {
         assert!((overlay.base_ellipse.ry - base_ellipse.ry).abs() <= 1.0);
         assert!(overlay.confidence > 0.9);
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
         assert_eq!(
             vectorization.scene_graph.scene_id,
             "editable_ellipse_with_foreground_rectangle_layer"
@@ -17228,7 +17289,7 @@ mod tests {
         assert!((overlay.base_ellipse.ry - base_ellipse.ry).abs() <= 1.0);
         assert!(overlay.confidence > 0.9);
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
         assert_eq!(
             vectorization.scene_graph.scene_id,
             "editable_ellipse_with_foreground_polygon_layer"
@@ -17289,7 +17350,7 @@ mod tests {
         assert!((overlay.base_ellipse.rx - base_circle.rx).abs() <= 1.0);
         assert!((overlay.base_ellipse.ry - base_circle.ry).abs() <= 1.0);
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
         assert_eq!(
             vectorization.scene_graph.scene_id,
             "editable_circle_with_foreground_ellipse_layer"
@@ -17337,7 +17398,7 @@ mod tests {
         assert!((overlay.base_ellipse.rx - base_circle.rx).abs() <= 1.0);
         assert!((overlay.base_ellipse.ry - base_circle.ry).abs() <= 1.0);
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
         assert_eq!(
             vectorization.scene_graph.scene_id,
             "editable_circle_with_foreground_rectangle_layer"
@@ -17386,7 +17447,7 @@ mod tests {
         assert_eq!(overlay.foreground_polygon.len(), 3);
         assert!(overlay.confidence > 0.9);
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
         assert_eq!(
             vectorization.scene_graph.scene_id,
             "editable_circle_with_foreground_polygon_layer"
@@ -17439,7 +17500,7 @@ mod tests {
         assert_eq!(overlay.foreground_fill, foreground_fill);
         assert!(overlay.confidence > 0.99);
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
         assert_eq!(
             vectorization.scene_graph.scene_id,
             "editable_rectangle_with_foreground_rectangle_layer"
@@ -17505,7 +17566,7 @@ mod tests {
         assert_eq!(overlay.foreground_fill, foreground_fill);
         assert!(overlay.confidence > 0.99);
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
         assert_eq!(
             vectorization.scene_graph.scene_id,
             "editable_rectangle_with_foreground_polygon_layer"
@@ -17568,7 +17629,7 @@ mod tests {
         assert_eq!(overlay.foreground_fill, foreground_fill);
         assert!(overlay.confidence > 0.99);
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
         assert_eq!(
             vectorization.scene_graph.scene_id,
             "editable_rectangle_with_foreground_polygon_layer"
@@ -17620,7 +17681,7 @@ mod tests {
         assert_eq!(overlay.foreground_fill, foreground_fill);
         assert!(overlay.confidence > 0.99);
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
         assert_eq!(
             vectorization.scene_graph.scene_id,
             "editable_rectangle_with_foreground_polygon_layer"
@@ -17672,7 +17733,7 @@ mod tests {
         assert_eq!(overlay.foreground_fill, foreground_fill);
         assert!(overlay.confidence > 0.99);
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
         assert_eq!(
             vectorization.scene_graph.scene_id,
             "editable_rectangle_with_foreground_polygon_layer"
@@ -17728,7 +17789,7 @@ mod tests {
         assert_eq!(overlay.foreground_fill, foreground_fill);
         assert!(overlay.confidence > 0.99);
 
-        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
         assert_eq!(
             vectorization.scene_graph.scene_id,
             "editable_rectangle_with_foreground_polygon_layer"

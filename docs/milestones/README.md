@@ -21,11 +21,11 @@ evidence stays in [Implementation Progress](../implementation-progress.md).
 | Done | M0 | Runnable Rust workspace, CLI skeleton, schemas, runtime contracts, and CI smoke. |
 | Done | M1 | 215 committed Golden fixtures, fixture drift checks, evaluation reports, and a seeded qualitative gate contract. |
 | Done | M2 | Raster evidence, palette/background handling, overlays, correction logs, and library-internal logo normalization. |
-| Done | M3 | Deterministic editable SVG export, SceneGraph/RegionGraph output, compatibility gates, and generated-logo smoke. |
+| Done | M3 | Deterministic editable SVG export, SceneGraph/RegionGraph output, compatibility gates, and generated-logo smoke with normalized contour simplification. |
 | Done | M4 | Seeded topology, cutout, occlusion, same-color, export-equivalence, and layer-order evidence. |
 | Done | M5 | Stroke seeds, repetition evidence, pseudo-lettering, icon/wordmark, mixed icon-wordmark, counter-rich icon-wordmark, multicolor icon-wordmark, icon curved-wordmark, multicolor wordmark, tricolor wordmark, accent wordmark, multi-accent wordmark, mixed-accent wordmark, contrast wordmark, variable-spacing wordmark, rounded-counter wordmark, slot-counter wordmark, stacked wordmark, curved, mixed, slanted, and tapered logotype groups. |
 | Done | M6 | Structured AI proposal boundary and deterministic ablation reporting, with real models disabled by default. |
-| Done | M7 | Degradation fixtures, generated-logo robustness smoke, narrow material handling, deterministic mode, and review reports. |
+| Done | M7 | Degradation fixtures, generated-logo robustness and efficiency smoke, narrow material handling, deterministic mode, and review reports. |
 | Todo | M1 | Curated qualitative samples with explicit source/license/permission provenance. |
 | Todo | M4 | Deeper layer policies, amodal breadth, latent gaps, and blocking same-color export decisions. |
 | Todo | M5 | Broader synthetic wordmark/logotype variation before any OCR or live-text claims. |

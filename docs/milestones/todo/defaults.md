@@ -10,6 +10,8 @@ Status: Planning guardrails
 - Do not hard-code an eight-color target for logo normalization.
 - Do not downscale arbitrary high-resolution logo inputs unless a configured
   performance limit requires it.
+- Prefer conservative, gate-backed contour simplification for logo-normalized
+  anti-aliased boundaries before adding heavier preprocessing.
 - Keep original rasters available for diagnostics even when normalized rasters
   drive strict gates.
 - Prefer small cohesive fixture/mechanism batches with full drift, smoke, docs,

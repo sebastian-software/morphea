@@ -923,6 +923,7 @@ fn compare_baseline_vectorization(
         crate::vectorize::VectorizeOptions {
             background,
             color_tolerance: 8,
+            ..crate::vectorize::VectorizeOptions::default()
         },
     )
     .map_err(|err| FixtureError::Render(err.to_string()))?;

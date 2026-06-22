@@ -15,6 +15,7 @@ the state-sorted companion to the long-form
 | M1 | [Fixtures and Evaluation](m1-fixtures-evaluation.md) | 215 Golden fixture bundles, drift checks, evaluation output, and qualitative-gate contract are seeded. |
 | M2 | [Raster Evidence and Logo Normalization](m2-raster-evidence.md) | Raster analysis, palette/background handling, overlays, and Rust-core logo normalization are implemented. |
 | M3 | [Baseline Vectorization and Logo Smoke](m3-vectorization-logo-smoke.md) | Deterministic SVG export, SceneGraph/RegionGraph reports, compatibility gates, and generated-logo smoke exist. |
+| M3/M7 | [Generated-Logo Contour Efficiency](m3-logo-contour-efficiency.md) | Logo-normalized vectorization uses conservative contour simplification and gates the generated-logo corpus under an 8k node budget. |
 | M4 | [Topology and Layer Seeds](m4-topology-layer-seeds.md) | Topology, cutout, occlusion, same-color, export-equivalence, and layer-order seed cases are gated. |
 | M5 | [Strokes, Repetition, and Lettering Seeds](m5-lettering-logotype-seeds.md) | Stroke, repetition, pseudo-lettering, icon/wordmark, curved, mixed, slanted, tapered, mixed icon-wordmark, counter-rich icon-wordmark, multicolor icon-wordmark, icon curved-wordmark, multicolor wordmark, tricolor wordmark, accent wordmark, multi-accent wordmark, mixed-accent wordmark, contrast wordmark, variable-spacing wordmark, rounded-counter wordmark, slot-counter wordmark, and stacked wordmark groups are seeded. |
 | M5 | [Slot-Counter Wordmark](m5-slot-counter-wordmark.md) | The latest synthetic logotype slice validates two line-like counters inside one editable mixed-component wordmark group. |
@@ -32,16 +33,15 @@ the state-sorted companion to the long-form
 
 ## Latest Done Slice
 
-The latest validated slice adds the slot-counter wordmark gate. See
-[Slot-Counter Wordmark](m5-slot-counter-wordmark.md) for the small standalone
-record.
+The latest validated slice tightens generated-logo vectorization efficiency.
+See [Generated-Logo Contour Efficiency](m3-logo-contour-efficiency.md) for the
+small standalone record.
 
-- `logotype-sora-craft-slot-counter-wordmark` brings the Golden fixture corpus to 215
-  committed fixture bundles.
-- A fictional craft-style logotype now gates one editable mixed-component
-  `lettering_like_group`.
-- The recovered wordmark keeps two line-like slot counters as `compound_path`
-  nodes with `negative_shape_hint = "line"` while preserving `ocr_text: null`.
+- Logo-normalized vectorization applies conservative 0.5px contour
+  simplification inside the Rust path.
+- `vectorize logo-smoke` now defaults to `max_node_count = 8000`.
+- The current 10-logo corpus passes with observed maximum `node_count = 7876`
+  and `path_count = 13`.
 
 ## Promotion Rule
 

@@ -14,7 +14,8 @@ Status: Open near-term work
 - Add generated or authored fictional wordmark fixtures with broader
   stroke-contrast-like glyph geometry, further materially different counters
   beyond circle, rounded-rectangle, and line-like slots, additional
-  curved/tapered components, and generated fictional logo batches.
+  curved/tapered components, and further generated fictional logo batches only
+  when they expose a new grouping or vectorization failure mode.
 - Gate recovery as `lettering_like_group` or wordmark grouping while preserving
   primitive geometry.
 
@@ -29,8 +30,9 @@ Status: Open near-term work
 - Add accent/dot wordmark variants only when they introduce a materially new
   marker shape, placement, or grouping failure mode beyond the current single-,
   multi-, and mixed-accent seeds.
-- Add a generated fictional logo batch once the authored synthetic cases cover
-  enough primitive families to make failures easy to diagnose.
+- Add another generated fictional logo batch only after the current bank,
+  trades, and salon corpus reveals a concrete gap or a new visual family needs
+  coverage.
 - Add further icon/wordmark separation only when it introduces a new failure
   mode beyond the current segmented, mixed, counter-rich, multicolor, and
   curved-wordmark icon cases.
