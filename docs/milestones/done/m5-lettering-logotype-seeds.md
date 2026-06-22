@@ -15,6 +15,8 @@ Status: Seeded
   rounded/ellipse components, tapered geometry, and nonuniform spacing.
 - Multicolor icon/wordmark separation into one `icon_group` and two
   independent mixed-component wordmark color groups.
+- Icon plus curved-wordmark separation into one `icon_group` and one editable
+  `lettering_like_group` with `lettering_group_kind = "curved_logotype"`.
 - Multicolor wordmark separation into two independent mixed-component
   `lettering_like_group`s, each preserving editable primitive geometry.
 - Tricolor wordmark separation into three independent mixed-component
@@ -46,12 +48,12 @@ Status: Seeded
 
 ## Current Synthetic Logo Corpus
 
-Twenty synthetic logo/logotype Golden fixtures are gated: two segment logotypes,
-five icon/wordmark logos, one multicolor wordmark, one tricolor wordmark, one
-contrast wordmark, one variable-spacing wordmark, one rounded-counter wordmark,
-one stacked wordmark, one accent wordmark, one multi-accent wordmark, one
-mixed-accent wordmark, one curved wordmark, one mixed-component wordmark, one
-slanted wordmark, and one tapered wordmark.
+Twenty-one synthetic logo/logotype Golden fixtures are gated: two segment
+logotypes, six icon/wordmark logos, one multicolor wordmark, one tricolor
+wordmark, one contrast wordmark, one variable-spacing wordmark, one
+rounded-counter wordmark, one stacked wordmark, one accent wordmark, one
+multi-accent wordmark, one mixed-accent wordmark, one curved wordmark, one
+mixed-component wordmark, one slanted wordmark, and one tapered wordmark.
 
 ## Still Not Claimed
 

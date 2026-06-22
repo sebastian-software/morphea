@@ -9,12 +9,11 @@ Status: Open near-term work
   tapered, counter-rich icon/wordmark, multicolor icon/wordmark, multicolor
   wordmark, tricolor wordmark, accent wordmark, multi-accent wordmark,
   mixed-accent wordmark, contrast wordmark, variable-spacing wordmark,
-  rounded-counter wordmark, and stacked wordmark logotypes toward broader
-  synthetic wordmark variation.
+  rounded-counter wordmark, stacked wordmark, and icon curved-wordmark logotypes
+  toward broader synthetic wordmark variation.
 - Add generated or authored fictional wordmark fixtures with broader
   stroke-contrast-like glyph geometry, materially different counters,
-  additional curved/tapered components, icon/wordmark separation, and generated
-  fictional logo batches.
+  additional curved/tapered components, and generated fictional logo batches.
 - Gate recovery as `lettering_like_group` or wordmark grouping while preserving
   primitive geometry.
 
@@ -31,6 +30,9 @@ Status: Open near-term work
   multi-, and mixed-accent seeds.
 - Add a generated fictional logo batch once the authored synthetic cases cover
   enough primitive families to make failures easy to diagnose.
+- Add further icon/wordmark separation only when it introduces a new failure
+  mode beyond the current segmented, mixed, counter-rich, multicolor, and
+  curved-wordmark icon cases.
 
 ## Acceptance Bar
 
