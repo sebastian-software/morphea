@@ -10,13 +10,13 @@ Status: Open near-term work
   wordmark, tricolor wordmark, accent wordmark, multi-accent wordmark,
   mixed-accent wordmark, contrast wordmark, variable-spacing wordmark,
   rounded-counter wordmark, polygon-counter wordmark, ellipse-counter wordmark,
-  mixed-counter wordmark, lobe-bridge wordmark,
+  mixed-counter wordmark, cross-counter wordmark, lobe-bridge wordmark,
   slot-counter wordmark, stacked wordmark, and icon curved-wordmark logotypes toward broader
   synthetic wordmark variation.
 - Add generated or authored fictional wordmark fixtures with broader
   stroke-contrast-like glyph geometry, further materially different counters
   beyond circle, rounded-rectangle, polygon, ellipse, mixed rectangle/ellipse,
-  and line-like slots, additional
+  cross, and line-like slots, additional
   curved/tapered components, and further generated fictional logo batches only
   when they expose a new grouping or vectorization failure mode.
 - Gate recovery as `lettering_like_group` or wordmark grouping while preserving
@@ -32,7 +32,7 @@ Status: Open near-term work
 - Add a craft or service wordmark only when it introduces a new spacing,
   primitive-family, or grouping failure mode beyond the current contrast and
   variable-spacing, rounded-counter, polygon-counter, ellipse-counter,
-  mixed-counter, lobe-bridge, slot-counter, and stacked
+  mixed-counter, cross-counter, lobe-bridge, slot-counter, and stacked
   wordmark seeds.
 - Add broader multicolor wordmark variants only when they introduce a new
   primitive-family, icon separation, or spacing failure mode beyond the current

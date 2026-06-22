@@ -8258,6 +8258,7 @@ fn lettering_group_metadata_matches(expected: &GroupTruth, recovered: &SceneGrou
         }
     }
     for (expected_key, recovered_key) in [
+        ("expected_cross_counter_count", "cross_counter_count"),
         ("expected_ellipse_counter_count", "ellipse_counter_count"),
         ("expected_mixed_counter_count", "mixed_counter_count"),
         ("expected_polygon_counter_count", "polygon_counter_count"),
@@ -13230,6 +13231,10 @@ mod tests {
                     "expected_mixed_counter_count".to_owned(),
                     serde_json::json!(1),
                 ),
+                (
+                    "expected_cross_counter_count".to_owned(),
+                    serde_json::json!(1),
+                ),
             ]
             .into_iter()
             .collect(),
@@ -13247,6 +13252,7 @@ mod tests {
                     serde_json::json!("mixed_component_logotype"),
                 ),
                 ("nonuniform_spacing".to_owned(), serde_json::json!(false)),
+                ("cross_counter_count".to_owned(), serde_json::json!(1)),
                 ("ellipse_counter_count".to_owned(), serde_json::json!(1)),
                 ("mixed_counter_count".to_owned(), serde_json::json!(1)),
             ]
@@ -13269,6 +13275,7 @@ mod tests {
                     serde_json::json!("mixed_component_logotype"),
                 ),
                 ("nonuniform_spacing".to_owned(), serde_json::json!(true)),
+                ("cross_counter_count".to_owned(), serde_json::json!(1)),
                 ("ellipse_counter_count".to_owned(), serde_json::json!(0)),
                 ("mixed_counter_count".to_owned(), serde_json::json!(1)),
             ]
@@ -13291,6 +13298,7 @@ mod tests {
                     serde_json::json!("mixed_component_logotype"),
                 ),
                 ("nonuniform_spacing".to_owned(), serde_json::json!(true)),
+                ("cross_counter_count".to_owned(), serde_json::json!(1)),
                 ("ellipse_counter_count".to_owned(), serde_json::json!(1)),
                 ("mixed_counter_count".to_owned(), serde_json::json!(0)),
             ]
@@ -13299,6 +13307,52 @@ mod tests {
         }];
 
         assert_eq!(lettering_group_recovery(&expected, &recovered), 0.0);
+
+        let recovered = vec![SceneGroup {
+            group_id: "recovered".to_owned(),
+            children: vec!["node_000".to_owned(), "node_001".to_owned()],
+            metadata: [
+                (
+                    "relationship".to_owned(),
+                    serde_json::json!("lettering_like_group"),
+                ),
+                (
+                    "lettering_group_kind".to_owned(),
+                    serde_json::json!("mixed_component_logotype"),
+                ),
+                ("nonuniform_spacing".to_owned(), serde_json::json!(true)),
+                ("cross_counter_count".to_owned(), serde_json::json!(0)),
+                ("ellipse_counter_count".to_owned(), serde_json::json!(1)),
+                ("mixed_counter_count".to_owned(), serde_json::json!(1)),
+            ]
+            .into_iter()
+            .collect(),
+        }];
+
+        assert_eq!(lettering_group_recovery(&expected, &recovered), 0.0);
+
+        let recovered = vec![SceneGroup {
+            group_id: "recovered".to_owned(),
+            children: vec!["node_000".to_owned(), "node_001".to_owned()],
+            metadata: [
+                (
+                    "relationship".to_owned(),
+                    serde_json::json!("lettering_like_group"),
+                ),
+                (
+                    "lettering_group_kind".to_owned(),
+                    serde_json::json!("mixed_component_logotype"),
+                ),
+                ("nonuniform_spacing".to_owned(), serde_json::json!(true)),
+                ("cross_counter_count".to_owned(), serde_json::json!(1)),
+                ("ellipse_counter_count".to_owned(), serde_json::json!(1)),
+                ("mixed_counter_count".to_owned(), serde_json::json!(1)),
+            ]
+            .into_iter()
+            .collect(),
+        }];
+
+        assert_eq!(lettering_group_recovery(&expected, &recovered), 1.0);
     }
 
     #[test]

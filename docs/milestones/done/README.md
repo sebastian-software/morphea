@@ -14,11 +14,11 @@ the state-sorted companion to the long-form
 | Area | Document | Current done state |
 | --- | --- | --- |
 | M0 | [Repository and Runtime Foundation](m0-foundation.md) | Workspace, CLI, schemas, runtime contracts, and CI smoke exist. |
-| M1 | [Fixtures and Evaluation](m1-fixtures-evaluation.md) | 219 Golden fixture bundles, drift checks, evaluation output, and qualitative-gate contract are seeded. |
+| M1 | [Fixtures and Evaluation](m1-fixtures-evaluation.md) | 220 Golden fixture bundles, drift checks, evaluation output, and qualitative-gate contract are seeded. |
 | M2 | [Raster Evidence and Logo Normalization](m2-raster-evidence.md) | Raster analysis, palette/background handling, overlays, and Rust-core logo normalization are implemented. |
 | M3 | [Baseline Vectorization and Logo Smoke](m3-vectorization-logo-smoke.md) | Deterministic SVG export, SceneGraph/RegionGraph reports, compatibility gates, and generated-logo smoke exist. |
 | M4 | [Topology and Layer Seeds](m4-topology-layer-seeds.md) | Topology, cutout, occlusion, same-color, export-equivalence, and layer-order seed cases are gated. |
-| M5 | [Strokes, Repetition, and Lettering Seeds](m5-lettering-logotype-seeds.md) | Stroke, repetition, pseudo-lettering, icon/wordmark, curved, mixed, slanted, tapered, mixed icon-wordmark, counter-rich icon-wordmark, multicolor icon-wordmark, icon curved-wordmark, multicolor wordmark, tricolor wordmark, accent wordmark, multi-accent wordmark, mixed-accent wordmark, contrast wordmark, variable-spacing wordmark, rounded-counter wordmark, polygon-counter wordmark, ellipse-counter wordmark, mixed-counter wordmark, lobe-bridge wordmark, slot-counter wordmark, and stacked wordmark groups are seeded. |
+| M5 | [Strokes, Repetition, and Lettering Seeds](m5-lettering-logotype-seeds.md) | Stroke, repetition, pseudo-lettering, icon/wordmark, curved, mixed, slanted, tapered, mixed icon-wordmark, counter-rich icon-wordmark, multicolor icon-wordmark, icon curved-wordmark, multicolor wordmark, tricolor wordmark, accent wordmark, multi-accent wordmark, mixed-accent wordmark, contrast wordmark, variable-spacing wordmark, rounded-counter wordmark, polygon-counter wordmark, ellipse-counter wordmark, mixed-counter wordmark, cross-counter wordmark, lobe-bridge wordmark, slot-counter wordmark, and stacked wordmark groups are seeded. |
 | M6 | [AI Proposal Boundary](m6-ai-proposal-boundary.md) | Structured proposal boundary and deterministic ablation reporting exist, with real models disabled by default. |
 | M7 | [Robustness, Materials, and Product Surface Seeds](m7-robustness-product-seeds.md) | Degradation, generated-logo robustness, narrow material handling, deterministic mode, and review reports are seeded. |
 
@@ -35,7 +35,8 @@ the state-sorted companion to the long-form
 
 | Area | Document | Current done state |
 | --- | --- | --- |
-| M5 | [Mixed-Counter Wordmark](m5-mixed-counter-wordmark.md) | The latest synthetic logotype slice validates rectangle plus ellipse counters inside one editable mixed-component wordmark glyph. |
+| M5 | [Cross-Counter Wordmark](m5-cross-counter-wordmark.md) | The latest synthetic logotype slice validates a cross-shaped counter inside one editable mixed-component wordmark glyph. |
+| M5 | [Mixed-Counter Wordmark](m5-mixed-counter-wordmark.md) | A synthetic logotype slice validates rectangle plus ellipse counters inside one editable mixed-component wordmark glyph. |
 | M5 | [Ellipse-Counter Wordmark](m5-ellipse-counter-wordmark.md) | The latest synthetic logotype slice validates an oval counter inside one editable mixed-component wordmark group. |
 | M5 | [Lobe-Bridge Wordmark](m5-lobe-bridge-wordmark.md) | A synthetic logotype slice validates a stroke-contrast-like lobe/bridge glyph inside an editable mixed-component wordmark group. |
 | M5 | [Polygon-Counter Wordmark](m5-polygon-counter-wordmark.md) | A synthetic logotype slice validates a diamond-like polygonal counter inside an editable mixed-component wordmark group. |
@@ -52,14 +53,14 @@ the state-sorted companion to the long-form
 
 ## Current High-Water Mark
 
-The latest validated slice in this inventory is mixed-counter wordmark recovery.
-See [Mixed-Counter Wordmark](m5-mixed-counter-wordmark.md) for the standalone
+The latest validated slice in this inventory is cross-counter wordmark recovery.
+See [Cross-Counter Wordmark](m5-cross-counter-wordmark.md) for the standalone
 record.
 
-- The Golden corpus now has 219 fixture bundles.
-- `logotype-nova-craft-mixed-counter-wordmark` gates a fictional wordmark glyph
-  with both rectangular and elliptical counters.
-- The recovered compound path carries `negative_shape_hint = "mixed"`.
+- The Golden corpus now has 220 fixture bundles.
+- `logotype-karo-craft-cross-counter-wordmark` gates a fictional wordmark glyph
+  with a cross-shaped counter.
+- The recovered compound path carries `negative_shape_hint = "cross"`.
 - Lettering groups keep `ocr_text: null`.
 
 ## Promotion Rule
