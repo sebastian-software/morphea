@@ -4030,6 +4030,7 @@ struct LogoStructureRecord {
     path_only: bool,
     has_lettering_group: bool,
     has_icon_group: bool,
+    has_logo_path_segment_group: bool,
     node_kind_counts: BTreeMap<String, usize>,
     group_relationship_counts: BTreeMap<String, usize>,
 }
@@ -4073,6 +4074,7 @@ fn logo_structure_record_from_scene(
     let path_only = node_count > 0 && generic_path_node_count == node_count && group_count == 0;
     let has_lettering_group = group_relationship_counts.contains_key("lettering_like_group");
     let has_icon_group = group_relationship_counts.contains_key("icon_group");
+    let has_logo_path_segment_group = group_relationship_counts.contains_key("logo_path_segments");
     let summary = serde_json::json!({
         "case_id": case_id,
         "node_count": node_count,
@@ -4085,6 +4087,7 @@ fn logo_structure_record_from_scene(
         "has_structural_groups": group_count > 0,
         "has_lettering_group": has_lettering_group,
         "has_icon_group": has_icon_group,
+        "has_logo_path_segment_group": has_logo_path_segment_group,
         "node_kinds": summarize_usize_counts(node_kind_counts.clone()),
         "group_relationships": summarize_usize_counts(group_relationship_counts.clone()),
     });
@@ -4098,6 +4101,7 @@ fn logo_structure_record_from_scene(
         path_only,
         has_lettering_group,
         has_icon_group,
+        has_logo_path_segment_group,
         node_kind_counts,
         group_relationship_counts,
     }
@@ -4116,6 +4120,7 @@ fn logo_structure_summary(records: &[LogoStructureRecord]) -> serde_json::Value 
     let mut cases_with_groups_count = 0usize;
     let mut cases_with_lettering_groups_count = 0usize;
     let mut cases_with_icon_groups_count = 0usize;
+    let mut cases_with_logo_path_segment_groups_count = 0usize;
 
     for record in records {
         total_node_count += record.node_count;
@@ -4129,6 +4134,8 @@ fn logo_structure_summary(records: &[LogoStructureRecord]) -> serde_json::Value 
         cases_with_groups_count += usize::from(record.group_count > 0);
         cases_with_lettering_groups_count += usize::from(record.has_lettering_group);
         cases_with_icon_groups_count += usize::from(record.has_icon_group);
+        cases_with_logo_path_segment_groups_count +=
+            usize::from(record.has_logo_path_segment_group);
 
         for (kind, count) in &record.node_kind_counts {
             *node_kind_counts.entry(kind.clone()).or_default() += count;
@@ -4147,6 +4154,7 @@ fn logo_structure_summary(records: &[LogoStructureRecord]) -> serde_json::Value 
         "cases_with_groups_count": cases_with_groups_count,
         "cases_with_lettering_groups_count": cases_with_lettering_groups_count,
         "cases_with_icon_groups_count": cases_with_icon_groups_count,
+        "cases_with_logo_path_segment_groups_count": cases_with_logo_path_segment_groups_count,
         "total_node_count": total_node_count,
         "total_generic_path_node_count": total_generic_path_node_count,
         "total_primitive_node_count": total_primitive_node_count,
@@ -9954,22 +9962,36 @@ mod tests {
                 "lettering_like_group",
             )],
         );
+        let logo_segments = logo_structure_record_from_scene(
+            "logo-segments",
+            &[
+                test_scene_node("node_000", "path", Some("group_000")),
+                test_scene_node("node_001", "path", Some("group_000")),
+            ],
+            &[test_scene_group(
+                "group_000",
+                vec!["node_000", "node_001"],
+                "logo_path_segments",
+            )],
+        );
 
         assert_eq!(path_only.summary["path_only"], true);
         assert_eq!(grouped.summary["path_only"], false);
         assert_eq!(grouped.summary["has_lettering_group"], true);
         assert_eq!(grouped.summary["primitive_node_count"], 2);
+        assert_eq!(logo_segments.summary["has_logo_path_segment_group"], true);
 
-        let summary = logo_structure_summary(&[path_only, grouped]);
-        assert_eq!(summary["case_count"], 2);
+        let summary = logo_structure_summary(&[path_only, grouped, logo_segments]);
+        assert_eq!(summary["case_count"], 3);
         assert_eq!(summary["path_only_case_count"], 1);
         assert_eq!(summary["cases_with_primitives_count"], 1);
-        assert_eq!(summary["cases_with_groups_count"], 1);
+        assert_eq!(summary["cases_with_groups_count"], 2);
         assert_eq!(summary["cases_with_lettering_groups_count"], 1);
-        assert_eq!(summary["total_generic_path_node_count"], 2);
+        assert_eq!(summary["cases_with_logo_path_segment_groups_count"], 1);
+        assert_eq!(summary["total_generic_path_node_count"], 4);
         assert_eq!(summary["total_primitive_node_count"], 2);
-        assert_eq!(summary["generic_path_node_ratio"], 0.5);
-        assert_eq!(summary["primitive_node_ratio"], 0.5);
+        assert_eq!(summary["generic_path_node_ratio"], 4.0 / 6.0);
+        assert_eq!(summary["primitive_node_ratio"], 2.0 / 6.0);
     }
 
     #[test]

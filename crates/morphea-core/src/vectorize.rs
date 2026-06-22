@@ -2311,10 +2311,17 @@ fn color_segment_editable_visible_regions_from_rgba(
             r#"<path d="{path_data}" fill="{}" fill-rule="evenodd"/>"#,
             rgba_to_css(seed)
         ));
-        nodes.push(scene_node(&format!("node_{node_index:03}"), "path"));
+        let node_id = format!("node_{node_index:03}");
+        let mut node = scene_node(&node_id, "path");
+        annotate_path_segment_mask_metadata(&mut node, &mask, width, height);
+        nodes.push(node);
         node_index += 1;
         path_count += 1;
         node_count += paths.iter().map(|path| path.node_count).sum::<u32>();
+    }
+
+    if contour_simplification_tolerance.is_some() {
+        annotate_logo_path_segment_groups(&mut nodes, &mut groups, width, height);
     }
 
     let mut svg = format!(
@@ -5959,6 +5966,109 @@ fn scene_node_with_metadata<const N: usize>(
             .map(|(key, value)| (key.to_owned(), value))
             .collect(),
     }
+}
+
+fn annotate_path_segment_mask_metadata(node: &mut SceneNode, mask: &[u8], width: u32, height: u32) {
+    let Some(bounds) = mask_bounding_box(mask, width, height) else {
+        return;
+    };
+    node.metadata.insert(
+        "segment_bounds".to_owned(),
+        serde_json::json!({
+            "x": bounds.x,
+            "y": bounds.y,
+            "width": bounds.width,
+            "height": bounds.height,
+        }),
+    );
+    node.metadata.insert(
+        "segment_pixel_count".to_owned(),
+        serde_json::json!(mask_foreground_pixel_count(mask)),
+    );
+}
+
+fn annotate_logo_path_segment_groups(
+    nodes: &mut [SceneNode],
+    groups: &mut Vec<SceneGroup>,
+    width: u32,
+    height: u32,
+) {
+    let child_indices = nodes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, node)| {
+            (node.kind == "path"
+                && node.parent_group.is_none()
+                && node.metadata.contains_key("segment_bounds"))
+            .then_some(index)
+        })
+        .collect::<Vec<_>>();
+    if child_indices.len() < 2 {
+        return;
+    }
+
+    let group_id = format!("group_{:03}", groups.len());
+    let children = child_indices
+        .iter()
+        .map(|index| nodes[*index].node_id.clone())
+        .collect::<Vec<_>>();
+    let path_segment_count = children.len();
+    for index in child_indices {
+        nodes[index].parent_group = Some(group_id.clone());
+    }
+
+    let mut group = scene_group_with_metadata(
+        &group_id,
+        children,
+        [
+            ("relationship", serde_json::json!("logo_path_segments")),
+            ("segment_kind", serde_json::json!("color_family_paths")),
+            ("canvas_width", serde_json::json!(width)),
+            ("canvas_height", serde_json::json!(height)),
+            ("grouping_confidence", serde_json::json!(0.58)),
+        ],
+    );
+    group.metadata.insert(
+        "path_segment_count".to_owned(),
+        serde_json::json!(path_segment_count),
+    );
+    group
+        .metadata
+        .insert("ocr_text".to_owned(), serde_json::Value::Null);
+    groups.push(group);
+}
+
+fn mask_bounding_box(mask: &[u8], width: u32, height: u32) -> Option<Rect> {
+    debug_assert_eq!(mask.len(), (width * height) as usize);
+    let mut min_x = width;
+    let mut min_y = height;
+    let mut max_x = 0;
+    let mut max_y = 0;
+    let mut any = false;
+
+    for y in 0..height {
+        for x in 0..width {
+            if mask[(y * width + x) as usize] == 0 {
+                continue;
+            }
+            any = true;
+            min_x = min_x.min(x);
+            min_y = min_y.min(y);
+            max_x = max_x.max(x + 1);
+            max_y = max_y.max(y + 1);
+        }
+    }
+
+    any.then_some(Rect {
+        x: min_x,
+        y: min_y,
+        width: max_x - min_x,
+        height: max_y - min_y,
+    })
+}
+
+fn mask_foreground_pixel_count(mask: &[u8]) -> usize {
+    mask.iter().filter(|value| **value != 0).count()
 }
 
 fn scene_group_with_metadata<const N: usize>(
@@ -15577,6 +15687,46 @@ mod tests {
         assert!(faithful_nodes > 0);
         assert!(simplified_nodes > 0);
         assert!(simplified_nodes < faithful_nodes);
+    }
+
+    #[test]
+    fn logo_path_segment_group_labels_ungrouped_path_nodes() {
+        let width = 16;
+        let height = 8;
+        let mut left_mask = vec![0; (width * height) as usize];
+        let mut right_mask = vec![0; (width * height) as usize];
+        for y in 2..6 {
+            for x in 1..5 {
+                left_mask[(y * width + x) as usize] = 255;
+            }
+            for x in 10..14 {
+                right_mask[(y * width + x) as usize] = 255;
+            }
+        }
+
+        let mut nodes = vec![
+            scene_node("node_000", "path"),
+            scene_node("node_001", "path"),
+        ];
+        annotate_path_segment_mask_metadata(&mut nodes[0], &left_mask, width, height);
+        annotate_path_segment_mask_metadata(&mut nodes[1], &right_mask, width, height);
+        let mut groups = vec![];
+
+        annotate_logo_path_segment_groups(&mut nodes, &mut groups, width, height);
+
+        assert_eq!(groups.len(), 1);
+        assert_eq!(
+            groups[0].metadata["relationship"],
+            serde_json::json!("logo_path_segments")
+        );
+        assert_eq!(groups[0].metadata["path_segment_count"], 2);
+        assert_eq!(groups[0].metadata["ocr_text"], serde_json::Value::Null);
+        assert_eq!(nodes[0].parent_group.as_deref(), Some("group_000"));
+        assert_eq!(nodes[1].parent_group.as_deref(), Some("group_000"));
+        assert_eq!(
+            nodes[0].metadata["segment_bounds"],
+            serde_json::json!({"x": 1, "y": 2, "width": 4, "height": 4})
+        );
     }
 
     #[test]

@@ -15,6 +15,9 @@ Status: Planning guardrails
 - Before adding more generated logo images, inspect `structure_summary` and
   prefer improving path-only, primitive, icon, or lettering coverage on the
   current generated corpus.
+- Treat `logo_path_segments` as a structural intermediate only; do not claim
+  icon, lettering, OCR, or font recovery until those specific groups are
+  emitted and gated.
 - Keep original rasters available for diagnostics even when normalized rasters
   drive strict gates.
 - Prefer small cohesive fixture/mechanism batches with full drift, smoke, docs,

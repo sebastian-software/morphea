@@ -17,6 +17,7 @@ the state-sorted companion to the long-form
 | M3 | [Baseline Vectorization and Logo Smoke](m3-vectorization-logo-smoke.md) | Deterministic SVG export, SceneGraph/RegionGraph reports, compatibility gates, and generated-logo smoke exist. |
 | M3/M7 | [Generated-Logo Contour Efficiency](m3-logo-contour-efficiency.md) | Logo-normalized vectorization uses conservative contour simplification and gates the generated-logo corpus under an 8k node budget. |
 | M3/M7 | [Generated-Logo Structure Summary](m3-logo-structure-summary.md) | Logo-smoke reports now expose path-only, primitive, group, icon, and lettering coverage for the generated-logo corpus. |
+| M3/M7 | [Generated-Logo Path Segment Grouping](m3-logo-path-segment-grouping.md) | Logo-normalized generic color-family paths are grouped as `logo_path_segments`, reducing path-only generated-logo cases to zero. |
 | M4 | [Topology and Layer Seeds](m4-topology-layer-seeds.md) | Topology, cutout, occlusion, same-color, export-equivalence, and layer-order seed cases are gated. |
 | M5 | [Strokes, Repetition, and Lettering Seeds](m5-lettering-logotype-seeds.md) | Stroke, repetition, pseudo-lettering, icon/wordmark, curved, mixed, slanted, tapered, mixed icon-wordmark, counter-rich icon-wordmark, multicolor icon-wordmark, icon curved-wordmark, multicolor wordmark, tricolor wordmark, accent wordmark, multi-accent wordmark, mixed-accent wordmark, contrast wordmark, variable-spacing wordmark, rounded-counter wordmark, slot-counter wordmark, and stacked wordmark groups are seeded. |
 | M5 | [Slot-Counter Wordmark](m5-slot-counter-wordmark.md) | The latest synthetic logotype slice validates two line-like counters inside one editable mixed-component wordmark group. |
@@ -34,15 +35,14 @@ the state-sorted companion to the long-form
 
 ## Latest Done Slice
 
-The latest validated slice exposes generated-logo structure coverage. See
-[Generated-Logo Structure Summary](m3-logo-structure-summary.md) for the small
-standalone record.
+The latest validated slice groups generated-logo color-family paths. See
+[Generated-Logo Path Segment Grouping](m3-logo-path-segment-grouping.md) for
+the small standalone record.
 
-- `vectorize logo-smoke` writes per-case `logo_structure` details and a batch
-  `structure_summary`.
-- The current 10-logo corpus is render-green but still has 6 path-only cases.
-- 4 cases contain primitive/group structure, while generated icon/lettering
-  group recovery remains 0 cases.
+- Logo-normalized generic path nodes now carry segment bounds and pixel counts.
+- The current 10-logo corpus has `path_only_case_count = 0`.
+- All 10 generated-logo cases now have `logo_path_segments`; generated
+  icon/lettering group recovery remains 0 cases.
 
 ## Promotion Rule
 

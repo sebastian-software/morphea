@@ -18,6 +18,8 @@ Status: Implemented seed
   node counts unnecessarily.
 - `vectorize logo-smoke` records per-case and batch-level structure coverage
   from the emitted SceneGraph.
+- Logo-normalized generic color-family path nodes are grouped as
+  `logo_path_segments` instead of remaining completely path-only.
 
 ## Current Generated-Logo Gate
 
@@ -25,8 +27,8 @@ The generated-logo smoke is green on 10 fictional bank, trade, and salon logo
 PNGs with normalized render, edge, path-count, node-count, and compatibility
 gates. The current default node-count gate is `8000`; the latest validated run
 observed a maximum of `7876` nodes and `13` paths. The current structure
-summary shows 6 path-only cases, 4 cases with primitive/group structure, and no
-generated-logo icon or lettering groups yet.
+summary shows 0 path-only cases, 10 `logo_path_segments` cases, 4 cases with
+primitive/group structure, and no generated-logo icon or lettering groups yet.
 
 ## Still Not Claimed
 
