@@ -10,7 +10,7 @@ bars remain in [Implementation Milestones](../../implementation-milestones.md).
 
 | Priority | Area | Document | Next decision or slice |
 | --- | --- | --- | --- |
-| 1 | M5 | [Logotype Variation](m5-logotype-variation.md) | Improve generated-logo icon/wordmark grouping, then add materially different fictional/generated wordmark variation while keeping OCR and font claims out of scope. |
+| 1 | M5 | [Logotype Variation](m5-logotype-variation.md) | Improve the remaining generated-logo icon/wordmark misses, then add materially different fictional/generated wordmark variation while keeping OCR and font claims out of scope. |
 | 2 | M1 | [Qualitative Samples](m1-qualitative-samples.md) | Decide approved provenance format before adding real-world or licensed samples. |
 | 3 | M4 | [Layer Policy Depth](m4-layer-policy-depth.md) | Add only materially new amodal, latent-gap, same-color, or layer-order evidence. |
 | 4 | M7 | [Materials and Product Expansion](m7-materials-product-expansion.md) | Expand materials/product reports without creating a parallel unchecked report path. |
@@ -19,8 +19,9 @@ bars remain in [Implementation Milestones](../../implementation-milestones.md).
 
 ## Near-Term Priority
 
-1. M5: broaden synthetic wordmark/logotype variation while staying fully
-   deterministic and green.
+1. M5: improve the remaining generated-logo icon/wordmark misses and broaden
+   synthetic wordmark/logotype variation while staying fully deterministic and
+   green.
 2. M1: curate approved qualitative samples only when source/license/permission
    metadata is explicit.
 3. M4/M7: add depth only where a new evidence family is materially different
@@ -52,5 +53,8 @@ tricolor wordmark slice is tracked in
 curved-wordmark slice is tracked in
 [M5 Icon Curved Wordmark](../done/m5-icon-curved-wordmark.md). The current
 slot-counter wordmark slice is tracked in
-[M5 Slot-Counter Wordmark](../done/m5-slot-counter-wordmark.md). Further M5
-work should introduce genuinely new variation rather than repeating those cases.
+[M5 Slot-Counter Wordmark](../done/m5-slot-counter-wordmark.md). The current
+generated-logo candidate slice is tracked in
+[M5 Generated-Logo Icon and Wordmark Candidates](../done/m5-generated-logo-icon-wordmark-candidates.md).
+Further M5 work should introduce genuinely new variation or close the remaining
+generated-logo misses rather than repeating those cases.

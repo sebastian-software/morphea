@@ -19,9 +19,10 @@ Status: Open near-term work
 - Gate recovery as `lettering_like_group` or wordmark grouping while preserving
   primitive geometry.
 - Use the generated-logo `structure_summary` as the near-term diagnostic:
-  current logo smoke has 0 path-only cases and 0 generated icon/lettering group
-  cases, so the next recognition slice should add conservative icon/wordmark
-  grouping for existing generated logos.
+  current logo smoke has 0 path-only cases, 10 `logo_path_segments` cases, and
+  7 generated icon/lettering candidate cases. The next recognition slice should
+  focus on the remaining 3 generated-logo misses before adding more input
+  volume.
 
 ## Candidate Slices
 
@@ -38,8 +39,8 @@ Status: Open near-term work
   trades, and salon corpus reveals a concrete gap or a new visual family needs
   coverage.
 - Prefer improving recognition on the current generated corpus before adding
-  another generated corpus; the current gap is icon/lettering classification,
-  not input volume.
+  another generated corpus; the current gap is the remaining 3/10 conservative
+  icon/lettering misses and stronger wordmark variation, not input volume.
 - Add further icon/wordmark separation only when it introduces a new failure
   mode beyond the current segmented, mixed, counter-rich, multicolor, and
   curved-wordmark icon cases.

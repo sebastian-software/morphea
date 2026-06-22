@@ -23,12 +23,12 @@ evidence stays in [Implementation Progress](../implementation-progress.md).
 | Done | M2 | Raster evidence, palette/background handling, overlays, correction logs, and library-internal logo normalization. |
 | Done | M3 | Deterministic editable SVG export, SceneGraph/RegionGraph output, compatibility gates, generated-logo smoke, normalized contour simplification, structure summaries, and logo path-segment grouping. |
 | Done | M4 | Seeded topology, cutout, occlusion, same-color, export-equivalence, and layer-order evidence. |
-| Done | M5 | Stroke seeds, repetition evidence, pseudo-lettering, icon/wordmark, mixed icon-wordmark, counter-rich icon-wordmark, multicolor icon-wordmark, icon curved-wordmark, multicolor wordmark, tricolor wordmark, accent wordmark, multi-accent wordmark, mixed-accent wordmark, contrast wordmark, variable-spacing wordmark, rounded-counter wordmark, slot-counter wordmark, stacked wordmark, curved, mixed, slanted, and tapered logotype groups. |
+| Done | M5 | Stroke seeds, repetition evidence, pseudo-lettering, icon/wordmark, mixed icon-wordmark, counter-rich icon-wordmark, multicolor icon-wordmark, icon curved-wordmark, generated-logo icon/wordmark candidates, multicolor wordmark, tricolor wordmark, accent wordmark, multi-accent wordmark, mixed-accent wordmark, contrast wordmark, variable-spacing wordmark, rounded-counter wordmark, slot-counter wordmark, stacked wordmark, curved, mixed, slanted, and tapered logotype groups. |
 | Done | M6 | Structured AI proposal boundary and deterministic ablation reporting, with real models disabled by default. |
 | Done | M7 | Degradation fixtures, generated-logo robustness and efficiency smoke, narrow material handling, deterministic mode, and review reports. |
 | Todo | M1 | Curated qualitative samples with explicit source/license/permission provenance. |
 | Todo | M4 | Deeper layer policies, amodal breadth, latent gaps, and blocking same-color export decisions. |
-| Todo | M5 | Generated-logo icon/wordmark grouping plus broader synthetic wordmark/logotype variation before any OCR or live-text claims. |
+| Todo | M5 | Improve the remaining generated-logo icon/wordmark misses and broaden synthetic wordmark/logotype variation before any OCR or live-text claims. |
 | Todo | M6 | Real proposal providers only after rejection/ablation gates are strong enough. |
 | Todo | M7 | Broader material reconstruction and product-surface expansion without forking smoke reports. |
 

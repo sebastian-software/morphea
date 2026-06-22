@@ -2311,17 +2311,20 @@ fn color_segment_editable_visible_regions_from_rgba(
             r#"<path d="{path_data}" fill="{}" fill-rule="evenodd"/>"#,
             rgba_to_css(seed)
         ));
-        let node_id = format!("node_{node_index:03}");
-        let mut node = scene_node(&node_id, "path");
-        annotate_path_segment_mask_metadata(&mut node, &mask, width, height);
-        nodes.push(node);
-        node_index += 1;
+        for path in &paths {
+            let node_id = format!("node_{node_index:03}");
+            let mut node = scene_node(&node_id, "path");
+            annotate_path_segment_path_metadata(&mut node, path, &mask, width, height);
+            nodes.push(node);
+            node_index += 1;
+        }
         path_count += 1;
         node_count += paths.iter().map(|path| path.node_count).sum::<u32>();
     }
 
     if contour_simplification_tolerance.is_some() {
         annotate_logo_path_segment_groups(&mut nodes, &mut groups, width, height);
+        annotate_logo_semantic_candidate_groups(&nodes, &mut groups, width, height);
     }
 
     let mut svg = format!(
@@ -5968,10 +5971,48 @@ fn scene_node_with_metadata<const N: usize>(
     }
 }
 
+#[cfg(test)]
 fn annotate_path_segment_mask_metadata(node: &mut SceneNode, mask: &[u8], width: u32, height: u32) {
     let Some(bounds) = mask_bounding_box(mask, width, height) else {
         return;
     };
+    annotate_path_segment_bounds_metadata(node, bounds);
+    node.metadata.insert(
+        "segment_pixel_count".to_owned(),
+        serde_json::json!(mask_foreground_pixel_count(mask)),
+    );
+}
+
+fn annotate_path_segment_path_metadata(
+    node: &mut SceneNode,
+    path: &TracedPath,
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) {
+    annotate_path_segment_bounds_metadata(node, path.bounds);
+    if let Some(color_family_bounds) = mask_bounding_box(mask, width, height) {
+        node.metadata.insert(
+            "color_family_bounds".to_owned(),
+            serde_json::json!({
+                "x": color_family_bounds.x,
+                "y": color_family_bounds.y,
+                "width": color_family_bounds.width,
+                "height": color_family_bounds.height,
+            }),
+        );
+        node.metadata.insert(
+            "color_family_pixel_count".to_owned(),
+            serde_json::json!(mask_foreground_pixel_count(mask)),
+        );
+    }
+    node.metadata.insert(
+        "segment_node_count".to_owned(),
+        serde_json::json!(path.node_count),
+    );
+}
+
+fn annotate_path_segment_bounds_metadata(node: &mut SceneNode, bounds: Rect) {
     node.metadata.insert(
         "segment_bounds".to_owned(),
         serde_json::json!({
@@ -5980,10 +6021,6 @@ fn annotate_path_segment_mask_metadata(node: &mut SceneNode, mask: &[u8], width:
             "width": bounds.width,
             "height": bounds.height,
         }),
-    );
-    node.metadata.insert(
-        "segment_pixel_count".to_owned(),
-        serde_json::json!(mask_foreground_pixel_count(mask)),
     );
 }
 
@@ -6036,6 +6073,302 @@ fn annotate_logo_path_segment_groups(
         .metadata
         .insert("ocr_text".to_owned(), serde_json::Value::Null);
     groups.push(group);
+}
+
+#[derive(Debug, Clone)]
+struct LogoPathCandidate {
+    index: usize,
+    bounds: Rect,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum LogoLayoutAxis {
+    Horizontal,
+    Vertical,
+}
+
+#[derive(Debug)]
+struct LogoLayoutSplit {
+    axis: LogoLayoutAxis,
+    icon_indices: Vec<usize>,
+    lettering_indices: Vec<usize>,
+    normalized_gap: f64,
+}
+
+fn annotate_logo_semantic_candidate_groups(
+    nodes: &[SceneNode],
+    groups: &mut Vec<SceneGroup>,
+    width: u32,
+    height: u32,
+) {
+    let candidates = logo_path_candidates(nodes);
+    if candidates.len() < 4 {
+        return;
+    }
+    let Some(split) = best_logo_layout_split(&candidates, width, height) else {
+        return;
+    };
+    if split.icon_indices.is_empty() || split.lettering_indices.len() < 2 {
+        return;
+    }
+
+    let icon_group_id = format!("group_{:03}", groups.len());
+    let icon_children = split
+        .icon_indices
+        .iter()
+        .map(|index| nodes[*index].node_id.clone())
+        .collect::<Vec<_>>();
+    let mut icon_group = scene_group_with_metadata(
+        &icon_group_id,
+        icon_children,
+        [
+            ("relationship", serde_json::json!("icon_group")),
+            ("grouping_confidence", serde_json::json!(0.62)),
+            (
+                "semantic_source",
+                serde_json::json!("logo_layout_path_segments"),
+            ),
+            ("candidate_group", serde_json::json!(true)),
+            ("ocr_text", serde_json::Value::Null),
+        ],
+    );
+    annotate_logo_layout_group(
+        &mut icon_group,
+        "icon_candidate",
+        split.axis,
+        split.normalized_gap,
+    );
+    groups.push(icon_group);
+
+    let lettering_group_id = format!("group_{:03}", groups.len());
+    let lettering_children = split
+        .lettering_indices
+        .iter()
+        .map(|index| nodes[*index].node_id.clone())
+        .collect::<Vec<_>>();
+    let mut lettering_group = scene_group_with_metadata(
+        &lettering_group_id,
+        lettering_children,
+        [
+            ("relationship", serde_json::json!("lettering_like_group")),
+            (
+                "lettering_group_kind",
+                serde_json::json!("generated_logo_wordmark_candidate"),
+            ),
+            (
+                "glyph_component_count",
+                serde_json::json!(split.lettering_indices.len()),
+            ),
+            ("grouping_confidence", serde_json::json!(0.62)),
+            (
+                "semantic_source",
+                serde_json::json!("logo_layout_path_segments"),
+            ),
+            ("candidate_group", serde_json::json!(true)),
+            ("ocr_text", serde_json::Value::Null),
+        ],
+    );
+    annotate_logo_layout_group(
+        &mut lettering_group,
+        "wordmark_candidate",
+        split.axis,
+        split.normalized_gap,
+    );
+    groups.push(lettering_group);
+}
+
+fn logo_path_candidates(nodes: &[SceneNode]) -> Vec<LogoPathCandidate> {
+    nodes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, node)| {
+            if node.kind != "path" {
+                return None;
+            }
+            let bounds = scene_node_segment_bounds(node)?;
+            let area = u64::from(bounds.width) * u64::from(bounds.height);
+            (bounds.width >= 3 && bounds.height >= 3 && area >= 16)
+                .then_some(LogoPathCandidate { index, bounds })
+        })
+        .collect()
+}
+
+fn scene_node_segment_bounds(node: &SceneNode) -> Option<Rect> {
+    let bounds = node.metadata.get("segment_bounds")?;
+    let x = bounds.get("x")?.as_u64()? as u32;
+    let y = bounds.get("y")?.as_u64()? as u32;
+    let width = bounds.get("width")?.as_u64()? as u32;
+    let height = bounds.get("height")?.as_u64()? as u32;
+    Some(Rect {
+        x,
+        y,
+        width,
+        height,
+    })
+}
+
+fn best_logo_layout_split(
+    candidates: &[LogoPathCandidate],
+    width: u32,
+    height: u32,
+) -> Option<LogoLayoutSplit> {
+    let foreground = rect_union(candidates.iter().map(|candidate| candidate.bounds))?;
+    let horizontal = horizontal_logo_layout_split(candidates, foreground, width);
+    let vertical = vertical_logo_layout_split(candidates, foreground, height);
+    match (horizontal, vertical) {
+        (Some(left), Some(right)) => {
+            if left.normalized_gap >= right.normalized_gap {
+                Some(left)
+            } else {
+                Some(right)
+            }
+        }
+        (Some(split), None) | (None, Some(split)) => Some(split),
+        (None, None) => None,
+    }
+}
+
+fn horizontal_logo_layout_split(
+    candidates: &[LogoPathCandidate],
+    foreground: Rect,
+    width: u32,
+) -> Option<LogoLayoutSplit> {
+    let mut ordered = candidates.to_vec();
+    ordered.sort_by_key(|candidate| candidate.bounds.x);
+    let min_gap = (f64::from(width).max(f64::from(foreground.width)) * 0.025)
+        .round()
+        .max(12.0) as i64;
+    let mut best: Option<LogoLayoutSplit> = None;
+    for split_at in 1..ordered.len() {
+        let left = &ordered[..split_at];
+        let right = &ordered[split_at..];
+        let Some(left_bounds) = rect_union(left.iter().map(|candidate| candidate.bounds)) else {
+            continue;
+        };
+        let Some(right_bounds) = rect_union(right.iter().map(|candidate| candidate.bounds)) else {
+            continue;
+        };
+        let gap = i64::from(right_bounds.x) - i64::from(left_bounds.x + left_bounds.width);
+        if gap < min_gap {
+            continue;
+        }
+        if left_bounds.width > foreground.width.saturating_mul(45) / 100 {
+            continue;
+        }
+        if right.len() < 2 || right_bounds.width < foreground.width.saturating_mul(35) / 100 {
+            continue;
+        }
+        let normalized_gap = gap as f64 / f64::from(foreground.width.max(1));
+        let split = LogoLayoutSplit {
+            axis: LogoLayoutAxis::Horizontal,
+            icon_indices: left.iter().map(|candidate| candidate.index).collect(),
+            lettering_indices: right.iter().map(|candidate| candidate.index).collect(),
+            normalized_gap,
+        };
+        if best
+            .as_ref()
+            .is_none_or(|existing| split.normalized_gap > existing.normalized_gap)
+        {
+            best = Some(split);
+        }
+    }
+    best
+}
+
+fn vertical_logo_layout_split(
+    candidates: &[LogoPathCandidate],
+    foreground: Rect,
+    height: u32,
+) -> Option<LogoLayoutSplit> {
+    let mut ordered = candidates.to_vec();
+    ordered.sort_by_key(|candidate| candidate.bounds.y);
+    let min_gap = (f64::from(height).max(f64::from(foreground.height)) * 0.025)
+        .round()
+        .max(12.0) as i64;
+    let mut best: Option<LogoLayoutSplit> = None;
+    for split_at in 1..ordered.len() {
+        let top = &ordered[..split_at];
+        let bottom = &ordered[split_at..];
+        let Some(top_bounds) = rect_union(top.iter().map(|candidate| candidate.bounds)) else {
+            continue;
+        };
+        let Some(bottom_bounds) = rect_union(bottom.iter().map(|candidate| candidate.bounds))
+        else {
+            continue;
+        };
+        let gap = i64::from(bottom_bounds.y) - i64::from(top_bounds.y + top_bounds.height);
+        if gap < min_gap {
+            continue;
+        }
+        if bottom.len() < 2 || bottom_bounds.width < foreground.width.saturating_mul(40) / 100 {
+            continue;
+        }
+        if bottom_bounds.height > foreground.height.saturating_mul(45) / 100 {
+            continue;
+        }
+        let normalized_gap = gap as f64 / f64::from(foreground.height.max(1));
+        let split = LogoLayoutSplit {
+            axis: LogoLayoutAxis::Vertical,
+            icon_indices: top.iter().map(|candidate| candidate.index).collect(),
+            lettering_indices: bottom.iter().map(|candidate| candidate.index).collect(),
+            normalized_gap,
+        };
+        if best
+            .as_ref()
+            .is_none_or(|existing| split.normalized_gap > existing.normalized_gap)
+        {
+            best = Some(split);
+        }
+    }
+    best
+}
+
+fn annotate_logo_layout_group(
+    group: &mut SceneGroup,
+    semantic_kind: &str,
+    axis: LogoLayoutAxis,
+    normalized_gap: f64,
+) {
+    group.metadata.insert(
+        "logo_semantic_kind".to_owned(),
+        serde_json::json!(semantic_kind),
+    );
+    group.metadata.insert(
+        "layout_axis".to_owned(),
+        serde_json::json!(match axis {
+            LogoLayoutAxis::Horizontal => "horizontal",
+            LogoLayoutAxis::Vertical => "vertical",
+        }),
+    );
+    group.metadata.insert(
+        "layout_gap_ratio".to_owned(),
+        serde_json::json!(round_ratio(normalized_gap)),
+    );
+}
+
+fn rect_union(rects: impl IntoIterator<Item = Rect>) -> Option<Rect> {
+    let mut iter = rects.into_iter();
+    let first = iter.next()?;
+    let mut min_x = first.x;
+    let mut min_y = first.y;
+    let mut max_x = first.x + first.width;
+    let mut max_y = first.y + first.height;
+    for rect in iter {
+        min_x = min_x.min(rect.x);
+        min_y = min_y.min(rect.y);
+        max_x = max_x.max(rect.x + rect.width);
+        max_y = max_y.max(rect.y + rect.height);
+    }
+    Some(Rect {
+        x: min_x,
+        y: min_y,
+        width: max_x - min_x,
+        height: max_y - min_y,
+    })
+}
+
+fn round_ratio(value: f64) -> f64 {
+    (value * 1000.0).round() / 1000.0
 }
 
 fn mask_bounding_box(mask: &[u8], width: u32, height: u32) -> Option<Rect> {
@@ -10621,6 +10954,7 @@ fn point_inside_rounded_rect(x: u32, y: u32, rounded_rect: RoundedRect, toleranc
 pub struct TracedPath {
     pub data: String,
     pub node_count: u32,
+    bounds: Rect,
 }
 
 pub fn trace_mask_to_svg_paths(mask: &[u8], width: u32, height: u32) -> Vec<TracedPath> {
@@ -10647,9 +10981,29 @@ fn trace_mask_to_svg_paths_with_simplification(
             TracedPath {
                 data: points_to_svg_path(&simplified),
                 node_count: simplified.len() as u32,
+                bounds: point_bounds(&simplified),
             }
         })
         .collect()
+}
+
+fn point_bounds(points: &[Point]) -> Rect {
+    let mut min_x = u32::MAX;
+    let mut min_y = u32::MAX;
+    let mut max_x = 0;
+    let mut max_y = 0;
+    for point in points {
+        min_x = min_x.min(point.x);
+        min_y = min_y.min(point.y);
+        max_x = max_x.max(point.x);
+        max_y = max_y.max(point.y);
+    }
+    Rect {
+        x: min_x,
+        y: min_y,
+        width: max_x.saturating_sub(min_x),
+        height: max_y.saturating_sub(min_y),
+    }
 }
 
 fn trace_mask_to_point_loops(mask: &[u8], width: u32, height: u32) -> Vec<Vec<Point>> {
@@ -10928,6 +11282,12 @@ mod tests {
             vec![TracedPath {
                 data: "M 0 0 L 3 0 L 3 2 L 0 2 Z".to_owned(),
                 node_count: 4,
+                bounds: Rect {
+                    x: 0,
+                    y: 0,
+                    width: 3,
+                    height: 2,
+                },
             }]
         );
     }
@@ -15727,6 +16087,76 @@ mod tests {
             nodes[0].metadata["segment_bounds"],
             serde_json::json!({"x": 1, "y": 2, "width": 4, "height": 4})
         );
+    }
+
+    #[test]
+    fn logo_layout_segments_create_icon_and_wordmark_candidate_groups() {
+        let mut nodes = vec![
+            scene_node("node_000", "path"),
+            scene_node("node_001", "path"),
+            scene_node("node_002", "path"),
+            scene_node("node_003", "path"),
+            scene_node("node_004", "path"),
+        ];
+        for (node, bounds) in nodes.iter_mut().zip([
+            Rect {
+                x: 10,
+                y: 20,
+                width: 28,
+                height: 48,
+            },
+            Rect {
+                x: 50,
+                y: 32,
+                width: 18,
+                height: 24,
+            },
+            Rect {
+                x: 78,
+                y: 31,
+                width: 17,
+                height: 25,
+            },
+            Rect {
+                x: 104,
+                y: 33,
+                width: 20,
+                height: 23,
+            },
+            Rect {
+                x: 134,
+                y: 31,
+                width: 18,
+                height: 25,
+            },
+        ]) {
+            annotate_path_segment_bounds_metadata(node, bounds);
+        }
+
+        let mut groups = vec![];
+        annotate_logo_semantic_candidate_groups(&nodes, &mut groups, 180, 96);
+
+        assert_eq!(groups.len(), 2);
+        assert_eq!(
+            groups[0].metadata["relationship"],
+            serde_json::json!("icon_group")
+        );
+        assert_eq!(
+            groups[0].metadata["logo_semantic_kind"],
+            serde_json::json!("icon_candidate")
+        );
+        assert_eq!(groups[0].metadata["candidate_group"], true);
+        assert_eq!(groups[0].metadata["ocr_text"], serde_json::Value::Null);
+        assert_eq!(
+            groups[1].metadata["relationship"],
+            serde_json::json!("lettering_like_group")
+        );
+        assert_eq!(
+            groups[1].metadata["lettering_group_kind"],
+            serde_json::json!("generated_logo_wordmark_candidate")
+        );
+        assert_eq!(groups[1].metadata["glyph_component_count"], 4);
+        assert_eq!(groups[1].metadata["ocr_text"], serde_json::Value::Null);
     }
 
     #[test]
