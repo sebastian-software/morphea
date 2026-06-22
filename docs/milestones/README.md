@@ -34,7 +34,8 @@ evidence stays in [Implementation Progress](../implementation-progress.md).
 
 ## Current Working Order
 
-1. Continue M5 with materially different generated or authored wordmark variation.
+1. Continue M5 with the focused
+   [next wordmark fixture slice](todo/m5-next-wordmark-fixture-slice.md).
 2. Keep M1 qualitative or real-world samples deferred until provenance is
    explicit.
 3. Add M4/M7 depth only when the new case family is materially different from
@@ -45,6 +46,8 @@ evidence stays in [Implementation Progress](../implementation-progress.md).
 
 - `done/` is the source of truth for what already has repo evidence.
 - `todo/` is the source of truth for what remains open.
+- Each file should stay small enough to decide, implement, validate, and move
+  as one cohesive slice.
 - The long-form milestone plan remains stable and should not be edited just to
   move completed slices between `todo/` and `done/`.
 

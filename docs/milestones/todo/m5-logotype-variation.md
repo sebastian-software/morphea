@@ -5,6 +5,8 @@ Status: Open near-term work
 
 ## Next Work
 
+- Treat [Next Wordmark Fixture Slice](m5-next-wordmark-fixture-slice.md) as the
+  current concrete M5 entry point.
 - Continue beyond segmented, curved-component, mixed-component, slanted,
   tapered, counter-rich icon/wordmark, multicolor icon/wordmark, multicolor
   wordmark, tricolor wordmark, accent wordmark, multi-accent wordmark,
