@@ -16,13 +16,17 @@ Status: Implemented seed
 - Logo-normalized vectorization applies conservative 0.5px contour
   simplification so anti-aliased stair-step boundaries do not inflate editable
   node counts unnecessarily.
+- `vectorize logo-smoke` records per-case and batch-level structure coverage
+  from the emitted SceneGraph.
 
 ## Current Generated-Logo Gate
 
 The generated-logo smoke is green on 10 fictional bank, trade, and salon logo
 PNGs with normalized render, edge, path-count, node-count, and compatibility
 gates. The current default node-count gate is `8000`; the latest validated run
-observed a maximum of `7876` nodes and `13` paths.
+observed a maximum of `7876` nodes and `13` paths. The current structure
+summary shows 6 path-only cases, 4 cases with primitive/group structure, and no
+generated-logo icon or lettering groups yet.
 
 ## Still Not Claimed
 

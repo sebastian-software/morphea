@@ -12,6 +12,9 @@ Status: Planning guardrails
   performance limit requires it.
 - Prefer conservative, gate-backed contour simplification for logo-normalized
   anti-aliased boundaries before adding heavier preprocessing.
+- Before adding more generated logo images, inspect `structure_summary` and
+  prefer improving path-only, primitive, icon, or lettering coverage on the
+  current generated corpus.
 - Keep original rasters available for diagnostics even when normalized rasters
   drive strict gates.
 - Prefer small cohesive fixture/mechanism batches with full drift, smoke, docs,

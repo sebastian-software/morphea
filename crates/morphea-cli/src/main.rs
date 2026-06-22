@@ -3789,6 +3789,7 @@ fn run_vectorize_logo_smoke(args: VectorizeLogoSmokeArgs) -> anyhow::Result<Vect
     let mut max_observed_node_count = 0u32;
     let mut max_observed_normalized_colors = 0usize;
     let mut max_observed_palette_candidates = 0usize;
+    let mut structure_records = Vec::new();
 
     for input in &inputs {
         let case_output = args.output.join(&input.case_id);
@@ -3840,6 +3841,7 @@ fn run_vectorize_logo_smoke(args: VectorizeLogoSmokeArgs) -> anyhow::Result<Vect
         let path_count_passed = result.path_count <= args.max_path_count;
         let node_count_passed = result.node_count <= args.max_node_count;
         let compatibility_passed = result.compatibility_passed;
+        let structure = logo_structure_record(&input.case_id, &result);
 
         let case_gate_records = vec![
             SmokeGateRecord::measured("normalized_render_pixel_error", pixel_error_passed),
@@ -3888,6 +3890,7 @@ fn run_vectorize_logo_smoke(args: VectorizeLogoSmokeArgs) -> anyhow::Result<Vect
             "render_metrics": raw_input_render_metrics,
             "artifacts": raw_input_artifacts,
         });
+        report["logo_structure"] = structure.summary.clone();
         let report_path = case_output.join("report.json");
         fs::write(&report_path, serde_json::to_string_pretty(&report)?)
             .with_context(|| format!("failed to write {}", report_path.display()))?;
@@ -3931,10 +3934,12 @@ fn run_vectorize_logo_smoke(args: VectorizeLogoSmokeArgs) -> anyhow::Result<Vect
             "max_node_count": args.max_node_count,
             "node_count_passed": node_count_passed,
             "compatibility_passed": compatibility_passed,
+            "structure": structure.summary.clone(),
             "normalization": normalization_summary,
             "failed_gates": failed_gates,
             "passed": passed,
         }));
+        structure_records.push(structure);
     }
 
     let passed = failed.is_empty();
@@ -3942,6 +3947,7 @@ fn run_vectorize_logo_smoke(args: VectorizeLogoSmokeArgs) -> anyhow::Result<Vect
     let batch_report = smoke_batch_report_path(&args.output);
     let gate_summary = smoke_gate_summary(&gate_records);
     let timing_summary = smoke_timing_summary(&timing_records);
+    let structure_summary = logo_structure_summary(&structure_records);
     let summary = serde_json::json!({
         "schema_version": SCHEMA_VERSION,
         "kind": SMOKE_BATCH_REPORT_KIND,
@@ -3967,6 +3973,7 @@ fn run_vectorize_logo_smoke(args: VectorizeLogoSmokeArgs) -> anyhow::Result<Vect
             "max_normalized_color_count": max_observed_normalized_colors,
             "max_palette_candidate_count": max_observed_palette_candidates,
         },
+        "structure_summary": structure_summary,
         "gate_summary": gate_summary,
         "timing_summary": timing_summary,
         "artifact_summary": smoke_batch_artifact_summary(&batch_report),
@@ -4011,6 +4018,160 @@ fn discover_logo_smoke_inputs(root: &Path) -> anyhow::Result<Vec<VectorizeLogoSm
     }
     inputs.sort_by(|left, right| left.case_id.cmp(&right.case_id));
     Ok(inputs)
+}
+
+#[derive(Debug, Clone)]
+struct LogoStructureRecord {
+    summary: serde_json::Value,
+    node_count: usize,
+    generic_path_node_count: usize,
+    primitive_node_count: usize,
+    group_count: usize,
+    path_only: bool,
+    has_lettering_group: bool,
+    has_icon_group: bool,
+    node_kind_counts: BTreeMap<String, usize>,
+    group_relationship_counts: BTreeMap<String, usize>,
+}
+
+fn logo_structure_record(case_id: &str, result: &VectorizeOutput) -> LogoStructureRecord {
+    logo_structure_record_from_scene(case_id, &result.scene_nodes, &result.scene_groups)
+}
+
+fn logo_structure_record_from_scene(
+    case_id: &str,
+    scene_nodes: &[SceneNode],
+    scene_groups: &[SceneGroup],
+) -> LogoStructureRecord {
+    let mut node_kind_counts = BTreeMap::<String, usize>::new();
+    for node in scene_nodes {
+        *node_kind_counts.entry(node.kind.clone()).or_default() += 1;
+    }
+
+    let mut group_relationship_counts = BTreeMap::<String, usize>::new();
+    for group in scene_groups {
+        let relationship = group
+            .metadata
+            .get("relationship")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("unknown")
+            .to_owned();
+        *group_relationship_counts.entry(relationship).or_default() += 1;
+    }
+
+    let node_count = scene_nodes.len();
+    let generic_path_node_count = scene_nodes
+        .iter()
+        .filter(|node| node.kind == "path")
+        .count();
+    let primitive_node_count = node_count.saturating_sub(generic_path_node_count);
+    let grouped_node_count = scene_nodes
+        .iter()
+        .filter(|node| node.parent_group.is_some())
+        .count();
+    let group_count = scene_groups.len();
+    let path_only = node_count > 0 && generic_path_node_count == node_count && group_count == 0;
+    let has_lettering_group = group_relationship_counts.contains_key("lettering_like_group");
+    let has_icon_group = group_relationship_counts.contains_key("icon_group");
+    let summary = serde_json::json!({
+        "case_id": case_id,
+        "node_count": node_count,
+        "generic_path_node_count": generic_path_node_count,
+        "primitive_node_count": primitive_node_count,
+        "grouped_node_count": grouped_node_count,
+        "ungrouped_node_count": node_count.saturating_sub(grouped_node_count),
+        "group_count": group_count,
+        "path_only": path_only,
+        "has_structural_groups": group_count > 0,
+        "has_lettering_group": has_lettering_group,
+        "has_icon_group": has_icon_group,
+        "node_kinds": summarize_usize_counts(node_kind_counts.clone()),
+        "group_relationships": summarize_usize_counts(group_relationship_counts.clone()),
+    });
+
+    LogoStructureRecord {
+        summary,
+        node_count,
+        generic_path_node_count,
+        primitive_node_count,
+        group_count,
+        path_only,
+        has_lettering_group,
+        has_icon_group,
+        node_kind_counts,
+        group_relationship_counts,
+    }
+}
+
+fn logo_structure_summary(records: &[LogoStructureRecord]) -> serde_json::Value {
+    let mut node_kind_counts = BTreeMap::<String, usize>::new();
+    let mut group_relationship_counts = BTreeMap::<String, usize>::new();
+    let mut total_node_count = 0usize;
+    let mut total_generic_path_node_count = 0usize;
+    let mut total_primitive_node_count = 0usize;
+    let mut total_group_count = 0usize;
+    let mut max_generic_path_node_count = 0usize;
+    let mut path_only_case_count = 0usize;
+    let mut cases_with_primitives_count = 0usize;
+    let mut cases_with_groups_count = 0usize;
+    let mut cases_with_lettering_groups_count = 0usize;
+    let mut cases_with_icon_groups_count = 0usize;
+
+    for record in records {
+        total_node_count += record.node_count;
+        total_generic_path_node_count += record.generic_path_node_count;
+        total_primitive_node_count += record.primitive_node_count;
+        total_group_count += record.group_count;
+        max_generic_path_node_count =
+            max_generic_path_node_count.max(record.generic_path_node_count);
+        path_only_case_count += usize::from(record.path_only);
+        cases_with_primitives_count += usize::from(record.primitive_node_count > 0);
+        cases_with_groups_count += usize::from(record.group_count > 0);
+        cases_with_lettering_groups_count += usize::from(record.has_lettering_group);
+        cases_with_icon_groups_count += usize::from(record.has_icon_group);
+
+        for (kind, count) in &record.node_kind_counts {
+            *node_kind_counts.entry(kind.clone()).or_default() += count;
+        }
+        for (relationship, count) in &record.group_relationship_counts {
+            *group_relationship_counts
+                .entry(relationship.clone())
+                .or_default() += count;
+        }
+    }
+
+    serde_json::json!({
+        "case_count": records.len(),
+        "path_only_case_count": path_only_case_count,
+        "cases_with_primitives_count": cases_with_primitives_count,
+        "cases_with_groups_count": cases_with_groups_count,
+        "cases_with_lettering_groups_count": cases_with_lettering_groups_count,
+        "cases_with_icon_groups_count": cases_with_icon_groups_count,
+        "total_node_count": total_node_count,
+        "total_generic_path_node_count": total_generic_path_node_count,
+        "total_primitive_node_count": total_primitive_node_count,
+        "total_group_count": total_group_count,
+        "max_generic_path_node_count": max_generic_path_node_count,
+        "generic_path_node_ratio": ratio_usize(total_generic_path_node_count, total_node_count),
+        "primitive_node_ratio": ratio_usize(total_primitive_node_count, total_node_count),
+        "node_kinds": summarize_usize_counts(node_kind_counts),
+        "group_relationships": summarize_usize_counts(group_relationship_counts),
+    })
+}
+
+fn ratio_usize(part: usize, total: usize) -> f64 {
+    if total == 0 {
+        0.0
+    } else {
+        part as f64 / total as f64
+    }
+}
+
+fn summarize_usize_counts(items: BTreeMap<String, usize>) -> Vec<serde_json::Value> {
+    items
+        .into_iter()
+        .map(|(name, count)| serde_json::json!({ "name": name, "count": count }))
+        .collect()
 }
 
 fn max_optional_f64(left: Option<f64>, right: Option<f64>) -> Option<f64> {
@@ -9649,6 +9810,25 @@ mod tests {
         })
     }
 
+    fn test_scene_node(node_id: &str, kind: &str, parent_group: Option<&str>) -> SceneNode {
+        SceneNode {
+            node_id: node_id.to_owned(),
+            kind: kind.to_owned(),
+            parent_group: parent_group.map(str::to_owned),
+            metadata: Metadata::new(),
+        }
+    }
+
+    fn test_scene_group(group_id: &str, children: Vec<&str>, relationship: &str) -> SceneGroup {
+        SceneGroup {
+            group_id: group_id.to_owned(),
+            children: children.into_iter().map(str::to_owned).collect(),
+            metadata: [("relationship".to_owned(), serde_json::json!(relationship))]
+                .into_iter()
+                .collect(),
+        }
+    }
+
     #[test]
     fn editable_vectorize_smoke_args_use_smoke_review_defaults() {
         let args = editable_vectorize_smoke_args(
@@ -9752,6 +9932,44 @@ mod tests {
         assert_eq!(inputs[0].path, dir.join("01-first.PNG"));
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn logo_structure_summary_counts_path_only_and_grouped_cases() {
+        let path_only = logo_structure_record_from_scene(
+            "path-only",
+            &[test_scene_node("node_000", "path", None)],
+            &[],
+        );
+        let grouped = logo_structure_record_from_scene(
+            "grouped",
+            &[
+                test_scene_node("node_000", "path", None),
+                test_scene_node("node_001", "rectangle", Some("group_000")),
+                test_scene_node("node_002", "rectangle", Some("group_000")),
+            ],
+            &[test_scene_group(
+                "group_000",
+                vec!["node_001", "node_002"],
+                "lettering_like_group",
+            )],
+        );
+
+        assert_eq!(path_only.summary["path_only"], true);
+        assert_eq!(grouped.summary["path_only"], false);
+        assert_eq!(grouped.summary["has_lettering_group"], true);
+        assert_eq!(grouped.summary["primitive_node_count"], 2);
+
+        let summary = logo_structure_summary(&[path_only, grouped]);
+        assert_eq!(summary["case_count"], 2);
+        assert_eq!(summary["path_only_case_count"], 1);
+        assert_eq!(summary["cases_with_primitives_count"], 1);
+        assert_eq!(summary["cases_with_groups_count"], 1);
+        assert_eq!(summary["cases_with_lettering_groups_count"], 1);
+        assert_eq!(summary["total_generic_path_node_count"], 2);
+        assert_eq!(summary["total_primitive_node_count"], 2);
+        assert_eq!(summary["generic_path_node_ratio"], 0.5);
+        assert_eq!(summary["primitive_node_ratio"], 0.5);
     }
 
     #[test]
