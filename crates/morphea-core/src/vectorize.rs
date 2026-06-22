@@ -112,6 +112,7 @@ enum ComponentPrimitive {
     RoundedRect(RoundedRect),
     Ellipse(Ellipse),
     RectCircleCutout(RectCircleCutout),
+    RectRoundedRectCutout(RectRoundedRectCutout),
     Polygon(PolygonPrimitive),
 }
 
@@ -127,6 +128,7 @@ impl ComponentPrimitive {
                 height: (ellipse.ry * 2.0).round() as u32,
             },
             ComponentPrimitive::RectCircleCutout(cutout) => cutout.rect,
+            ComponentPrimitive::RectRoundedRectCutout(cutout) => cutout.rect,
             ComponentPrimitive::Polygon(polygon) => polygon.bounds,
         }
     }
@@ -3970,6 +3972,9 @@ fn component_primitive_element(fill: [u8; 4], component: ComponentPrimitive) -> 
         }
         ComponentPrimitive::Ellipse(ellipse) => ellipse_element(fill, ellipse),
         ComponentPrimitive::RectCircleCutout(cutout) => rect_circle_cutout_element(fill, cutout),
+        ComponentPrimitive::RectRoundedRectCutout(cutout) => {
+            rect_rounded_rect_cutout_element(fill, cutout)
+        }
         ComponentPrimitive::Polygon(polygon) => polygon_element(fill, polygon.points()),
     }
 }
@@ -4003,6 +4008,9 @@ fn component_primitive_scene_node(
         ComponentPrimitive::RectCircleCutout(cutout) => {
             rect_circle_cutout_scene_node(node_id, cutout, parent_group)
         }
+        ComponentPrimitive::RectRoundedRectCutout(cutout) => {
+            rect_rounded_rect_cutout_scene_node(node_id, cutout, parent_group)
+        }
         ComponentPrimitive::Polygon(polygon) => {
             let mut node = if let Some(parent_group) = parent_group {
                 scene_node_in_group(node_id, "polygon", parent_group)
@@ -4024,6 +4032,7 @@ fn component_primitive_node_count(component: ComponentPrimitive) -> u32 {
         ComponentPrimitive::RoundedRect(_) => 4,
         ComponentPrimitive::Ellipse(_) => 4,
         ComponentPrimitive::RectCircleCutout(_) => 8,
+        ComponentPrimitive::RectRoundedRectCutout(_) => 12,
         ComponentPrimitive::Polygon(polygon) => polygon.point_count as u32,
     }
 }
@@ -5987,7 +5996,13 @@ fn lettering_component_group(
         .collect::<Vec<_>>();
     let counter_count = components
         .iter()
-        .filter(|component| matches!(component, ComponentPrimitive::RectCircleCutout(_)))
+        .filter(|component| {
+            matches!(
+                component,
+                ComponentPrimitive::RectCircleCutout(_)
+                    | ComponentPrimitive::RectRoundedRectCutout(_)
+            )
+        })
         .count();
     let curved_component_count = components
         .iter()
@@ -6776,6 +6791,7 @@ fn row_has_expressive_component(components: &[ComponentPrimitive]) -> bool {
             ComponentPrimitive::RoundedRect(_)
                 | ComponentPrimitive::Ellipse(_)
                 | ComponentPrimitive::RectCircleCutout(_)
+                | ComponentPrimitive::RectRoundedRectCutout(_)
                 | ComponentPrimitive::Polygon(_)
         )
     })
@@ -6850,6 +6866,7 @@ fn detect_accented_lettering_components(
             ComponentPrimitive::Ellipse(_)
                 | ComponentPrimitive::RoundedRect(_)
                 | ComponentPrimitive::Rectangle(_)
+                | ComponentPrimitive::RectRoundedRectCutout(_)
                 | ComponentPrimitive::Polygon(_)
         ) {
             return None;
@@ -6902,6 +6919,13 @@ fn detect_lettering_component_primitive_candidates(
         if let Some(cutout) = detect_rect_with_circle_cutout(&component_mask, width, height) {
             has_expressive_component = true;
             primitives.push(ComponentPrimitive::RectCircleCutout(cutout));
+            continue;
+        }
+        if let Some(cutout) =
+            detect_rect_with_rounded_rect_cutout_from_binary_mask(&component_mask, width, height)
+        {
+            has_expressive_component = true;
+            primitives.push(ComponentPrimitive::RectRoundedRectCutout(cutout));
             continue;
         }
         return None;
@@ -8474,6 +8498,23 @@ fn detect_rect_with_rounded_rect_cutout(
     width: u32,
     height: u32,
 ) -> Option<RectRoundedRectCutout> {
+    detect_rect_with_rounded_rect_cutout_impl(mask, Some(raw), width, height)
+}
+
+fn detect_rect_with_rounded_rect_cutout_from_binary_mask(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<RectRoundedRectCutout> {
+    detect_rect_with_rounded_rect_cutout_impl(mask, None, width, height)
+}
+
+fn detect_rect_with_rounded_rect_cutout_impl(
+    mask: &[u8],
+    raw: Option<&[u8]>,
+    width: u32,
+    height: u32,
+) -> Option<RectRoundedRectCutout> {
     let (rect, visible) = visible_bounding_rect(mask, width, height)?;
     if rect.width < 16 || rect.height < 16 {
         return None;
@@ -8691,7 +8732,7 @@ fn rect_from_off_component(component: &OffComponent) -> Option<Rect> {
 
 fn rounded_rect_from_off_component(
     mask: &[u8],
-    raw: &[u8],
+    raw: Option<&[u8]>,
     width: u32,
     height: u32,
     component: &OffComponent,
@@ -8711,7 +8752,10 @@ fn rounded_rect_from_off_component(
         return None;
     }
     let mut radius = (missing_area / (4.0 - std::f64::consts::PI)).sqrt();
-    if off_component_has_partial_alpha(raw, width, height, component) {
+    if raw
+        .map(|raw| off_component_has_partial_alpha(raw, width, height, component))
+        .unwrap_or(false)
+    {
         radius = (radius - 2.0).max(3.0);
     }
     let radius = radius.min(f64::from(rect.width.min(rect.height)) / 2.0);
@@ -12031,6 +12075,109 @@ mod tests {
         assert_eq!(lettering_group.metadata["tapered_component_count"], 1);
         assert_eq!(lettering_group.metadata["gap_count"], 4);
         assert_eq!(lettering_group.metadata["gap_variation_count"], 4);
+        assert_eq!(lettering_group.metadata["nonuniform_spacing"], true);
+        assert_eq!(
+            lettering_group.metadata["ocr_text"],
+            serde_json::Value::Null
+        );
+    }
+
+    #[test]
+    fn editable_color_segments_recover_rounded_counter_wordmark_group() {
+        let width = 196;
+        let height = 72;
+        let first_round = RoundedRect {
+            rect: Rect {
+                x: 10,
+                y: 14,
+                width: 12,
+                height: 44,
+            },
+            rx: 6.0,
+            ry: 6.0,
+        };
+        let counter_rect = Rect {
+            x: 36,
+            y: 18,
+            width: 24,
+            height: 40,
+        };
+        let rounded_counter = RoundedRect {
+            rect: Rect {
+                x: 42,
+                y: 28,
+                width: 12,
+                height: 18,
+            },
+            rx: 5.0,
+            ry: 5.0,
+        };
+        let taper = vec![
+            Point { x: 78, y: 58 },
+            Point { x: 90, y: 20 },
+            Point { x: 106, y: 20 },
+            Point { x: 118, y: 58 },
+        ];
+        let oval = Ellipse {
+            cx: 140.0,
+            cy: 39.0,
+            rx: 10.0,
+            ry: 19.0,
+        };
+        let terminal = RoundedRect {
+            rect: Rect {
+                x: 170,
+                y: 26,
+                width: 16,
+                height: 32,
+            },
+            rx: 8.0,
+            ry: 8.0,
+        };
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let px = f64::from(x) + 0.5;
+                let py = f64::from(y) + 0.5;
+                let inside_counter_rect = x >= counter_rect.x
+                    && y >= counter_rect.y
+                    && x < counter_rect.x + counter_rect.width
+                    && y < counter_rect.y + counter_rect.height
+                    && !point_inside_rounded_rect(x, y, rounded_counter, 0.0);
+                if point_inside_rounded_rect(x, y, first_round, 0.0)
+                    || inside_counter_rect
+                    || point_inside_polygon(px, py, &taper)
+                    || point_inside_ellipse(x, y, oval, 0.0)
+                    || point_inside_rounded_rect(x, y, terminal, 0.0)
+                {
+                    raw.extend_from_slice(&[30, 64, 175, 255]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+
+        assert_eq!(vectorization.path_count, 5);
+        assert_eq!(vectorization.node_count, 29);
+        assert!(vectorization.scene_graph.nodes.iter().any(|node| {
+            node.kind == "compound_path"
+                && node.metadata["negative_shape_hint"] == "rounded_rectangle"
+        }));
+        let lettering_group = vectorization
+            .scene_graph
+            .groups
+            .iter()
+            .find(|group| group.metadata["relationship"] == "lettering_like_group")
+            .unwrap();
+        assert_eq!(
+            lettering_group.metadata["lettering_group_kind"],
+            "mixed_component_logotype"
+        );
+        assert_eq!(lettering_group.metadata["glyph_component_count"], 5);
+        assert_eq!(lettering_group.metadata["counter_count"], 1);
+        assert_eq!(lettering_group.metadata["polygon_component_count"], 1);
         assert_eq!(lettering_group.metadata["nonuniform_spacing"], true);
         assert_eq!(
             lettering_group.metadata["ocr_text"],

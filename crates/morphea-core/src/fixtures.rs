@@ -2254,6 +2254,30 @@ impl PrimitiveFixtureSpec {
                 .collect();
         }
 
+        if self.primitive_kind == "lettering_rounded_counter_mark" {
+            let shape_kinds = [
+                "rounded_rectangle",
+                "compound_path",
+                "polygon",
+                "ellipse",
+                "rounded_rectangle",
+            ];
+            return shape_kinds
+                .iter()
+                .enumerate()
+                .map(|(index, kind)| ShapeTruth {
+                    shape_id: format!("shape_{index:03}"),
+                    kind: (*kind).to_owned(),
+                    expected_strategy: format!("primitive-{kind}"),
+                    params: Metadata::new(),
+                    fill: self.palette.first().map(|color| (*color).to_owned()),
+                    stroke: None,
+                    visible_mask: Some(format!("masks/visible_shape_{index:03}.png")),
+                    amodal_mask: None,
+                })
+                .collect();
+        }
+
         if self.primitive_kind == "lettering_stacked_mark" {
             let shape_kinds = [
                 "rounded_rectangle",
@@ -4537,7 +4561,9 @@ impl PrimitiveFixtureSpec {
                 "polygon".to_owned(),
                 "rounded_rectangle".to_owned(),
             ]
-        } else if self.primitive_kind == "lettering_variable_spacing_mark" {
+        } else if self.primitive_kind == "lettering_variable_spacing_mark"
+            || self.primitive_kind == "lettering_rounded_counter_mark"
+        {
             vec![
                 "rounded_rectangle".to_owned(),
                 "compound_path".to_owned(),
@@ -4927,6 +4953,27 @@ impl PrimitiveFixtureSpec {
                 .collect(),
             }];
         }
+        if self.primitive_kind == "lettering_rounded_counter_mark" {
+            return vec![GroupTruth {
+                group_id: "group_000".to_owned(),
+                children: (0..self.shape_count())
+                    .map(|index| format!("shape_{index:03}"))
+                    .collect(),
+                kind: "lettering_like_group".to_owned(),
+                metadata: [
+                    (
+                        "expected_lettering_group_kind".to_owned(),
+                        serde_json::json!("mixed_component_logotype"),
+                    ),
+                    (
+                        "expected_nonuniform_spacing".to_owned(),
+                        serde_json::json!(true),
+                    ),
+                ]
+                .into_iter()
+                .collect(),
+            }];
+        }
         if self.primitive_kind == "lettering_stacked_mark" {
             return vec![
                 GroupTruth {
@@ -5046,6 +5093,7 @@ impl PrimitiveFixtureSpec {
                 | "lettering_multicolor_mark"
                 | "lettering_contrast_mark"
                 | "lettering_variable_spacing_mark"
+                | "lettering_rounded_counter_mark"
                 | "lettering_stacked_mark"
                 | "lettering_accent_mark"
                 | "lettering_multi_accent_mark"
@@ -7761,6 +7809,22 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 1,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "logotype-lumo-bank-rounded-counter-wordmark",
+            title: "Synthetic Logotype Lumo Bank Rounded Counter Wordmark",
+            primitive_kind: "lettering_rounded_counter_mark",
+            family: "synthetic-logo",
+            svg_body: r##"  <rect id="shape_000" x="42" y="184" width="28" height="144" rx="14" fill="#1e40af"/>
+  <path id="shape_001" fill="#1e40af" fill-rule="evenodd" d="M106 198 H166 V328 H106 Z M132 236 H140 A10 10 0 0 1 150 246 V278 A10 10 0 0 1 140 288 H132 A10 10 0 0 1 122 278 V246 A10 10 0 0 1 132 236 Z"/>
+  <path id="shape_002" fill="#1e40af" d="M190 328 L218 206 L254 206 L282 328 Z"/>
+  <ellipse id="shape_003" cx="318" cy="260" rx="22" ry="68" fill="#1e40af"/>
+  <rect id="shape_004" x="398" y="226" width="46" height="102" rx="23" fill="#1e40af"/>"##,
+            palette: &["#1e40af"],
+            fill: None,
+            stroke: None,
+            connected_components: 5,
+            holes: 1,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "logotype-taro-craft-stacked-wordmark",
             title: "Synthetic Logotype Taro Craft Stacked Wordmark",
             primitive_kind: "lettering_stacked_mark",
@@ -8858,7 +8922,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 211);
+        assert_eq!(summary.fixture_count, 212);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());

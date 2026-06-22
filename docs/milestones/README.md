@@ -19,11 +19,11 @@ evidence stays in [Implementation Progress](../implementation-progress.md).
 | State | Milestone area | Summary |
 | --- | --- | --- |
 | Done | M0 | Runnable Rust workspace, CLI skeleton, schemas, runtime contracts, and CI smoke. |
-| Done | M1 | 211 committed Golden fixtures, fixture drift checks, evaluation reports, and a seeded qualitative gate contract. |
+| Done | M1 | 212 committed Golden fixtures, fixture drift checks, evaluation reports, and a seeded qualitative gate contract. |
 | Done | M2 | Raster evidence, palette/background handling, overlays, correction logs, and library-internal logo normalization. |
 | Done | M3 | Deterministic editable SVG export, SceneGraph/RegionGraph output, compatibility gates, and generated-logo smoke. |
 | Done | M4 | Seeded topology, cutout, occlusion, same-color, export-equivalence, and layer-order evidence. |
-| Done | M5 | Stroke seeds, repetition evidence, pseudo-lettering, icon/wordmark, mixed icon-wordmark, counter-rich icon-wordmark, multicolor icon-wordmark, multicolor wordmark, accent wordmark, multi-accent wordmark, mixed-accent wordmark, contrast wordmark, variable-spacing wordmark, stacked wordmark, curved, mixed, slanted, and tapered logotype groups. |
+| Done | M5 | Stroke seeds, repetition evidence, pseudo-lettering, icon/wordmark, mixed icon-wordmark, counter-rich icon-wordmark, multicolor icon-wordmark, multicolor wordmark, accent wordmark, multi-accent wordmark, mixed-accent wordmark, contrast wordmark, variable-spacing wordmark, rounded-counter wordmark, stacked wordmark, curved, mixed, slanted, and tapered logotype groups. |
 | Done | M6 | Structured AI proposal boundary and deterministic ablation reporting, with real models disabled by default. |
 | Done | M7 | Degradation fixtures, generated-logo robustness smoke, narrow material handling, deterministic mode, and review reports. |
 | Todo | M1 | Curated qualitative samples with explicit source/license/permission provenance. |

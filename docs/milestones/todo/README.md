@@ -45,5 +45,7 @@ mixed-accent wordmark slice is tracked in
 [M5 Mixed-Accent Wordmark](../done/m5-mixed-accent-wordmark.md). The current
 variable-spacing wordmark slice is tracked in
 [M5 Variable-Spacing Wordmark](../done/m5-variable-spacing-wordmark.md).
-Further M5 work should introduce genuinely new variation rather than repeating
-those cases.
+The current rounded-counter wordmark slice is tracked in
+[M5 Rounded-Counter Wordmark](../done/m5-rounded-counter-wordmark.md). Further
+M5 work should introduce genuinely new variation rather than repeating those
+cases.
