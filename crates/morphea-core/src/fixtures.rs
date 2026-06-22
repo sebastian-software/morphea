@@ -2359,7 +2359,9 @@ impl PrimitiveFixtureSpec {
                 .collect();
         }
 
-        if self.primitive_kind == "lettering_rounded_counter_mark" {
+        if self.primitive_kind == "lettering_rounded_counter_mark"
+            || self.primitive_kind == "lettering_polygon_counter_mark"
+        {
             let shape_kinds = [
                 "rounded_rectangle",
                 "compound_path",
@@ -4701,6 +4703,7 @@ impl PrimitiveFixtureSpec {
             ]
         } else if self.primitive_kind == "lettering_variable_spacing_mark"
             || self.primitive_kind == "lettering_rounded_counter_mark"
+            || self.primitive_kind == "lettering_polygon_counter_mark"
         {
             vec![
                 "rounded_rectangle".to_owned(),
@@ -5178,7 +5181,9 @@ impl PrimitiveFixtureSpec {
                 .collect(),
             }];
         }
-        if self.primitive_kind == "lettering_rounded_counter_mark" {
+        if self.primitive_kind == "lettering_rounded_counter_mark"
+            || self.primitive_kind == "lettering_polygon_counter_mark"
+        {
             return vec![GroupTruth {
                 group_id: "group_000".to_owned(),
                 children: (0..self.shape_count())
@@ -5341,6 +5346,7 @@ impl PrimitiveFixtureSpec {
                 | "lettering_contrast_mark"
                 | "lettering_variable_spacing_mark"
                 | "lettering_rounded_counter_mark"
+                | "lettering_polygon_counter_mark"
                 | "lettering_slot_counter_mark"
                 | "lettering_stacked_mark"
                 | "lettering_accent_mark"
@@ -8136,6 +8142,22 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 1,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "logotype-kova-bank-polygon-counter-wordmark",
+            title: "Synthetic Logotype Kova Bank Polygon Counter Wordmark",
+            primitive_kind: "lettering_polygon_counter_mark",
+            family: "synthetic-logo",
+            svg_body: r##"  <rect id="shape_000" x="42" y="184" width="28" height="144" rx="14" fill="#0e3f6b"/>
+  <path id="shape_001" fill="#0e3f6b" fill-rule="evenodd" d="M106 198 H166 V328 H106 Z M136 232 L154 263 L136 294 L118 263 Z"/>
+  <path id="shape_002" fill="#0e3f6b" d="M190 328 L218 206 L254 206 L282 328 Z"/>
+  <ellipse id="shape_003" cx="318" cy="260" rx="22" ry="68" fill="#0e3f6b"/>
+  <rect id="shape_004" x="398" y="226" width="46" height="102" rx="23" fill="#0e3f6b"/>"##,
+            palette: &["#0e3f6b"],
+            fill: None,
+            stroke: None,
+            connected_components: 5,
+            holes: 1,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "logotype-taro-craft-stacked-wordmark",
             title: "Synthetic Logotype Taro Craft Stacked Wordmark",
             primitive_kind: "lettering_stacked_mark",
@@ -9233,7 +9255,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 215);
+        assert_eq!(summary.fixture_count, 216);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());

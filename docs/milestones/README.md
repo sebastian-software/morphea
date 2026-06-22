@@ -19,11 +19,11 @@ evidence stays in [Implementation Progress](../implementation-progress.md).
 | State | Milestone area | Summary |
 | --- | --- | --- |
 | Done | M0 | Runnable Rust workspace, CLI skeleton, schemas, runtime contracts, and CI smoke. |
-| Done | M1 | 215 committed Golden fixtures, fixture drift checks, evaluation reports, and a seeded qualitative gate contract. |
+| Done | M1 | 216 committed Golden fixtures, fixture drift checks, evaluation reports, and a seeded qualitative gate contract. |
 | Done | M2 | Raster evidence, palette/background handling, overlays, correction logs, and library-internal logo normalization. |
 | Done | M3 | Deterministic editable SVG export, SceneGraph/RegionGraph output, compatibility gates, generated-logo smoke, normalized contour simplification, structure summaries, and logo path-segment grouping. |
 | Done | M4 | Seeded topology, cutout, occlusion, same-color, export-equivalence, and layer-order evidence. |
-| Done | M5 | Stroke seeds, repetition evidence, pseudo-lettering, icon/wordmark, mixed icon-wordmark, counter-rich icon-wordmark, multicolor icon-wordmark, icon curved-wordmark, generated-logo icon/wordmark candidates, multicolor wordmark, tricolor wordmark, accent wordmark, multi-accent wordmark, mixed-accent wordmark, contrast wordmark, variable-spacing wordmark, rounded-counter wordmark, slot-counter wordmark, stacked wordmark, curved, mixed, slanted, and tapered logotype groups. |
+| Done | M5 | Stroke seeds, repetition evidence, pseudo-lettering, icon/wordmark, mixed icon-wordmark, counter-rich icon-wordmark, multicolor icon-wordmark, icon curved-wordmark, generated-logo icon/wordmark candidates, multicolor wordmark, tricolor wordmark, accent wordmark, multi-accent wordmark, mixed-accent wordmark, contrast wordmark, variable-spacing wordmark, rounded-counter wordmark, polygon-counter wordmark, slot-counter wordmark, stacked wordmark, curved, mixed, slanted, and tapered logotype groups. |
 | Done | M6 | Structured AI proposal boundary and deterministic ablation reporting, with real models disabled by default. |
 | Done | M7 | Degradation fixtures, generated-logo robustness and efficiency smoke, narrow material handling, deterministic mode, and review reports. |
 | Todo | M1 | Curated qualitative samples with explicit source/license/permission provenance. |
@@ -34,8 +34,8 @@ evidence stays in [Implementation Progress](../implementation-progress.md).
 
 ## Current Working Order
 
-1. Continue M5 with the focused
-   [next wordmark fixture slice](todo/m5-next-wordmark-fixture-slice.md).
+1. Continue M5 with another materially different synthetic wordmark variation
+   only when it exposes a new grouping or vectorization failure mode.
 2. Keep M1 qualitative or real-world samples deferred until provenance is
    explicit.
 3. Add M4/M7 depth only when the new case family is materially different from

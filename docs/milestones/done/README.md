@@ -12,15 +12,16 @@ the state-sorted companion to the long-form
 | Area | Document | Current done state |
 | --- | --- | --- |
 | M0 | [Repository and Runtime Foundation](m0-foundation.md) | Workspace, CLI, schemas, runtime contracts, and CI smoke exist. |
-| M1 | [Fixtures and Evaluation](m1-fixtures-evaluation.md) | 215 Golden fixture bundles, drift checks, evaluation output, and qualitative-gate contract are seeded. |
+| M1 | [Fixtures and Evaluation](m1-fixtures-evaluation.md) | 216 Golden fixture bundles, drift checks, evaluation output, and qualitative-gate contract are seeded. |
 | M2 | [Raster Evidence and Logo Normalization](m2-raster-evidence.md) | Raster analysis, palette/background handling, overlays, and Rust-core logo normalization are implemented. |
 | M3 | [Baseline Vectorization and Logo Smoke](m3-vectorization-logo-smoke.md) | Deterministic SVG export, SceneGraph/RegionGraph reports, compatibility gates, and generated-logo smoke exist. |
 | M3/M7 | [Generated-Logo Contour Efficiency](m3-logo-contour-efficiency.md) | Logo-normalized vectorization uses conservative contour simplification and gates the generated-logo corpus under an 8k node budget. |
 | M3/M7 | [Generated-Logo Structure Summary](m3-logo-structure-summary.md) | Logo-smoke reports now expose path-only, primitive, group, icon, and lettering coverage for the generated-logo corpus. |
 | M3/M7 | [Generated-Logo Path Segment Grouping](m3-logo-path-segment-grouping.md) | Logo-normalized generic color-family paths are grouped as `logo_path_segments`, reducing path-only generated-logo cases to zero. |
 | M4 | [Topology and Layer Seeds](m4-topology-layer-seeds.md) | Topology, cutout, occlusion, same-color, export-equivalence, and layer-order seed cases are gated. |
-| M5 | [Strokes, Repetition, and Lettering Seeds](m5-lettering-logotype-seeds.md) | Stroke, repetition, pseudo-lettering, icon/wordmark, curved, mixed, slanted, tapered, mixed icon-wordmark, counter-rich icon-wordmark, multicolor icon-wordmark, icon curved-wordmark, multicolor wordmark, tricolor wordmark, accent wordmark, multi-accent wordmark, mixed-accent wordmark, contrast wordmark, variable-spacing wordmark, rounded-counter wordmark, slot-counter wordmark, and stacked wordmark groups are seeded. |
+| M5 | [Strokes, Repetition, and Lettering Seeds](m5-lettering-logotype-seeds.md) | Stroke, repetition, pseudo-lettering, icon/wordmark, curved, mixed, slanted, tapered, mixed icon-wordmark, counter-rich icon-wordmark, multicolor icon-wordmark, icon curved-wordmark, multicolor wordmark, tricolor wordmark, accent wordmark, multi-accent wordmark, mixed-accent wordmark, contrast wordmark, variable-spacing wordmark, rounded-counter wordmark, polygon-counter wordmark, slot-counter wordmark, and stacked wordmark groups are seeded. |
 | M5 | [Generated-Logo Icon and Wordmark Candidates](m5-generated-logo-icon-wordmark-candidates.md) | All 10 generated-logo smoke cases now emit conservative `icon_group` and `lettering_like_group` candidates from logo layout contours. |
+| M5 | [Polygon-Counter Wordmark](m5-polygon-counter-wordmark.md) | A synthetic logotype slice validates a diamond-like polygonal counter inside an editable mixed-component wordmark group. |
 | M5 | [Slot-Counter Wordmark](m5-slot-counter-wordmark.md) | The latest synthetic logotype slice validates two line-like counters inside one editable mixed-component wordmark group. |
 | M5 | [Icon Curved Wordmark](m5-icon-curved-wordmark.md) | A synthetic logo slice validates icon separation with a curved editable wordmark group. |
 | M5 | [Tricolor Wordmark](m5-tricolor-wordmark.md) | A synthetic logotype slice validates three editable mixed-component wordmark color groups. |
@@ -36,15 +37,15 @@ the state-sorted companion to the long-form
 
 ## Latest Done Slice
 
-The latest validated slice adds generated-logo icon and wordmark candidates. See
-[Generated-Logo Icon and Wordmark Candidates](m5-generated-logo-icon-wordmark-candidates.md) for
+The latest validated slice adds polygon-counter wordmark recovery. See
+[Polygon-Counter Wordmark](m5-polygon-counter-wordmark.md) for
 the small standalone record.
 
-- Logo-normalized contour path nodes now carry segment bounds.
-- The current 10-logo corpus has `path_only_case_count = 0`.
-- All 10 generated-logo cases now have `logo_path_segments`.
-- All 10 generated-logo cases now have both `icon_group` and
-  `lettering_like_group` candidates with `ocr_text: null`.
+- The Golden corpus now has 216 fixture bundles.
+- `logotype-kova-bank-polygon-counter-wordmark` gates a fictional
+  diamond-like polygon counter.
+- The recovered compound glyph carries `negative_shape_hint = "polygon"`.
+- Lettering groups keep `ocr_text: null`.
 
 ## Promotion Rule
 

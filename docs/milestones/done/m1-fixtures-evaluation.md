@@ -6,7 +6,7 @@ Status: Seeded and actively growing
 ## Implemented or Seeded
 
 - Golden fixture generator.
-- 215 committed fixture bundles.
+- 216 committed fixture bundles.
 - `source.svg`, raster inputs, masks, ground truth, expected metrics, and
   previews for generated fixtures.
 - Fixture drift checks.

@@ -18,7 +18,7 @@ Status: Validated
 
 ## Evidence
 
-- Golden fixture corpus: 215 committed fixture bundles.
+- Golden fixture corpus: 216 committed fixture bundles.
 - Isolated editable vectorization:
   - `input-512.png`: `path_count = 6`, `node_count = 32`,
     `pixel_error = 0.0002415189556047023`.

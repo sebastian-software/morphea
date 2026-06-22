@@ -5,14 +5,13 @@ Status: Open near-term work
 
 ## Next Work
 
-- Treat [Next Wordmark Fixture Slice](m5-next-wordmark-fixture-slice.md) as the
-  current concrete M5 entry point.
 - Continue beyond segmented, curved-component, mixed-component, slanted,
   tapered, counter-rich icon/wordmark, multicolor icon/wordmark, multicolor
   wordmark, tricolor wordmark, accent wordmark, multi-accent wordmark,
   mixed-accent wordmark, contrast wordmark, variable-spacing wordmark,
-  rounded-counter wordmark, slot-counter wordmark, stacked wordmark, and icon
-  curved-wordmark logotypes toward broader synthetic wordmark variation.
+  rounded-counter wordmark, polygon-counter wordmark, slot-counter wordmark,
+  stacked wordmark, and icon curved-wordmark logotypes toward broader
+  synthetic wordmark variation.
 - Add generated or authored fictional wordmark fixtures with broader
   stroke-contrast-like glyph geometry, further materially different counters
   beyond circle, rounded-rectangle, and line-like slots, additional
@@ -30,7 +29,8 @@ Status: Open near-term work
 
 - Add a craft or service wordmark only when it introduces a new spacing,
   primitive-family, or grouping failure mode beyond the current contrast and
-  variable-spacing, rounded-counter, slot-counter, and stacked wordmark seeds.
+  variable-spacing, rounded-counter, polygon-counter, slot-counter, and stacked
+  wordmark seeds.
 - Add broader multicolor wordmark variants only when they introduce a new
   primitive-family, icon separation, or spacing failure mode beyond the current
   multicolor icon/wordmark, multicolor wordmark, and tricolor wordmark seeds.

@@ -67,6 +67,12 @@ struct RectRoundedRectCutout {
     cutout: RoundedRect,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RectPolygonCutout {
+    rect: Rect,
+    cutout: PolygonPrimitive,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct RectCrossCutout {
     rect: Rect,
@@ -120,6 +126,7 @@ enum ComponentPrimitive {
     RectCircleCutout(RectCircleCutout),
     RectSingleRectCutout(RectSingleRectCutout),
     RectRoundedRectCutout(RectRoundedRectCutout),
+    RectPolygonCutout(RectPolygonCutout),
     Polygon(PolygonPrimitive),
 }
 
@@ -137,6 +144,7 @@ impl ComponentPrimitive {
             ComponentPrimitive::RectCircleCutout(cutout) => cutout.rect,
             ComponentPrimitive::RectSingleRectCutout(cutout) => cutout.rect,
             ComponentPrimitive::RectRoundedRectCutout(cutout) => cutout.rect,
+            ComponentPrimitive::RectPolygonCutout(cutout) => cutout.rect,
             ComponentPrimitive::Polygon(polygon) => polygon.bounds,
         }
     }
@@ -588,6 +596,16 @@ pub fn vectorize_visible_alpha_editable_with_options(
         return Ok(vectorization.with_editability_metadata());
     }
     if color_seed_count > 1 {
+        if compact_opaque_color_seed_cluster(&color_seeds) {
+            if let Some(vectorization) = single_color_lettering_components_from_rgba(
+                &raw,
+                width,
+                height,
+                options.color_tolerance,
+            ) {
+                return Ok(vectorization.with_editability_metadata());
+            }
+        }
         return Ok(color_segment_editable_from_rgba(
             &raw,
             width,
@@ -697,6 +715,12 @@ pub fn vectorize_visible_alpha_editable_with_options(
                 .with_editability_metadata(),
         );
     }
+    if let Some(cutout) = detect_rect_with_polygon_cutout(&mask, width, height) {
+        return Ok(
+            rect_polygon_cutout_vectorization(width, height, fill, cutout)
+                .with_editability_metadata(),
+        );
+    }
     if let Some(cutout) = detect_rect_with_cross_cutout(&mask, width, height) {
         return Ok(
             rect_cross_cutout_vectorization(width, height, fill, &cutout)
@@ -733,12 +757,37 @@ pub fn vectorize_visible_alpha_editable_with_options(
         return Ok(polygon_vectorization(width, height, fill, &polygon).with_editability_metadata());
     }
     if let Some(vectorization) =
+        single_color_lettering_components_from_rgba(&raw, width, height, options.color_tolerance)
+    {
+        return Ok(vectorization.with_editability_metadata());
+    }
+    if let Some(vectorization) =
         same_color_overlap_ambiguity_fallback_from_mask(&mask, width, height, fill)
     {
         return Ok(vectorization.with_editability_metadata());
     }
 
     Ok(contour_baseline_from_mask(&mask, width, height, fill).with_editability_metadata())
+}
+
+fn single_color_lettering_components_from_rgba(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    color_tolerance: u8,
+) -> Option<BaselineVectorization> {
+    let seed = *dominant_opaque_color_seeds(raw).first()?;
+    let mask = color_family_mask(raw, seed, color_tolerance);
+    if let Some(components) = detect_lettering_component_primitives(&mask, width, height) {
+        return Some(lettering_component_primitives_vectorization(
+            width,
+            height,
+            seed,
+            &components,
+        ));
+    }
+    detect_lettering_component_primitive_rows(&mask, width, height)
+        .map(|rows| lettering_component_primitive_rows_vectorization(width, height, seed, &rows))
 }
 
 fn degraded_alpha_primitive_from_rgba(
@@ -4015,6 +4064,7 @@ fn component_primitive_element(fill: [u8; 4], component: ComponentPrimitive) -> 
         ComponentPrimitive::RectRoundedRectCutout(cutout) => {
             rect_rounded_rect_cutout_element(fill, cutout)
         }
+        ComponentPrimitive::RectPolygonCutout(cutout) => rect_polygon_cutout_element(fill, cutout),
         ComponentPrimitive::Polygon(polygon) => polygon_element(fill, polygon.points()),
     }
 }
@@ -4054,6 +4104,9 @@ fn component_primitive_scene_node(
         ComponentPrimitive::RectRoundedRectCutout(cutout) => {
             rect_rounded_rect_cutout_scene_node(node_id, cutout, parent_group)
         }
+        ComponentPrimitive::RectPolygonCutout(cutout) => {
+            rect_polygon_cutout_scene_node(node_id, cutout, parent_group)
+        }
         ComponentPrimitive::Polygon(polygon) => {
             let mut node = if let Some(parent_group) = parent_group {
                 scene_node_in_group(node_id, "polygon", parent_group)
@@ -4077,6 +4130,7 @@ fn component_primitive_node_count(component: ComponentPrimitive) -> u32 {
         ComponentPrimitive::RectCircleCutout(_) => 8,
         ComponentPrimitive::RectSingleRectCutout(_) => 8,
         ComponentPrimitive::RectRoundedRectCutout(_) => 12,
+        ComponentPrimitive::RectPolygonCutout(cutout) => 4 + cutout.cutout.point_count as u32,
         ComponentPrimitive::Polygon(polygon) => polygon.point_count as u32,
     }
 }
@@ -5014,6 +5068,49 @@ fn rect_rounded_rect_cutout_scene_node(
     node
 }
 
+fn rect_polygon_cutout_vectorization(
+    canvas_width: u32,
+    canvas_height: u32,
+    fill: [u8; 4],
+    cutout: RectPolygonCutout,
+) -> BaselineVectorization {
+    let element = rect_polygon_cutout_element(fill, cutout);
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="{canvas_height}" viewBox="0 0 {canvas_width} {canvas_height}">{element}</svg>
+"#,
+    );
+    BaselineVectorization {
+        svg,
+        path_count: 1,
+        node_count: 4 + cutout.cutout.point_count as u32,
+        scene_graph: scene_graph(
+            "editable_rect_polygon_cutout",
+            vec![rect_polygon_cutout_scene_node("node_000", cutout, None)],
+        ),
+    }
+}
+
+fn rect_polygon_cutout_element(fill: [u8; 4], cutout: RectPolygonCutout) -> String {
+    format!(
+        r#"<path d="{}" fill="{}" fill-rule="evenodd"/>"#,
+        rect_polygon_cutout_path_data(cutout),
+        rgba_to_css(fill),
+    )
+}
+
+fn rect_polygon_cutout_path_data(cutout: RectPolygonCutout) -> String {
+    let rect = cutout.rect;
+    format!(
+        "M {} {} H {} V {} H {} Z {}",
+        format_number(f64::from(rect.x)),
+        format_number(f64::from(rect.y)),
+        format_number(f64::from(rect.x + rect.width)),
+        format_number(f64::from(rect.y + rect.height)),
+        format_number(f64::from(rect.x)),
+        polygon_path_data(cutout.cutout.points()),
+    )
+}
+
 fn rect_cross_cutout_vectorization(
     canvas_width: u32,
     canvas_height: u32,
@@ -5141,6 +5238,68 @@ fn rect_cross_cutout_scene_node(
     node.metadata.insert(
         "cutout_height".to_owned(),
         serde_json::json!(cutout_bounds.height),
+    );
+    node.metadata
+        .insert("cutout_points".to_owned(), serde_json::json!(cutout_points));
+    node.metadata.insert(
+        "rejected_alternative".to_owned(),
+        serde_json::json!(BACKGROUND_OVERLAY_CUTOUT_ALTERNATIVE),
+    );
+    if let Some(parent_group) = parent_group {
+        node.parent_group = Some(parent_group.to_owned());
+    }
+    node
+}
+
+fn rect_polygon_cutout_scene_node(
+    node_id: &str,
+    cutout: RectPolygonCutout,
+    parent_group: Option<&str>,
+) -> SceneNode {
+    let rect = cutout.rect;
+    let cutout_bounds = cutout.cutout.bounds;
+    let cutout_points = cutout
+        .cutout
+        .points()
+        .iter()
+        .map(|point| serde_json::json!([point.x, point.y]))
+        .collect::<Vec<_>>();
+    let mut node = scene_node(node_id, "compound_path");
+    node.metadata
+        .insert("outer_shape".to_owned(), serde_json::json!("rectangle"));
+    node.metadata.insert(
+        "negative_shape_hint".to_owned(),
+        serde_json::json!("polygon"),
+    );
+    node.metadata
+        .insert("cutout_count".to_owned(), serde_json::json!(1));
+    node.metadata.insert(
+        "construction".to_owned(),
+        serde_json::json!("compound_path_evenodd"),
+    );
+    node.metadata
+        .insert("x".to_owned(), serde_json::json!(rect.x));
+    node.metadata
+        .insert("y".to_owned(), serde_json::json!(rect.y));
+    node.metadata
+        .insert("width".to_owned(), serde_json::json!(rect.width));
+    node.metadata
+        .insert("height".to_owned(), serde_json::json!(rect.height));
+    node.metadata
+        .insert("cutout_x".to_owned(), serde_json::json!(cutout_bounds.x));
+    node.metadata
+        .insert("cutout_y".to_owned(), serde_json::json!(cutout_bounds.y));
+    node.metadata.insert(
+        "cutout_width".to_owned(),
+        serde_json::json!(cutout_bounds.width),
+    );
+    node.metadata.insert(
+        "cutout_height".to_owned(),
+        serde_json::json!(cutout_bounds.height),
+    );
+    node.metadata.insert(
+        "cutout_point_count".to_owned(),
+        serde_json::json!(cutout.cutout.point_count),
     );
     node.metadata
         .insert("cutout_points".to_owned(), serde_json::json!(cutout_points));
@@ -6503,8 +6662,13 @@ fn lettering_component_group(
                 ComponentPrimitive::RectCircleCutout(_)
                     | ComponentPrimitive::RectSingleRectCutout(_)
                     | ComponentPrimitive::RectRoundedRectCutout(_)
+                    | ComponentPrimitive::RectPolygonCutout(_)
             )
         })
+        .count();
+    let polygon_counter_count = components
+        .iter()
+        .filter(|component| matches!(component, ComponentPrimitive::RectPolygonCutout(_)))
         .count();
     let curved_component_count = components
         .iter()
@@ -6557,6 +6721,12 @@ fn lettering_component_group(
         group.metadata.insert(
             "accented_baseline_group".to_owned(),
             serde_json::json!(true),
+        );
+    }
+    if polygon_counter_count > 0 {
+        group.metadata.insert(
+            "polygon_counter_count".to_owned(),
+            serde_json::json!(polygon_counter_count),
         );
     }
     if polygon_component_count > 0 {
@@ -7371,6 +7541,7 @@ fn detect_accented_lettering_components(
                 | ComponentPrimitive::Rectangle(_)
                 | ComponentPrimitive::RectSingleRectCutout(_)
                 | ComponentPrimitive::RectRoundedRectCutout(_)
+                | ComponentPrimitive::RectPolygonCutout(_)
                 | ComponentPrimitive::Polygon(_)
         ) {
             return None;
@@ -7439,6 +7610,11 @@ fn detect_lettering_component_primitive_candidates(
             primitives.push(ComponentPrimitive::RectRoundedRectCutout(cutout));
             continue;
         }
+        if let Some(cutout) = detect_rect_with_polygon_cutout(&component_mask, width, height) {
+            has_expressive_component = true;
+            primitives.push(ComponentPrimitive::RectPolygonCutout(cutout));
+            continue;
+        }
         return None;
     }
 
@@ -7471,7 +7647,7 @@ fn detect_small_diamond_polygon(mask: &[u8], width: u32, height: u32) -> Option<
 
     let aspect = f64::from(rect.width) / f64::from(rect.height);
     let fill_ratio = visible as f64 / (f64::from(rect.width) * f64::from(rect.height));
-    if !(0.65..=1.45).contains(&aspect) || !(0.35..=0.68).contains(&fill_ratio) {
+    if !(0.50..=1.65).contains(&aspect) || !(0.35..=0.68).contains(&fill_ratio) {
         return None;
     }
 
@@ -9061,6 +9237,40 @@ fn detect_rect_with_rounded_rect_cutout_impl(
     rect_rounded_rect_cutout_matches_mask(mask, width, height, cutout).then_some(cutout)
 }
 
+fn detect_rect_with_polygon_cutout(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+) -> Option<RectPolygonCutout> {
+    let (rect, visible) = visible_bounding_rect(mask, width, height)?;
+    if rect.width < 16 || rect.height < 16 {
+        return None;
+    }
+    let rect_area = u64::from(rect.width) * u64::from(rect.height);
+    if visible >= rect_area {
+        return None;
+    }
+    let visible_ratio = visible as f64 / rect_area as f64;
+    if !(0.55..=0.985).contains(&visible_ratio) {
+        return None;
+    }
+
+    let holes = off_components_in_rect(mask, width, height, rect)
+        .into_iter()
+        .filter(|component| !component.touches_rect_border)
+        .collect::<Vec<_>>();
+    let [hole] = holes.as_slice() else {
+        return None;
+    };
+    let cutout = polygon_from_off_component(mask, width, height, hole)?;
+    if !rect_strictly_contains_rect(rect, cutout.bounds, 2) {
+        return None;
+    }
+
+    let cutout = RectPolygonCutout { rect, cutout };
+    rect_polygon_cutout_matches_mask(mask, width, height, cutout).then_some(cutout)
+}
+
 fn detect_rect_with_cross_cutout(mask: &[u8], width: u32, height: u32) -> Option<RectCrossCutout> {
     let (rect, visible) = visible_bounding_rect(mask, width, height)?;
     if rect.width < 16 || rect.height < 16 {
@@ -9324,6 +9534,85 @@ fn cross_from_off_component(
 
     let points = cross_points(rect, vertical, horizontal);
     off_component_matches_polygon(mask, width, height, component, &points, 0.02).then_some(points)
+}
+
+fn polygon_from_off_component(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    component: &OffComponent,
+) -> Option<PolygonPrimitive> {
+    let rect = component.rect;
+    if rect.width < 6 || rect.height < 6 {
+        return None;
+    }
+    let fill_ratio = component.pixel_count as f64 / f64::from(rect.width * rect.height);
+    if !(0.30..=0.82).contains(&fill_ratio) {
+        return None;
+    }
+
+    if let Some(points) = diamond_polygon_from_off_component(component) {
+        let polygon = polygon_primitive_from_points(&points)?;
+        return off_component_matches_polygon(
+            mask,
+            width,
+            height,
+            component,
+            polygon.points(),
+            0.22,
+        )
+        .then_some(polygon);
+    }
+
+    let hole_mask = mask_for_off_component(mask, width, height, component);
+    let points = detect_small_diamond_polygon(&hole_mask, width, height)
+        .or_else(|| detect_simple_polygon(&hole_mask, width, height, 8))?;
+    let polygon = polygon_primitive_from_points(&points)?;
+    off_component_matches_polygon(mask, width, height, component, polygon.points(), 0.08)
+        .then_some(polygon)
+}
+
+fn diamond_polygon_from_off_component(component: &OffComponent) -> Option<Vec<Point>> {
+    let rect = component.rect;
+    if rect.width < 6 || rect.height < 6 || rect.width > 48 || rect.height > 48 {
+        return None;
+    }
+    let aspect = f64::from(rect.width) / f64::from(rect.height);
+    let fill_ratio = component.pixel_count as f64 / f64::from(rect.width * rect.height);
+    if !(0.50..=1.65).contains(&aspect) || !(0.35..=0.68).contains(&fill_ratio) {
+        return None;
+    }
+
+    let left = f64::from(rect.x);
+    let top = f64::from(rect.y);
+    let right = f64::from(rect.x + rect.width - 1);
+    let bottom = f64::from(rect.y + rect.height - 1);
+    let center_x = (left + right) / 2.0;
+    let center_y = (top + bottom) / 2.0;
+    Some(vec![
+        point_from_f64(center_x, top),
+        point_from_f64(right, center_y),
+        point_from_f64(center_x, bottom),
+        point_from_f64(left, center_y),
+    ])
+}
+
+fn mask_for_off_component(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    component: &OffComponent,
+) -> Vec<u8> {
+    let rect = component.rect;
+    let mut component_mask = vec![0; mask.len()];
+    for y in rect.y..(rect.y + rect.height).min(height) {
+        for x in rect.x..(rect.x + rect.width).min(width) {
+            if !is_on(mask, width, height, x, y) {
+                component_mask[(y * width + x) as usize] = 255;
+            }
+        }
+    }
+    component_mask
 }
 
 fn dense_negative_row_range(
@@ -9591,6 +9880,36 @@ fn rect_rounded_rect_cutout_matches_mask(
     }
 
     union > 0 && mismatches as f64 / union as f64 <= 0.045
+}
+
+fn rect_polygon_cutout_matches_mask(
+    mask: &[u8],
+    width: u32,
+    height: u32,
+    cutout: RectPolygonCutout,
+) -> bool {
+    let mut mismatches = 0_u64;
+    let mut union = 0_u64;
+    for y in 0..height {
+        for x in 0..width {
+            let px = f64::from(x) + 0.5;
+            let py = f64::from(y) + 0.5;
+            if polygon_border_distance(px, py, cutout.cutout.points()) <= 1.0 {
+                continue;
+            }
+            let actual = is_on(mask, width, height, x, y);
+            let expected = point_in_rect(x, y, cutout.rect)
+                && !point_inside_polygon(px, py, cutout.cutout.points());
+            if actual || expected {
+                union += 1;
+            }
+            if actual != expected {
+                mismatches += 1;
+            }
+        }
+    }
+
+    union > 0 && mismatches as f64 / union as f64 <= 0.025
 }
 
 fn rect_cross_cutout_matches_mask(
@@ -11623,6 +11942,18 @@ mod tests {
             }
         }
 
+        let wordmark_mask = color_family_mask(&raw, [23, 32, 42, 255], 0);
+        let components =
+            detect_lettering_component_primitives(&wordmark_mask, width, height).unwrap();
+        assert_eq!(components.len(), 4);
+        assert!(matches!(components[0], ComponentPrimitive::Polygon(_)));
+        assert!(matches!(
+            components[1],
+            ComponentPrimitive::RectCircleCutout(_)
+        ));
+        assert!(matches!(components[2], ComponentPrimitive::Polygon(_)));
+        assert!(matches!(components[3], ComponentPrimitive::RoundedRect(_)));
+
         let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
 
         assert_eq!(vectorization.path_count, 5);
@@ -12618,6 +12949,21 @@ mod tests {
             }
         }
 
+        let mask = raw
+            .chunks_exact(4)
+            .map(|pixel| if pixel[3] > 0 { 255 } else { 0 })
+            .collect::<Vec<_>>();
+        let components = detect_lettering_component_primitives(&mask, width, height).unwrap();
+        assert_eq!(components.len(), 5);
+        assert!(matches!(components[0], ComponentPrimitive::RoundedRect(_)));
+        assert!(matches!(
+            components[1],
+            ComponentPrimitive::RectCircleCutout(_)
+        ));
+        assert!(matches!(components[2], ComponentPrimitive::Polygon(_)));
+        assert!(matches!(components[3], ComponentPrimitive::Ellipse(_)));
+        assert!(matches!(components[4], ComponentPrimitive::RoundedRect(_)));
+
         let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
 
         assert_eq!(vectorization.path_count, 5);
@@ -12739,6 +13085,124 @@ mod tests {
         );
         assert_eq!(lettering_group.metadata["glyph_component_count"], 5);
         assert_eq!(lettering_group.metadata["counter_count"], 1);
+        assert_eq!(lettering_group.metadata["polygon_component_count"], 1);
+        assert_eq!(lettering_group.metadata["nonuniform_spacing"], true);
+        assert_eq!(
+            lettering_group.metadata["ocr_text"],
+            serde_json::Value::Null
+        );
+    }
+
+    #[test]
+    fn editable_color_segments_recover_polygon_counter_wordmark_group() {
+        let width = 204;
+        let height = 72;
+        let first_round = RoundedRect {
+            rect: Rect {
+                x: 10,
+                y: 14,
+                width: 12,
+                height: 44,
+            },
+            rx: 6.0,
+            ry: 6.0,
+        };
+        let counter_rect = Rect {
+            x: 36,
+            y: 18,
+            width: 28,
+            height: 40,
+        };
+        let diamond_counter = vec![
+            Point { x: 50, y: 27 },
+            Point { x: 60, y: 38 },
+            Point { x: 50, y: 49 },
+            Point { x: 40, y: 38 },
+        ];
+        let taper = vec![
+            Point { x: 82, y: 58 },
+            Point { x: 94, y: 20 },
+            Point { x: 110, y: 20 },
+            Point { x: 122, y: 58 },
+        ];
+        let oval = Ellipse {
+            cx: 144.0,
+            cy: 39.0,
+            rx: 10.0,
+            ry: 19.0,
+        };
+        let terminal = RoundedRect {
+            rect: Rect {
+                x: 178,
+                y: 26,
+                width: 16,
+                height: 32,
+            },
+            rx: 8.0,
+            ry: 8.0,
+        };
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let px = f64::from(x) + 0.5;
+                let py = f64::from(y) + 0.5;
+                let inside_counter_rect = x >= counter_rect.x
+                    && y >= counter_rect.y
+                    && x < counter_rect.x + counter_rect.width
+                    && y < counter_rect.y + counter_rect.height
+                    && !point_inside_polygon(px, py, &diamond_counter);
+                if point_inside_rounded_rect(x, y, first_round, 0.0)
+                    || inside_counter_rect
+                    || point_inside_polygon(px, py, &taper)
+                    || point_inside_ellipse(x, y, oval, 0.0)
+                    || point_inside_rounded_rect(x, y, terminal, 0.0)
+                {
+                    raw.extend_from_slice(&[14, 63, 107, 255]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+
+        let mask = raw
+            .chunks_exact(4)
+            .map(|pixel| if pixel[3] > 0 { 255 } else { 0 })
+            .collect::<Vec<_>>();
+        let candidates =
+            detect_lettering_component_primitive_candidates(&mask, width, height).unwrap();
+        assert_eq!(candidates.len(), 5);
+        let components = detect_lettering_component_primitives(&mask, width, height).unwrap();
+        assert_eq!(components.len(), 5);
+        assert!(matches!(components[0], ComponentPrimitive::RoundedRect(_)));
+        assert!(matches!(
+            components[1],
+            ComponentPrimitive::RectPolygonCutout(_)
+        ));
+        assert!(matches!(components[2], ComponentPrimitive::Polygon(_)));
+        assert!(matches!(components[3], ComponentPrimitive::Ellipse(_)));
+        assert!(matches!(components[4], ComponentPrimitive::RoundedRect(_)));
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
+
+        assert_eq!(vectorization.path_count, 5);
+        assert!(vectorization.scene_graph.nodes.iter().any(|node| {
+            node.kind == "compound_path"
+                && node.metadata["negative_shape_hint"] == "polygon"
+                && node.metadata["cutout_point_count"] == 4
+        }));
+        let lettering_group = vectorization
+            .scene_graph
+            .groups
+            .iter()
+            .find(|group| group.metadata["relationship"] == "lettering_like_group")
+            .unwrap();
+        assert_eq!(
+            lettering_group.metadata["lettering_group_kind"],
+            "mixed_component_logotype"
+        );
+        assert_eq!(lettering_group.metadata["glyph_component_count"], 5);
+        assert_eq!(lettering_group.metadata["counter_count"], 1);
+        assert_eq!(lettering_group.metadata["polygon_counter_count"], 1);
         assert_eq!(lettering_group.metadata["polygon_component_count"], 1);
         assert_eq!(lettering_group.metadata["nonuniform_spacing"], true);
         assert_eq!(
