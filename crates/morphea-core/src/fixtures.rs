@@ -2230,6 +2230,30 @@ impl PrimitiveFixtureSpec {
                 .collect();
         }
 
+        if self.primitive_kind == "lettering_variable_spacing_mark" {
+            let shape_kinds = [
+                "rounded_rectangle",
+                "compound_path",
+                "polygon",
+                "ellipse",
+                "rounded_rectangle",
+            ];
+            return shape_kinds
+                .iter()
+                .enumerate()
+                .map(|(index, kind)| ShapeTruth {
+                    shape_id: format!("shape_{index:03}"),
+                    kind: (*kind).to_owned(),
+                    expected_strategy: format!("primitive-{kind}"),
+                    params: Metadata::new(),
+                    fill: self.palette.first().map(|color| (*color).to_owned()),
+                    stroke: None,
+                    visible_mask: Some(format!("masks/visible_shape_{index:03}.png")),
+                    amodal_mask: None,
+                })
+                .collect();
+        }
+
         if self.primitive_kind == "lettering_stacked_mark" {
             let shape_kinds = [
                 "rounded_rectangle",
@@ -4513,6 +4537,14 @@ impl PrimitiveFixtureSpec {
                 "polygon".to_owned(),
                 "rounded_rectangle".to_owned(),
             ]
+        } else if self.primitive_kind == "lettering_variable_spacing_mark" {
+            vec![
+                "rounded_rectangle".to_owned(),
+                "compound_path".to_owned(),
+                "polygon".to_owned(),
+                "ellipse".to_owned(),
+                "rounded_rectangle".to_owned(),
+            ]
         } else if self.primitive_kind == "lettering_stacked_mark" {
             vec![
                 "rounded_rectangle".to_owned(),
@@ -4874,6 +4906,27 @@ impl PrimitiveFixtureSpec {
                 .collect(),
             }];
         }
+        if self.primitive_kind == "lettering_variable_spacing_mark" {
+            return vec![GroupTruth {
+                group_id: "group_000".to_owned(),
+                children: (0..self.shape_count())
+                    .map(|index| format!("shape_{index:03}"))
+                    .collect(),
+                kind: "lettering_like_group".to_owned(),
+                metadata: [
+                    (
+                        "expected_lettering_group_kind".to_owned(),
+                        serde_json::json!("mixed_component_logotype"),
+                    ),
+                    (
+                        "expected_nonuniform_spacing".to_owned(),
+                        serde_json::json!(true),
+                    ),
+                ]
+                .into_iter()
+                .collect(),
+            }];
+        }
         if self.primitive_kind == "lettering_stacked_mark" {
             return vec![
                 GroupTruth {
@@ -4992,6 +5045,7 @@ impl PrimitiveFixtureSpec {
                 | "lettering_mixed_mark"
                 | "lettering_multicolor_mark"
                 | "lettering_contrast_mark"
+                | "lettering_variable_spacing_mark"
                 | "lettering_stacked_mark"
                 | "lettering_accent_mark"
                 | "lettering_multi_accent_mark"
@@ -7691,6 +7745,22 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 2,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "logotype-varo-craft-variable-spacing-wordmark",
+            title: "Synthetic Logotype Varo Craft Variable Spacing Wordmark",
+            primitive_kind: "lettering_variable_spacing_mark",
+            family: "synthetic-logo",
+            svg_body: r##"  <rect id="shape_000" x="42" y="184" width="28" height="144" rx="14" fill="#064e3b"/>
+  <path id="shape_001" fill="#064e3b" fill-rule="evenodd" d="M106 198 H166 V328 H106 Z M136 242 A20 20 0 1 0 136 282 A20 20 0 1 0 136 242 Z"/>
+  <path id="shape_002" fill="#064e3b" d="M190 328 L218 206 L254 206 L282 328 Z"/>
+  <ellipse id="shape_003" cx="318" cy="260" rx="22" ry="68" fill="#064e3b"/>
+  <rect id="shape_004" x="398" y="226" width="46" height="102" rx="23" fill="#064e3b"/>"##,
+            palette: &["#064e3b"],
+            fill: None,
+            stroke: None,
+            connected_components: 5,
+            holes: 1,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "logotype-taro-craft-stacked-wordmark",
             title: "Synthetic Logotype Taro Craft Stacked Wordmark",
             primitive_kind: "lettering_stacked_mark",
@@ -8788,7 +8858,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 210);
+        assert_eq!(summary.fixture_count, 211);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());

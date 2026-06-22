@@ -8052,28 +8052,41 @@ fn matched_groups_by_kind_and_child_count(
     expected: &[&GroupTruth],
     recovered: &[SceneGroup],
 ) -> usize {
-    let mut recovered_counts = BTreeMap::<(String, usize), usize>::new();
-    for group in recovered
-        .iter()
-        .filter(|group| is_lettering_group_kind(recovered_group_kind(group)))
-    {
-        let kind = recovered_group_kind(group).to_owned();
-        *recovered_counts
-            .entry((kind, group.children.len()))
-            .or_default() += 1;
-    }
-
+    let mut matched_recovered = vec![false; recovered.len()];
     let mut matched = 0_usize;
     for group in expected {
-        let key = (group.kind.clone(), group.children.len());
-        if let Some(count) = recovered_counts.get_mut(&key) {
-            if *count > 0 {
-                *count -= 1;
-                matched += 1;
-            }
+        if let Some((index, _recovered_group)) =
+            recovered
+                .iter()
+                .enumerate()
+                .find(|(index, recovered_group)| {
+                    !matched_recovered[*index]
+                        && is_lettering_group_kind(recovered_group_kind(recovered_group))
+                        && recovered_group_kind(recovered_group) == group.kind
+                        && recovered_group.children.len() == group.children.len()
+                        && lettering_group_metadata_matches(group, recovered_group)
+                })
+        {
+            matched_recovered[index] = true;
+            matched += 1;
         }
     }
     matched
+}
+
+fn lettering_group_metadata_matches(expected: &GroupTruth, recovered: &SceneGroup) -> bool {
+    if let Some(expected_kind) = expected.metadata.get("expected_lettering_group_kind") {
+        if recovered.metadata.get("lettering_group_kind") != Some(expected_kind) {
+            return false;
+        }
+    }
+    if let Some(expected_nonuniform_spacing) = expected.metadata.get("expected_nonuniform_spacing")
+    {
+        if recovered.metadata.get("nonuniform_spacing") != Some(expected_nonuniform_spacing) {
+            return false;
+        }
+    }
+    true
 }
 
 fn expected_lettering_groups(expected: &[GroupTruth]) -> usize {
@@ -12924,6 +12937,46 @@ mod tests {
                 "relationship".to_owned(),
                 serde_json::json!("lettering_like_group"),
             )]
+            .into_iter()
+            .collect(),
+        }];
+
+        assert_eq!(lettering_group_recovery(&expected, &recovered), 0.0);
+    }
+
+    #[test]
+    fn lettering_group_recovery_checks_expected_metadata() {
+        let expected = vec![GroupTruth {
+            group_id: "wordmark".to_owned(),
+            children: vec!["shape_000".to_owned(), "shape_001".to_owned()],
+            kind: "lettering_like_group".to_owned(),
+            metadata: [
+                (
+                    "expected_lettering_group_kind".to_owned(),
+                    serde_json::json!("mixed_component_logotype"),
+                ),
+                (
+                    "expected_nonuniform_spacing".to_owned(),
+                    serde_json::json!(true),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        }];
+        let recovered = vec![SceneGroup {
+            group_id: "recovered".to_owned(),
+            children: vec!["node_000".to_owned(), "node_001".to_owned()],
+            metadata: [
+                (
+                    "relationship".to_owned(),
+                    serde_json::json!("lettering_like_group"),
+                ),
+                (
+                    "lettering_group_kind".to_owned(),
+                    serde_json::json!("mixed_component_logotype"),
+                ),
+                ("nonuniform_spacing".to_owned(), serde_json::json!(false)),
+            ]
             .into_iter()
             .collect(),
         }];

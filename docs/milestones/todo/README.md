@@ -42,6 +42,8 @@ current accent wordmark slice is done and tracked in
 multi-accent wordmark slice is tracked in
 [M5 Multi-Accent Wordmark](../done/m5-multi-accent-wordmark.md). The current
 mixed-accent wordmark slice is tracked in
-[M5 Mixed-Accent Wordmark](../done/m5-mixed-accent-wordmark.md). Further M5
-work should introduce genuinely new variation rather than repeating those
-cases.
+[M5 Mixed-Accent Wordmark](../done/m5-mixed-accent-wordmark.md). The current
+variable-spacing wordmark slice is tracked in
+[M5 Variable-Spacing Wordmark](../done/m5-variable-spacing-wordmark.md).
+Further M5 work should introduce genuinely new variation rather than repeating
+those cases.

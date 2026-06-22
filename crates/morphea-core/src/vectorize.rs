@@ -6155,16 +6155,15 @@ fn annotate_lettering_like_group(group: &mut SceneGroup, rects: &[Rect]) {
         .map(|rect| rect.y + rect.height)
         .max()
         .unwrap_or(first_rect.y + first_rect.height);
-    let min_gap = ordered
+    let gaps = ordered
         .windows(2)
         .map(|pair| i64::from(pair[1].x) - i64::from(pair[0].x + pair[0].width))
-        .min()
-        .unwrap_or(0);
-    let max_gap = ordered
-        .windows(2)
-        .map(|pair| i64::from(pair[1].x) - i64::from(pair[0].x + pair[0].width))
-        .max()
-        .unwrap_or(0);
+        .collect::<Vec<_>>();
+    let min_gap = gaps.iter().copied().min().unwrap_or(0);
+    let max_gap = gaps.iter().copied().max().unwrap_or(0);
+    let mut distinct_gaps = gaps.clone();
+    distinct_gaps.sort_unstable();
+    distinct_gaps.dedup();
 
     group
         .metadata
@@ -6179,6 +6178,17 @@ fn annotate_lettering_like_group(group: &mut SceneGroup, rects: &[Rect]) {
     group
         .metadata
         .insert("max_gap".to_owned(), serde_json::json!(max_gap));
+    group
+        .metadata
+        .insert("gap_count".to_owned(), serde_json::json!(gaps.len()));
+    group.metadata.insert(
+        "gap_variation_count".to_owned(),
+        serde_json::json!(distinct_gaps.len()),
+    );
+    group.metadata.insert(
+        "nonuniform_spacing".to_owned(),
+        serde_json::json!(distinct_gaps.len() > 1),
+    );
     group
         .metadata
         .insert("grouping_confidence".to_owned(), serde_json::json!(0.72));
@@ -11923,6 +11933,105 @@ mod tests {
         assert_eq!(lettering_group.metadata["accented_baseline_group"], true);
         assert_eq!(lettering_group.metadata["counter_count"], 1);
         assert_eq!(lettering_group.metadata["polygon_component_count"], 3);
+        assert_eq!(
+            lettering_group.metadata["ocr_text"],
+            serde_json::Value::Null
+        );
+    }
+
+    #[test]
+    fn editable_color_segments_recover_variable_spacing_wordmark_group() {
+        let width = 208;
+        let height = 72;
+        let first_round = RoundedRect {
+            rect: Rect {
+                x: 10,
+                y: 14,
+                width: 12,
+                height: 44,
+            },
+            rx: 6.0,
+            ry: 6.0,
+        };
+        let first_counter = RectCircleCutout {
+            rect: Rect {
+                x: 42,
+                y: 20,
+                width: 22,
+                height: 38,
+            },
+            circle: Ellipse {
+                cx: 53.0,
+                cy: 39.0,
+                rx: 6.0,
+                ry: 6.0,
+            },
+        };
+        let tall_taper = vec![
+            Point { x: 82, y: 58 },
+            Point { x: 93, y: 18 },
+            Point { x: 108, y: 18 },
+            Point { x: 118, y: 58 },
+        ];
+        let oval = Ellipse {
+            cx: 136.0,
+            cy: 39.0,
+            rx: 10.0,
+            ry: 19.0,
+        };
+        let terminal = RoundedRect {
+            rect: Rect {
+                x: 174,
+                y: 28,
+                width: 16,
+                height: 30,
+            },
+            rx: 8.0,
+            ry: 8.0,
+        };
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let px = f64::from(x) + 0.5;
+                let py = f64::from(y) + 0.5;
+                let inside_first_counter = x >= first_counter.rect.x
+                    && y >= first_counter.rect.y
+                    && x < first_counter.rect.x + first_counter.rect.width
+                    && y < first_counter.rect.y + first_counter.rect.height
+                    && !point_inside_ellipse(x, y, first_counter.circle, 0.0);
+                if point_inside_rounded_rect(x, y, first_round, 0.0)
+                    || inside_first_counter
+                    || point_inside_polygon(px, py, &tall_taper)
+                    || point_inside_ellipse(x, y, oval, 0.0)
+                    || point_inside_rounded_rect(x, y, terminal, 0.0)
+                {
+                    raw.extend_from_slice(&[6, 78, 59, 255]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+
+        assert_eq!(vectorization.path_count, 5);
+        let lettering_group = vectorization
+            .scene_graph
+            .groups
+            .iter()
+            .find(|group| group.metadata["relationship"] == "lettering_like_group")
+            .unwrap();
+        assert_eq!(
+            lettering_group.metadata["lettering_group_kind"],
+            "mixed_component_logotype"
+        );
+        assert_eq!(lettering_group.metadata["glyph_component_count"], 5);
+        assert_eq!(lettering_group.metadata["counter_count"], 1);
+        assert_eq!(lettering_group.metadata["polygon_component_count"], 1);
+        assert_eq!(lettering_group.metadata["tapered_component_count"], 1);
+        assert_eq!(lettering_group.metadata["gap_count"], 4);
+        assert_eq!(lettering_group.metadata["gap_variation_count"], 4);
+        assert_eq!(lettering_group.metadata["nonuniform_spacing"], true);
         assert_eq!(
             lettering_group.metadata["ocr_text"],
             serde_json::Value::Null
