@@ -36,6 +36,8 @@ Status: Seeded
   editable compound-path counters.
 - Polygon-counter wordmark grouping with a diamond-like counter preserved as an
   editable compound-path counter.
+- Ellipse-counter wordmark grouping with an oval counter preserved as an
+  editable compound-path counter.
 - Slot-counter wordmark grouping with two line-like rectangular cutouts
   preserved as editable compound-path counters.
 - Stacked wordmark row grouping that splits a same-color two-line mark into
@@ -54,11 +56,11 @@ Status: Seeded
 
 ## Current Synthetic Logo Corpus
 
-Twenty-four synthetic logo/logotype Golden fixtures are gated: two segment
+Twenty-five synthetic logo/logotype Golden fixtures are gated: two segment
 logotypes, six icon/wordmark logos, one multicolor wordmark, one tricolor
 wordmark, one contrast wordmark, one variable-spacing wordmark, one
 rounded-counter wordmark, one polygon-counter wordmark, one lobe-bridge
-wordmark, one slot-counter
+wordmark, one ellipse-counter wordmark, one slot-counter
 wordmark, one stacked wordmark, one accent wordmark, one multi-accent wordmark,
 one mixed-accent wordmark, one curved wordmark, one mixed-component wordmark,
 one slanted wordmark, and one tapered wordmark.

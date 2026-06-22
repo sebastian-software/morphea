@@ -8257,6 +8257,24 @@ fn lettering_group_metadata_matches(expected: &GroupTruth, recovered: &SceneGrou
             return false;
         }
     }
+    for (expected_key, recovered_key) in [
+        ("expected_ellipse_counter_count", "ellipse_counter_count"),
+        ("expected_polygon_counter_count", "polygon_counter_count"),
+        (
+            "expected_lobe_bridge_component_count",
+            "lobe_bridge_component_count",
+        ),
+        (
+            "expected_stroke_contrast_component_count",
+            "stroke_contrast_component_count",
+        ),
+    ] {
+        if let Some(expected_value) = expected.metadata.get(expected_key)
+            && recovered.metadata.get(recovered_key) != Some(expected_value)
+        {
+            return false;
+        }
+    }
     true
 }
 
@@ -13203,6 +13221,10 @@ mod tests {
                     "expected_nonuniform_spacing".to_owned(),
                     serde_json::json!(true),
                 ),
+                (
+                    "expected_ellipse_counter_count".to_owned(),
+                    serde_json::json!(1),
+                ),
             ]
             .into_iter()
             .collect(),
@@ -13220,6 +13242,28 @@ mod tests {
                     serde_json::json!("mixed_component_logotype"),
                 ),
                 ("nonuniform_spacing".to_owned(), serde_json::json!(false)),
+                ("ellipse_counter_count".to_owned(), serde_json::json!(1)),
+            ]
+            .into_iter()
+            .collect(),
+        }];
+
+        assert_eq!(lettering_group_recovery(&expected, &recovered), 0.0);
+
+        let recovered = vec![SceneGroup {
+            group_id: "recovered".to_owned(),
+            children: vec!["node_000".to_owned(), "node_001".to_owned()],
+            metadata: [
+                (
+                    "relationship".to_owned(),
+                    serde_json::json!("lettering_like_group"),
+                ),
+                (
+                    "lettering_group_kind".to_owned(),
+                    serde_json::json!("mixed_component_logotype"),
+                ),
+                ("nonuniform_spacing".to_owned(), serde_json::json!(true)),
+                ("ellipse_counter_count".to_owned(), serde_json::json!(0)),
             ]
             .into_iter()
             .collect(),

@@ -6729,6 +6729,15 @@ fn lettering_component_group(
         .iter()
         .filter(|component| matches!(component, ComponentPrimitive::RectPolygonCutout(_)))
         .count();
+    let ellipse_counter_count = components
+        .iter()
+        .filter(|component| match component {
+            ComponentPrimitive::RectCircleCutout(cutout) => {
+                circle_axis_mismatch(cutout.circle) > 0.001
+            }
+            _ => false,
+        })
+        .count();
     let curved_component_count = components
         .iter()
         .filter(|component| {
@@ -6790,6 +6799,12 @@ fn lettering_component_group(
         group.metadata.insert(
             "polygon_counter_count".to_owned(),
             serde_json::json!(polygon_counter_count),
+        );
+    }
+    if ellipse_counter_count > 0 {
+        group.metadata.insert(
+            "ellipse_counter_count".to_owned(),
+            serde_json::json!(ellipse_counter_count),
         );
     }
     if polygon_component_count > 0 {
@@ -9356,7 +9371,7 @@ fn detect_rect_with_circle_cutout(
         return None;
     }
     let visible_ratio = visible as f64 / rect_area as f64;
-    if visible_ratio < 0.65 {
+    if visible_ratio < 0.60 {
         return None;
     }
 
@@ -13582,6 +13597,123 @@ mod tests {
         assert_eq!(lettering_group.metadata["glyph_component_count"], 5);
         assert_eq!(lettering_group.metadata["counter_count"], 1);
         assert_eq!(lettering_group.metadata["polygon_counter_count"], 1);
+        assert_eq!(lettering_group.metadata["polygon_component_count"], 1);
+        assert_eq!(lettering_group.metadata["nonuniform_spacing"], true);
+        assert_eq!(
+            lettering_group.metadata["ocr_text"],
+            serde_json::Value::Null
+        );
+    }
+
+    #[test]
+    fn editable_color_segments_recover_ellipse_counter_wordmark_group() {
+        let width = 204;
+        let height = 72;
+        let first_round = RoundedRect {
+            rect: Rect {
+                x: 10,
+                y: 14,
+                width: 12,
+                height: 44,
+            },
+            rx: 6.0,
+            ry: 6.0,
+        };
+        let counter_rect = Rect {
+            x: 36,
+            y: 18,
+            width: 28,
+            height: 40,
+        };
+        let ellipse_counter = Ellipse {
+            cx: 50.0,
+            cy: 38.0,
+            rx: 8.0,
+            ry: 16.0,
+        };
+        let taper = vec![
+            Point { x: 82, y: 58 },
+            Point { x: 94, y: 20 },
+            Point { x: 110, y: 20 },
+            Point { x: 122, y: 58 },
+        ];
+        let oval = Ellipse {
+            cx: 144.0,
+            cy: 39.0,
+            rx: 10.0,
+            ry: 19.0,
+        };
+        let terminal = RoundedRect {
+            rect: Rect {
+                x: 178,
+                y: 26,
+                width: 16,
+                height: 32,
+            },
+            rx: 8.0,
+            ry: 8.0,
+        };
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let px = f64::from(x) + 0.5;
+                let py = f64::from(y) + 0.5;
+                let inside_counter_rect = x >= counter_rect.x
+                    && y >= counter_rect.y
+                    && x < counter_rect.x + counter_rect.width
+                    && y < counter_rect.y + counter_rect.height
+                    && !point_inside_ellipse(x, y, ellipse_counter, 0.0);
+                if point_inside_rounded_rect(x, y, first_round, 0.0)
+                    || inside_counter_rect
+                    || point_inside_polygon(px, py, &taper)
+                    || point_inside_ellipse(x, y, oval, 0.0)
+                    || point_inside_rounded_rect(x, y, terminal, 0.0)
+                {
+                    raw.extend_from_slice(&[21, 94, 117, 255]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+
+        let mask = raw
+            .chunks_exact(4)
+            .map(|pixel| if pixel[3] > 0 { 255 } else { 0 })
+            .collect::<Vec<_>>();
+        let components = detect_lettering_component_primitives(&mask, width, height).unwrap();
+        assert_eq!(components.len(), 5);
+        assert!(matches!(components[0], ComponentPrimitive::RoundedRect(_)));
+        assert!(matches!(
+            components[1],
+            ComponentPrimitive::RectCircleCutout(cutout)
+                if circle_axis_mismatch(cutout.circle) > 0.001
+        ));
+        assert!(matches!(components[2], ComponentPrimitive::Polygon(_)));
+        assert!(matches!(components[3], ComponentPrimitive::Ellipse(_)));
+        assert!(matches!(components[4], ComponentPrimitive::RoundedRect(_)));
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
+
+        assert_eq!(vectorization.path_count, 5);
+        assert_eq!(vectorization.node_count, 25);
+        assert!(vectorization.scene_graph.nodes.iter().any(|node| {
+            node.kind == "compound_path"
+                && node.metadata["negative_shape_hint"] == "ellipse"
+                && node.metadata["cutout_rx"] != node.metadata["cutout_ry"]
+        }));
+        let lettering_group = vectorization
+            .scene_graph
+            .groups
+            .iter()
+            .find(|group| group.metadata["relationship"] == "lettering_like_group")
+            .unwrap();
+        assert_eq!(
+            lettering_group.metadata["lettering_group_kind"],
+            "mixed_component_logotype"
+        );
+        assert_eq!(lettering_group.metadata["glyph_component_count"], 5);
+        assert_eq!(lettering_group.metadata["counter_count"], 1);
+        assert_eq!(lettering_group.metadata["ellipse_counter_count"], 1);
         assert_eq!(lettering_group.metadata["polygon_component_count"], 1);
         assert_eq!(lettering_group.metadata["nonuniform_spacing"], true);
         assert_eq!(

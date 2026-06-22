@@ -51,6 +51,8 @@ polygon-counter wordmark slice is tracked in
 [M5 Polygon-Counter Wordmark](../done/m5-polygon-counter-wordmark.md). The current
 lobe-bridge wordmark slice is tracked in
 [M5 Lobe-Bridge Wordmark](../done/m5-lobe-bridge-wordmark.md). The current
+ellipse-counter wordmark slice is tracked in
+[M5 Ellipse-Counter Wordmark](../done/m5-ellipse-counter-wordmark.md). The current
 tricolor wordmark slice is tracked in
 [M5 Tricolor Wordmark](../done/m5-tricolor-wordmark.md). The current icon
 curved-wordmark slice is tracked in
