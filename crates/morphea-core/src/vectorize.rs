@@ -126,7 +126,7 @@ impl PolygonPrimitive {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 enum ComponentPrimitive {
     Rectangle(Rect),
     RoundedRect(RoundedRect),
@@ -135,14 +135,15 @@ enum ComponentPrimitive {
     RectSingleRectCutout(RectSingleRectCutout),
     RectRoundedRectCutout(RectRoundedRectCutout),
     RectPolygonCutout(RectPolygonCutout),
+    RectMixedCutout(RectMixedCutout),
     LobeBridge(LobeBridge),
     Polygon(PolygonPrimitive),
 }
 
 impl ComponentPrimitive {
-    fn bounds(self) -> Rect {
+    fn bounds(&self) -> Rect {
         match self {
-            ComponentPrimitive::Rectangle(rect) => rect,
+            ComponentPrimitive::Rectangle(rect) => *rect,
             ComponentPrimitive::RoundedRect(rounded_rect) => rounded_rect.rect,
             ComponentPrimitive::Ellipse(ellipse) => Rect {
                 x: (ellipse.cx - ellipse.rx).round() as u32,
@@ -154,6 +155,7 @@ impl ComponentPrimitive {
             ComponentPrimitive::RectSingleRectCutout(cutout) => cutout.rect,
             ComponentPrimitive::RectRoundedRectCutout(cutout) => cutout.rect,
             ComponentPrimitive::RectPolygonCutout(cutout) => cutout.rect,
+            ComponentPrimitive::RectMixedCutout(cutout) => cutout.rect,
             ComponentPrimitive::LobeBridge(lobe_bridge) => lobe_bridge.bounds,
             ComponentPrimitive::Polygon(polygon) => polygon.bounds,
         }
@@ -2226,17 +2228,17 @@ fn color_segment_editable_visible_regions_from_rgba(
             let group_id = format!("group_{:03}", groups.len());
             let mut child_ids = vec![];
             for component in &components {
-                elements.push(component_primitive_element(seed, *component));
+                elements.push(component_primitive_element(seed, component));
                 let node_id = format!("node_{node_index:03}");
                 child_ids.push(node_id.clone());
                 nodes.push(component_primitive_scene_node(
                     &node_id,
-                    *component,
+                    component,
                     Some(&group_id),
                 ));
                 node_index += 1;
                 path_count += 1;
-                node_count += component_primitive_node_count(*component);
+                node_count += component_primitive_node_count(component);
             }
             groups.push(lettering_component_group(&group_id, child_ids, &components));
             continue;
@@ -2246,17 +2248,17 @@ fn color_segment_editable_visible_regions_from_rgba(
                 let group_id = format!("group_{:03}", groups.len());
                 let mut child_ids = vec![];
                 for component in &components {
-                    elements.push(component_primitive_element(seed, *component));
+                    elements.push(component_primitive_element(seed, component));
                     let node_id = format!("node_{node_index:03}");
                     child_ids.push(node_id.clone());
                     nodes.push(component_primitive_scene_node(
                         &node_id,
-                        *component,
+                        component,
                         Some(&group_id),
                     ));
                     node_index += 1;
                     path_count += 1;
-                    node_count += component_primitive_node_count(*component);
+                    node_count += component_primitive_node_count(component);
                 }
                 groups.push(lettering_component_group(&group_id, child_ids, &components));
             }
@@ -3955,14 +3957,14 @@ fn lettering_component_primitives_vectorization(
 
     for (index, component) in components.iter().enumerate() {
         let node_id = format!("node_{index:03}");
-        elements.push(component_primitive_element(fill, *component));
+        elements.push(component_primitive_element(fill, component));
         nodes.push(component_primitive_scene_node(
             &node_id,
-            *component,
+            component,
             Some(group_id),
         ));
         child_ids.push(node_id);
-        node_count += component_primitive_node_count(*component);
+        node_count += component_primitive_node_count(component);
     }
 
     let mut svg = format!(
@@ -4001,14 +4003,14 @@ fn lettering_component_primitive_rows_vectorization(
         let mut child_ids = vec![];
         for component in components {
             let node_id = format!("node_{node_index:03}");
-            elements.push(component_primitive_element(fill, *component));
+            elements.push(component_primitive_element(fill, component));
             nodes.push(component_primitive_scene_node(
                 &node_id,
-                *component,
+                component,
                 Some(&group_id),
             ));
             child_ids.push(node_id);
-            node_count += component_primitive_node_count(*component);
+            node_count += component_primitive_node_count(component);
             node_index += 1;
             path_count += 1;
         }
@@ -4060,29 +4062,30 @@ fn polygon_points_data(points: &[Point]) -> String {
         .join(" ")
 }
 
-fn component_primitive_element(fill: [u8; 4], component: ComponentPrimitive) -> String {
+fn component_primitive_element(fill: [u8; 4], component: &ComponentPrimitive) -> String {
     match component {
-        ComponentPrimitive::Rectangle(rect) => rect_element(fill, rect),
+        ComponentPrimitive::Rectangle(rect) => rect_element(fill, *rect),
         ComponentPrimitive::RoundedRect(rounded_rect) => {
-            material_rounded_rect_element(fill, rounded_rect)
+            material_rounded_rect_element(fill, *rounded_rect)
         }
-        ComponentPrimitive::Ellipse(ellipse) => ellipse_element(fill, ellipse),
-        ComponentPrimitive::RectCircleCutout(cutout) => rect_circle_cutout_element(fill, cutout),
+        ComponentPrimitive::Ellipse(ellipse) => ellipse_element(fill, *ellipse),
+        ComponentPrimitive::RectCircleCutout(cutout) => rect_circle_cutout_element(fill, *cutout),
         ComponentPrimitive::RectSingleRectCutout(cutout) => {
-            rect_single_rect_cutout_element(fill, cutout)
+            rect_single_rect_cutout_element(fill, *cutout)
         }
         ComponentPrimitive::RectRoundedRectCutout(cutout) => {
-            rect_rounded_rect_cutout_element(fill, cutout)
+            rect_rounded_rect_cutout_element(fill, *cutout)
         }
-        ComponentPrimitive::RectPolygonCutout(cutout) => rect_polygon_cutout_element(fill, cutout),
-        ComponentPrimitive::LobeBridge(lobe_bridge) => lobe_bridge_element(fill, lobe_bridge),
+        ComponentPrimitive::RectPolygonCutout(cutout) => rect_polygon_cutout_element(fill, *cutout),
+        ComponentPrimitive::RectMixedCutout(cutout) => rect_mixed_cutout_element(fill, cutout),
+        ComponentPrimitive::LobeBridge(lobe_bridge) => lobe_bridge_element(fill, *lobe_bridge),
         ComponentPrimitive::Polygon(polygon) => polygon_element(fill, polygon.points()),
     }
 }
 
 fn component_primitive_scene_node(
     node_id: &str,
-    component: ComponentPrimitive,
+    component: &ComponentPrimitive,
     parent_group: Option<&str>,
 ) -> SceneNode {
     match component {
@@ -4105,21 +4108,24 @@ fn component_primitive_scene_node(
                 .insert("ry".to_owned(), serde_json::json!(rounded_rect.ry));
             node
         }
-        ComponentPrimitive::Ellipse(ellipse) => ellipse_scene_node(node_id, ellipse, parent_group),
+        ComponentPrimitive::Ellipse(ellipse) => ellipse_scene_node(node_id, *ellipse, parent_group),
         ComponentPrimitive::RectCircleCutout(cutout) => {
-            rect_circle_cutout_scene_node(node_id, cutout, parent_group)
+            rect_circle_cutout_scene_node(node_id, *cutout, parent_group)
         }
         ComponentPrimitive::RectSingleRectCutout(cutout) => {
-            rect_single_rect_cutout_scene_node(node_id, cutout, parent_group)
+            rect_single_rect_cutout_scene_node(node_id, *cutout, parent_group)
         }
         ComponentPrimitive::RectRoundedRectCutout(cutout) => {
-            rect_rounded_rect_cutout_scene_node(node_id, cutout, parent_group)
+            rect_rounded_rect_cutout_scene_node(node_id, *cutout, parent_group)
         }
         ComponentPrimitive::RectPolygonCutout(cutout) => {
-            rect_polygon_cutout_scene_node(node_id, cutout, parent_group)
+            rect_polygon_cutout_scene_node(node_id, *cutout, parent_group)
+        }
+        ComponentPrimitive::RectMixedCutout(cutout) => {
+            rect_mixed_cutout_scene_node(node_id, cutout, parent_group)
         }
         ComponentPrimitive::LobeBridge(lobe_bridge) => {
-            lobe_bridge_scene_node(node_id, lobe_bridge, parent_group)
+            lobe_bridge_scene_node(node_id, *lobe_bridge, parent_group)
         }
         ComponentPrimitive::Polygon(polygon) => {
             let mut node = if let Some(parent_group) = parent_group {
@@ -4136,7 +4142,7 @@ fn component_primitive_scene_node(
     }
 }
 
-fn component_primitive_node_count(component: ComponentPrimitive) -> u32 {
+fn component_primitive_node_count(component: &ComponentPrimitive) -> u32 {
     match component {
         ComponentPrimitive::Rectangle(_) => 4,
         ComponentPrimitive::RoundedRect(_) => 4,
@@ -4145,6 +4151,7 @@ fn component_primitive_node_count(component: ComponentPrimitive) -> u32 {
         ComponentPrimitive::RectSingleRectCutout(_) => 8,
         ComponentPrimitive::RectRoundedRectCutout(_) => 12,
         ComponentPrimitive::RectPolygonCutout(cutout) => 4 + cutout.cutout.point_count as u32,
+        ComponentPrimitive::RectMixedCutout(cutout) => 4 + (cutout.cutouts.len() as u32 * 4),
         ComponentPrimitive::LobeBridge(_) => 12,
         ComponentPrimitive::Polygon(polygon) => polygon.point_count as u32,
     }
@@ -6722,12 +6729,17 @@ fn lettering_component_group(
                     | ComponentPrimitive::RectSingleRectCutout(_)
                     | ComponentPrimitive::RectRoundedRectCutout(_)
                     | ComponentPrimitive::RectPolygonCutout(_)
+                    | ComponentPrimitive::RectMixedCutout(_)
             )
         })
         .count();
     let polygon_counter_count = components
         .iter()
         .filter(|component| matches!(component, ComponentPrimitive::RectPolygonCutout(_)))
+        .count();
+    let mixed_counter_count = components
+        .iter()
+        .filter(|component| matches!(component, ComponentPrimitive::RectMixedCutout(_)))
         .count();
     let ellipse_counter_count = components
         .iter()
@@ -6805,6 +6817,12 @@ fn lettering_component_group(
         group.metadata.insert(
             "ellipse_counter_count".to_owned(),
             serde_json::json!(ellipse_counter_count),
+        );
+    }
+    if mixed_counter_count > 0 {
+        group.metadata.insert(
+            "mixed_counter_count".to_owned(),
+            serde_json::json!(mixed_counter_count),
         );
     }
     if polygon_component_count > 0 {
@@ -7553,6 +7571,7 @@ fn row_has_expressive_component(components: &[ComponentPrimitive]) -> bool {
                 | ComponentPrimitive::RectCircleCutout(_)
                 | ComponentPrimitive::RectSingleRectCutout(_)
                 | ComponentPrimitive::RectRoundedRectCutout(_)
+                | ComponentPrimitive::RectMixedCutout(_)
                 | ComponentPrimitive::LobeBridge(_)
                 | ComponentPrimitive::Polygon(_)
         )
@@ -7585,9 +7604,9 @@ fn detect_accented_lettering_components(
     for component in &primitives {
         let rect = component.bounds();
         if (rect.y + rect.height).abs_diff(baseline) <= 4 {
-            baseline_components.push(*component);
+            baseline_components.push(component.clone());
         } else {
-            accent_components.push(*component);
+            accent_components.push(component.clone());
         }
     }
 
@@ -7631,6 +7650,7 @@ fn detect_accented_lettering_components(
                 | ComponentPrimitive::RectSingleRectCutout(_)
                 | ComponentPrimitive::RectRoundedRectCutout(_)
                 | ComponentPrimitive::RectPolygonCutout(_)
+                | ComponentPrimitive::RectMixedCutout(_)
                 | ComponentPrimitive::LobeBridge(_)
                 | ComponentPrimitive::Polygon(_)
         ) {
@@ -7709,6 +7729,11 @@ fn detect_lettering_component_primitive_candidates(
         if let Some(cutout) = detect_rect_with_polygon_cutout(&component_mask, width, height) {
             has_expressive_component = true;
             primitives.push(ComponentPrimitive::RectPolygonCutout(cutout));
+            continue;
+        }
+        if let Some(cutout) = detect_rect_with_mixed_cutouts(&component_mask, width, height) {
+            has_expressive_component = true;
+            primitives.push(ComponentPrimitive::RectMixedCutout(cutout));
             continue;
         }
         return None;
@@ -13714,6 +13739,133 @@ mod tests {
         assert_eq!(lettering_group.metadata["glyph_component_count"], 5);
         assert_eq!(lettering_group.metadata["counter_count"], 1);
         assert_eq!(lettering_group.metadata["ellipse_counter_count"], 1);
+        assert_eq!(lettering_group.metadata["polygon_component_count"], 1);
+        assert_eq!(lettering_group.metadata["nonuniform_spacing"], true);
+        assert_eq!(
+            lettering_group.metadata["ocr_text"],
+            serde_json::Value::Null
+        );
+    }
+
+    #[test]
+    fn editable_color_segments_recover_mixed_counter_wordmark_group() {
+        let width = 224;
+        let height = 72;
+        let first_round = RoundedRect {
+            rect: Rect {
+                x: 10,
+                y: 14,
+                width: 12,
+                height: 44,
+            },
+            rx: 6.0,
+            ry: 6.0,
+        };
+        let counter_rect = Rect {
+            x: 36,
+            y: 18,
+            width: 36,
+            height: 40,
+        };
+        let rectangular_counter = Rect {
+            x: 42,
+            y: 24,
+            width: 10,
+            height: 12,
+        };
+        let ellipse_counter = Ellipse {
+            cx: 62.0,
+            cy: 46.0,
+            rx: 6.0,
+            ry: 10.0,
+        };
+        let taper = vec![
+            Point { x: 92, y: 58 },
+            Point { x: 104, y: 20 },
+            Point { x: 120, y: 20 },
+            Point { x: 132, y: 58 },
+        ];
+        let oval = Ellipse {
+            cx: 154.0,
+            cy: 39.0,
+            rx: 10.0,
+            ry: 19.0,
+        };
+        let terminal = RoundedRect {
+            rect: Rect {
+                x: 198,
+                y: 26,
+                width: 16,
+                height: 32,
+            },
+            rx: 8.0,
+            ry: 8.0,
+        };
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let px = f64::from(x) + 0.5;
+                let py = f64::from(y) + 0.5;
+                let inside_rect_counter = x >= rectangular_counter.x
+                    && y >= rectangular_counter.y
+                    && x < rectangular_counter.x + rectangular_counter.width
+                    && y < rectangular_counter.y + rectangular_counter.height;
+                let inside_mixed_counter_rect = x >= counter_rect.x
+                    && y >= counter_rect.y
+                    && x < counter_rect.x + counter_rect.width
+                    && y < counter_rect.y + counter_rect.height
+                    && !inside_rect_counter
+                    && !point_inside_ellipse(x, y, ellipse_counter, 0.0);
+                if point_inside_rounded_rect(x, y, first_round, 0.0)
+                    || inside_mixed_counter_rect
+                    || point_inside_polygon(px, py, &taper)
+                    || point_inside_ellipse(x, y, oval, 0.0)
+                    || point_inside_rounded_rect(x, y, terminal, 0.0)
+                {
+                    raw.extend_from_slice(&[59, 47, 47, 255]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+
+        let mask = raw
+            .chunks_exact(4)
+            .map(|pixel| if pixel[3] > 0 { 255 } else { 0 })
+            .collect::<Vec<_>>();
+        let components = detect_lettering_component_primitives(&mask, width, height).unwrap();
+        assert_eq!(components.len(), 5);
+        assert!(matches!(components[0], ComponentPrimitive::RoundedRect(_)));
+        assert!(matches!(
+            &components[1],
+            ComponentPrimitive::RectMixedCutout(cutout) if cutout.cutouts.len() == 2
+        ));
+        assert!(matches!(components[2], ComponentPrimitive::Polygon(_)));
+        assert!(matches!(components[3], ComponentPrimitive::Ellipse(_)));
+        assert!(matches!(components[4], ComponentPrimitive::RoundedRect(_)));
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
+
+        assert_eq!(vectorization.path_count, 5);
+        assert_eq!(vectorization.node_count, 29);
+        assert!(vectorization.scene_graph.nodes.iter().any(|node| {
+            node.kind == "compound_path"
+                && node.metadata["negative_shape_hint"] == "mixed"
+                && node.metadata["cutout_count"] == 2
+        }));
+        let lettering_group = vectorization
+            .scene_graph
+            .groups
+            .iter()
+            .find(|group| group.metadata["relationship"] == "lettering_like_group")
+            .unwrap();
+        assert_eq!(
+            lettering_group.metadata["lettering_group_kind"],
+            "mixed_component_logotype"
+        );
+        assert_eq!(lettering_group.metadata["glyph_component_count"], 5);
+        assert_eq!(lettering_group.metadata["counter_count"], 1);
+        assert_eq!(lettering_group.metadata["mixed_counter_count"], 1);
         assert_eq!(lettering_group.metadata["polygon_component_count"], 1);
         assert_eq!(lettering_group.metadata["nonuniform_spacing"], true);
         assert_eq!(

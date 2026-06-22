@@ -2386,6 +2386,7 @@ impl PrimitiveFixtureSpec {
         if self.primitive_kind == "lettering_rounded_counter_mark"
             || self.primitive_kind == "lettering_polygon_counter_mark"
             || self.primitive_kind == "lettering_ellipse_counter_mark"
+            || self.primitive_kind == "lettering_mixed_counter_mark"
         {
             let shape_kinds = [
                 "rounded_rectangle",
@@ -4730,6 +4731,7 @@ impl PrimitiveFixtureSpec {
             || self.primitive_kind == "lettering_rounded_counter_mark"
             || self.primitive_kind == "lettering_polygon_counter_mark"
             || self.primitive_kind == "lettering_ellipse_counter_mark"
+            || self.primitive_kind == "lettering_mixed_counter_mark"
             || self.primitive_kind == "lettering_lobe_bridge_mark"
         {
             vec![
@@ -5244,6 +5246,7 @@ impl PrimitiveFixtureSpec {
         if self.primitive_kind == "lettering_rounded_counter_mark"
             || self.primitive_kind == "lettering_polygon_counter_mark"
             || self.primitive_kind == "lettering_ellipse_counter_mark"
+            || self.primitive_kind == "lettering_mixed_counter_mark"
         {
             let mut metadata = [
                 (
@@ -5260,6 +5263,12 @@ impl PrimitiveFixtureSpec {
             if self.primitive_kind == "lettering_ellipse_counter_mark" {
                 metadata.insert(
                     "expected_ellipse_counter_count".to_owned(),
+                    serde_json::json!(1),
+                );
+            }
+            if self.primitive_kind == "lettering_mixed_counter_mark" {
+                metadata.insert(
+                    "expected_mixed_counter_count".to_owned(),
                     serde_json::json!(1),
                 );
             }
@@ -5416,6 +5425,7 @@ impl PrimitiveFixtureSpec {
                 | "lettering_rounded_counter_mark"
                 | "lettering_polygon_counter_mark"
                 | "lettering_ellipse_counter_mark"
+                | "lettering_mixed_counter_mark"
                 | "lettering_lobe_bridge_mark"
                 | "lettering_slot_counter_mark"
                 | "lettering_stacked_mark"
@@ -8246,6 +8256,22 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 1,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "logotype-nova-craft-mixed-counter-wordmark",
+            title: "Synthetic Logotype Nova Craft Mixed Counter Wordmark",
+            primitive_kind: "lettering_mixed_counter_mark",
+            family: "synthetic-logo",
+            svg_body: r##"  <rect id="shape_000" x="42" y="184" width="28" height="144" rx="14" fill="#3b2f2f"/>
+  <path id="shape_001" fill="#3b2f2f" fill-rule="evenodd" d="M106 198 H176 V328 H106 Z M118 224 H138 V248 H118 Z M164 282 A12 24 0 1 0 140 282 A12 24 0 1 0 164 282 Z"/>
+  <path id="shape_002" fill="#3b2f2f" d="M202 328 L230 206 L266 206 L294 328 Z"/>
+  <ellipse id="shape_003" cx="332" cy="260" rx="22" ry="68" fill="#3b2f2f"/>
+  <rect id="shape_004" x="412" y="226" width="46" height="102" rx="23" fill="#3b2f2f"/>"##,
+            palette: &["#3b2f2f"],
+            fill: None,
+            stroke: None,
+            connected_components: 5,
+            holes: 2,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "logotype-mira-salon-lobe-bridge-wordmark",
             title: "Synthetic Logotype Mira Salon Lobe Bridge Wordmark",
             primitive_kind: "lettering_lobe_bridge_mark",
@@ -9359,7 +9385,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 218);
+        assert_eq!(summary.fixture_count, 219);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
