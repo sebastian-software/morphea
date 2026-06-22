@@ -1,0 +1,77 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "logotype-aster-bank-star-counter-wordmark",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#4c1d95"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "rounded_rectangle",
+      "expected_strategy": "primitive-rounded_rectangle",
+      "params": {},
+      "fill": "#4c1d95",
+      "visible_mask": "masks/visible_shape_000.png"
+    },
+    {
+      "shape_id": "shape_001",
+      "kind": "compound_path",
+      "expected_strategy": "primitive-compound_path",
+      "params": {},
+      "fill": "#4c1d95",
+      "visible_mask": "masks/visible_shape_001.png"
+    },
+    {
+      "shape_id": "shape_002",
+      "kind": "polygon",
+      "expected_strategy": "primitive-polygon",
+      "params": {},
+      "fill": "#4c1d95",
+      "visible_mask": "masks/visible_shape_002.png"
+    },
+    {
+      "shape_id": "shape_003",
+      "kind": "ellipse",
+      "expected_strategy": "primitive-ellipse",
+      "params": {},
+      "fill": "#4c1d95",
+      "visible_mask": "masks/visible_shape_003.png"
+    },
+    {
+      "shape_id": "shape_004",
+      "kind": "rounded_rectangle",
+      "expected_strategy": "primitive-rounded_rectangle",
+      "params": {},
+      "fill": "#4c1d95",
+      "visible_mask": "masks/visible_shape_004.png"
+    }
+  ],
+  "groups": [
+    {
+      "group_id": "group_000",
+      "children": [
+        "shape_000",
+        "shape_001",
+        "shape_002",
+        "shape_003",
+        "shape_004"
+      ],
+      "kind": "lettering_like_group",
+      "metadata": {
+        "expected_lettering_group_kind": "mixed_component_logotype",
+        "expected_nonuniform_spacing": true,
+        "expected_polygon_counter_count": 1,
+        "expected_star_counter_count": 1
+      }
+    }
+  ],
+  "topology": {
+    "connected_components": 5,
+    "holes": 1
+  },
+  "metadata": {}
+}

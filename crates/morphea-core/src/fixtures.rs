@@ -2385,6 +2385,7 @@ impl PrimitiveFixtureSpec {
 
         if self.primitive_kind == "lettering_rounded_counter_mark"
             || self.primitive_kind == "lettering_polygon_counter_mark"
+            || self.primitive_kind == "lettering_star_counter_mark"
             || self.primitive_kind == "lettering_ellipse_counter_mark"
             || self.primitive_kind == "lettering_cross_counter_mark"
             || self.primitive_kind == "lettering_mixed_counter_mark"
@@ -2446,6 +2447,58 @@ impl PrimitiveFixtureSpec {
                 "polygon",
                 "ellipse",
                 "rounded_rectangle",
+                "polygon",
+            ];
+            return shape_kinds
+                .iter()
+                .enumerate()
+                .map(|(index, kind)| ShapeTruth {
+                    shape_id: format!("shape_{index:03}"),
+                    kind: (*kind).to_owned(),
+                    expected_strategy: format!("primitive-{kind}"),
+                    params: Metadata::new(),
+                    fill: self.palette.first().map(|color| (*color).to_owned()),
+                    stroke: None,
+                    visible_mask: Some(format!("masks/visible_shape_{index:03}.png")),
+                    amodal_mask: None,
+                })
+                .collect();
+        }
+
+        if self.primitive_kind == "lettering_multi_accent_mark" {
+            let shape_kinds = [
+                "rounded_rectangle",
+                "compound_path",
+                "polygon",
+                "ellipse",
+                "rounded_rectangle",
+                "ellipse",
+                "ellipse",
+            ];
+            return shape_kinds
+                .iter()
+                .enumerate()
+                .map(|(index, kind)| ShapeTruth {
+                    shape_id: format!("shape_{index:03}"),
+                    kind: (*kind).to_owned(),
+                    expected_strategy: format!("primitive-{kind}"),
+                    params: Metadata::new(),
+                    fill: self.palette.first().map(|color| (*color).to_owned()),
+                    stroke: None,
+                    visible_mask: Some(format!("masks/visible_shape_{index:03}.png")),
+                    amodal_mask: None,
+                })
+                .collect();
+        }
+
+        if self.primitive_kind == "lettering_mixed_accent_mark" {
+            let shape_kinds = [
+                "rounded_rectangle",
+                "compound_path",
+                "polygon",
+                "ellipse",
+                "rounded_rectangle",
+                "ellipse",
                 "polygon",
             ];
             return shape_kinds
@@ -4731,6 +4784,7 @@ impl PrimitiveFixtureSpec {
         } else if self.primitive_kind == "lettering_variable_spacing_mark"
             || self.primitive_kind == "lettering_rounded_counter_mark"
             || self.primitive_kind == "lettering_polygon_counter_mark"
+            || self.primitive_kind == "lettering_star_counter_mark"
             || self.primitive_kind == "lettering_ellipse_counter_mark"
             || self.primitive_kind == "lettering_cross_counter_mark"
             || self.primitive_kind == "lettering_mixed_counter_mark"
@@ -5247,6 +5301,7 @@ impl PrimitiveFixtureSpec {
         }
         if self.primitive_kind == "lettering_rounded_counter_mark"
             || self.primitive_kind == "lettering_polygon_counter_mark"
+            || self.primitive_kind == "lettering_star_counter_mark"
             || self.primitive_kind == "lettering_ellipse_counter_mark"
             || self.primitive_kind == "lettering_cross_counter_mark"
             || self.primitive_kind == "lettering_mixed_counter_mark"
@@ -5278,6 +5333,16 @@ impl PrimitiveFixtureSpec {
             if self.primitive_kind == "lettering_cross_counter_mark" {
                 metadata.insert(
                     "expected_cross_counter_count".to_owned(),
+                    serde_json::json!(1),
+                );
+            }
+            if self.primitive_kind == "lettering_star_counter_mark" {
+                metadata.insert(
+                    "expected_polygon_counter_count".to_owned(),
+                    serde_json::json!(1),
+                );
+                metadata.insert(
+                    "expected_star_counter_count".to_owned(),
                     serde_json::json!(1),
                 );
             }
@@ -5433,6 +5498,7 @@ impl PrimitiveFixtureSpec {
                 | "lettering_variable_spacing_mark"
                 | "lettering_rounded_counter_mark"
                 | "lettering_polygon_counter_mark"
+                | "lettering_star_counter_mark"
                 | "lettering_ellipse_counter_mark"
                 | "lettering_cross_counter_mark"
                 | "lettering_mixed_counter_mark"
@@ -8298,6 +8364,22 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 1,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "logotype-aster-bank-star-counter-wordmark",
+            title: "Synthetic Logotype Aster Bank Star Counter Wordmark",
+            primitive_kind: "lettering_star_counter_mark",
+            family: "synthetic-logo",
+            svg_body: r##"  <rect id="shape_000" x="42" y="184" width="28" height="144" rx="14" fill="#4c1d95"/>
+  <path id="shape_001" fill="#4c1d95" fill-rule="evenodd" d="M96 198 H188 V328 H96 Z M142 224 L150 248 L174 249 L155 264 L162 288 L142 274 L122 288 L129 264 L110 249 L134 248 Z"/>
+  <path id="shape_002" fill="#4c1d95" d="M214 328 L242 206 L278 206 L306 328 Z"/>
+  <ellipse id="shape_003" cx="344" cy="260" rx="22" ry="68" fill="#4c1d95"/>
+  <rect id="shape_004" x="424" y="226" width="46" height="102" rx="23" fill="#4c1d95"/>"##,
+            palette: &["#4c1d95"],
+            fill: None,
+            stroke: None,
+            connected_components: 5,
+            holes: 1,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "logotype-mira-salon-lobe-bridge-wordmark",
             title: "Synthetic Logotype Mira Salon Lobe Bridge Wordmark",
             primitive_kind: "lettering_lobe_bridge_mark",
@@ -9411,7 +9493,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 220);
+        assert_eq!(summary.fixture_count, 221);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());

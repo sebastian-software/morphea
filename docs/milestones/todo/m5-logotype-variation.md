@@ -10,13 +10,13 @@ Status: Open near-term work
   wordmark, tricolor wordmark, accent wordmark, multi-accent wordmark,
   mixed-accent wordmark, contrast wordmark, variable-spacing wordmark,
   rounded-counter wordmark, polygon-counter wordmark, ellipse-counter wordmark,
-  mixed-counter wordmark, cross-counter wordmark, lobe-bridge wordmark,
+  mixed-counter wordmark, cross-counter wordmark, star-counter wordmark, lobe-bridge wordmark,
   slot-counter wordmark, stacked wordmark, and icon curved-wordmark logotypes toward broader
   synthetic wordmark variation.
 - Add generated or authored fictional wordmark fixtures with broader
   stroke-contrast-like glyph geometry, further materially different counters
   beyond circle, rounded-rectangle, polygon, ellipse, mixed rectangle/ellipse,
-  cross, and line-like slots, additional
+  cross, star/non-convex, and line-like slots, additional
   curved/tapered components, and further generated fictional logo batches only
   when they expose a new grouping or vectorization failure mode.
 - Gate recovery as `lettering_like_group` or wordmark grouping while preserving
@@ -29,16 +29,16 @@ Status: Open near-term work
 
 ## Candidate Slices
 
-- Add a star, concave, or otherwise non-convex counter wordmark to exercise a
-  counter family that is materially different from circle, rounded-rectangle,
-  polygon, ellipse, mixed, cross, and slot counters.
+- Add another concave or asymmetric counter wordmark only when it exercises a
+  counter family materially different from the current star/non-convex,
+  circle, rounded-rectangle, polygon, ellipse, mixed, cross, and slot counters.
 - Add a font-inspired fictional wordmark batch only when the font/provenance
   story is explicit. Prefer approved, redistributable OFL font files or
   path-authored pseudo-type over implicit live font dependencies.
 - Add a craft or service wordmark only when it introduces a new spacing,
   primitive-family, or grouping failure mode beyond the current contrast and
   variable-spacing, rounded-counter, polygon-counter, ellipse-counter,
-  mixed-counter, cross-counter, lobe-bridge, slot-counter, and stacked
+  mixed-counter, cross-counter, star-counter, lobe-bridge, slot-counter, and stacked
   wordmark seeds.
 - Add broader multicolor wordmark variants only when they introduce a new
   primitive-family, icon separation, or spacing failure mode beyond the current

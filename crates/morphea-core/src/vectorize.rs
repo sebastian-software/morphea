@@ -609,6 +609,16 @@ pub fn vectorize_visible_alpha_editable_with_options(
     if let Some(vectorization) = material_vectorization_from_rgba(&raw, width, height) {
         return Ok(vectorization.with_editability_metadata());
     }
+    if color_seed_count == 1 {
+        if let Some(vectorization) = single_color_lettering_components_from_rgba(
+            &raw,
+            width,
+            height,
+            options.color_tolerance,
+        ) {
+            return Ok(vectorization.with_editability_metadata());
+        }
+    }
     if color_seed_count > 1 {
         if compact_opaque_color_seed_cluster(&color_seeds) {
             if let Some(vectorization) = single_color_lettering_components_from_rgba(
@@ -791,6 +801,24 @@ fn single_color_lettering_components_from_rgba(
     color_tolerance: u8,
 ) -> Option<BaselineVectorization> {
     let seed = *dominant_opaque_color_seeds(raw).first()?;
+    let mask = color_family_mask(raw, seed, 0);
+    if let Some(components) = detect_lettering_component_primitives(&mask, width, height) {
+        return Some(lettering_component_primitives_vectorization(
+            width,
+            height,
+            seed,
+            &components,
+        ));
+    }
+    if let Some(rows) = detect_lettering_component_primitive_rows(&mask, width, height) {
+        return Some(lettering_component_primitive_rows_vectorization(
+            width, height, seed, &rows,
+        ));
+    }
+    if color_tolerance == 0 {
+        return None;
+    }
+
     let mask = color_family_mask(raw, seed, color_tolerance);
     if let Some(components) = detect_lettering_component_primitives(&mask, width, height) {
         return Some(lettering_component_primitives_vectorization(
@@ -6745,6 +6773,13 @@ fn lettering_component_group(
         .iter()
         .filter(|component| matches!(component, ComponentPrimitive::RectPolygonCutout(_)))
         .count();
+    let star_counter_count = components
+        .iter()
+        .filter(|component| match component {
+            ComponentPrimitive::RectPolygonCutout(cutout) => cutout.cutout.point_count == 10,
+            _ => false,
+        })
+        .count();
     let mixed_counter_count = components
         .iter()
         .filter(|component| matches!(component, ComponentPrimitive::RectMixedCutout(_)))
@@ -6823,6 +6858,12 @@ fn lettering_component_group(
         group.metadata.insert(
             "polygon_counter_count".to_owned(),
             serde_json::json!(polygon_counter_count),
+        );
+    }
+    if star_counter_count > 0 {
+        group.metadata.insert(
+            "star_counter_count".to_owned(),
+            serde_json::json!(star_counter_count),
         );
     }
     if ellipse_counter_count > 0 {
@@ -8122,7 +8163,13 @@ fn detect_solid_axis_aligned_rounded_rect(
 
     let mismatch_ratio = mismatches as f64 / union as f64;
     let fill_ratio = visible as f64 / (f64::from(rect.width) * f64::from(rect.height));
-    if mismatch_ratio <= 0.04 && fill_ratio >= 0.85 {
+    let short_axis = rect.width.min(rect.height);
+    let long_axis = rect.width.max(rect.height);
+    let is_small_capsule = short_axis <= 24
+        && long_axis >= short_axis.saturating_mul(2)
+        && mismatch_ratio <= 0.08
+        && fill_ratio >= 0.82;
+    if (mismatch_ratio <= 0.04 && fill_ratio >= 0.85) || is_small_capsule {
         Some(rounded_rect)
     } else {
         None
@@ -9844,13 +9891,28 @@ fn polygon_from_off_component(
 
     if let Some(points) = diamond_polygon_from_off_component(component) {
         let polygon = polygon_primitive_from_points(&points)?;
+        if off_component_matches_polygon(mask, width, height, component, polygon.points(), 0.22) {
+            return Some(polygon);
+        }
+    }
+
+    if let Some(points) = star_polygon_from_off_component(component) {
+        let hole_mask = mask_for_off_component(mask, width, height, component);
+        if let Some(points) = detect_simple_polygon(&hole_mask, width, height, 10) {
+            let polygon = polygon_primitive_from_points(&points)?;
+            if polygon.point_count == 10 {
+                return Some(polygon);
+            }
+        }
+
+        let polygon = polygon_primitive_from_points(&points)?;
         return off_component_matches_polygon(
             mask,
             width,
             height,
             component,
             polygon.points(),
-            0.22,
+            0.18,
         )
         .then_some(polygon);
     }
@@ -9861,6 +9923,35 @@ fn polygon_from_off_component(
     let polygon = polygon_primitive_from_points(&points)?;
     off_component_matches_polygon(mask, width, height, component, polygon.points(), 0.08)
         .then_some(polygon)
+}
+
+fn star_polygon_from_off_component(component: &OffComponent) -> Option<Vec<Point>> {
+    let rect = component.rect;
+    if rect.width < 16 || rect.height < 16 {
+        return None;
+    }
+    let aspect = f64::from(rect.width) / f64::from(rect.height);
+    let fill_ratio = component.pixel_count as f64 / f64::from(rect.width * rect.height);
+    if !(0.90..=1.14).contains(&aspect) || !(0.32..=0.52).contains(&fill_ratio) {
+        return None;
+    }
+
+    let x = f64::from(rect.x);
+    let y = f64::from(rect.y);
+    let w = f64::from(rect.width - 1);
+    let h = f64::from(rect.height - 1);
+    Some(vec![
+        point_from_f64(x + w * 0.5, y),
+        point_from_f64(x + w * 0.625, y + h * 0.378),
+        point_from_f64(x + w, y + h * 0.384),
+        point_from_f64(x + w * 0.699, y + h * 0.622),
+        point_from_f64(x + w * 0.807, y + h),
+        point_from_f64(x + w * 0.5, y + h * 0.774),
+        point_from_f64(x + w * 0.193, y + h),
+        point_from_f64(x + w * 0.301, y + h * 0.622),
+        point_from_f64(x, y + h * 0.384),
+        point_from_f64(x + w * 0.375, y + h * 0.378),
+    ])
 }
 
 fn diamond_polygon_from_off_component(component: &OffComponent) -> Option<Vec<Point>> {
@@ -11296,7 +11387,12 @@ fn detect_solid_axis_aligned_ellipse(mask: &[u8], width: u32, height: u32) -> Op
         0.08
     };
     let fill_ratio = visible as f64 / (f64::from(rect.width) * f64::from(rect.height));
-    if mismatch_ratio <= max_mismatch_ratio && (0.65..=0.86).contains(&fill_ratio) {
+    let is_small_ellipse = rect.width.max(rect.height) <= 24
+        && mismatch_ratio <= 0.19
+        && (0.68..=0.86).contains(&fill_ratio);
+    if (mismatch_ratio <= max_mismatch_ratio && (0.65..=0.86).contains(&fill_ratio))
+        || is_small_ellipse
+    {
         Some(ellipse)
     } else {
         None
@@ -11919,6 +12015,51 @@ mod tests {
             lettering_group.metadata["stroke_contrast_component_count"],
             1
         );
+    }
+
+    #[test]
+    fn editable_color_segments_recover_star_counter_wordmark_fixture_256() {
+        let image = image::open(
+            "../../fixtures/golden/logotype-aster-bank-star-counter-wordmark/input-256.png",
+        )
+        .unwrap()
+        .to_rgba8();
+        let width = image.width();
+        let height = image.height();
+        let raw = image.as_raw();
+        let seed = [76, 29, 149, 255];
+        let mask = color_family_mask(raw, seed, 0);
+        let components = detect_lettering_component_primitives(&mask, width, height)
+            .expect("256px star-counter fixture should recover editable components");
+
+        assert_eq!(components.len(), 5);
+        assert!(matches!(
+            components[1],
+            ComponentPrimitive::RectPolygonCutout(cutout)
+                if cutout.cutout.point_count == 10
+        ));
+
+        let vectorization = color_segment_editable_from_rgba(raw, width, height, 0, None);
+
+        assert_eq!(vectorization.path_count, 5);
+        assert!(vectorization.scene_graph.groups.iter().any(|group| {
+            group.metadata["relationship"] == "lettering_like_group"
+                && group.metadata["star_counter_count"] == 1
+        }));
+        let single_color =
+            single_color_lettering_components_from_rgba(raw, width, height, 0).unwrap();
+        assert_eq!(single_color.path_count, 5);
+
+        let editable = vectorize_visible_alpha_editable(
+            "../../fixtures/golden/logotype-aster-bank-star-counter-wordmark/input-256.png",
+        )
+        .unwrap();
+
+        assert_eq!(editable.path_count, 5);
+        assert!(editable.scene_graph.groups.iter().any(|group| {
+            group.metadata["relationship"] == "lettering_like_group"
+                && group.metadata["star_counter_count"] == 1
+        }));
     }
 
     #[test]
@@ -12594,7 +12735,7 @@ mod tests {
 
     #[test]
     fn editable_color_segments_recover_icon_and_multicolor_wordmark_groups() {
-        let width = 224;
+        let width = 236;
         let height = 72;
         let icon = Ellipse {
             cx: 18.0,
@@ -12976,7 +13117,7 @@ mod tests {
         assert_eq!(lettering_group.metadata["accent_component_count"], 1);
         assert_eq!(lettering_group.metadata["accented_baseline_group"], true);
         assert_eq!(lettering_group.metadata["counter_count"], 1);
-        assert_eq!(lettering_group.metadata["polygon_component_count"], 2);
+        assert_eq!(lettering_group.metadata["polygon_component_count"], 1);
         assert_eq!(
             lettering_group.metadata["ocr_text"],
             serde_json::Value::Null
@@ -13199,7 +13340,7 @@ mod tests {
         assert_eq!(lettering_group.metadata["accent_component_count"], 2);
         assert_eq!(lettering_group.metadata["accented_baseline_group"], true);
         assert_eq!(lettering_group.metadata["counter_count"], 1);
-        assert_eq!(lettering_group.metadata["polygon_component_count"], 3);
+        assert_eq!(lettering_group.metadata["polygon_component_count"], 2);
         assert_eq!(
             lettering_group.metadata["ocr_text"],
             serde_json::Value::Null
@@ -13647,6 +13788,129 @@ mod tests {
         assert_eq!(lettering_group.metadata["glyph_component_count"], 5);
         assert_eq!(lettering_group.metadata["counter_count"], 1);
         assert_eq!(lettering_group.metadata["polygon_counter_count"], 1);
+        assert_eq!(lettering_group.metadata["polygon_component_count"], 1);
+        assert_eq!(lettering_group.metadata["nonuniform_spacing"], true);
+        assert_eq!(
+            lettering_group.metadata["ocr_text"],
+            serde_json::Value::Null
+        );
+    }
+
+    #[test]
+    fn editable_color_segments_recover_star_counter_wordmark_group() {
+        let width = 224;
+        let height = 72;
+        let first_round = RoundedRect {
+            rect: Rect {
+                x: 10,
+                y: 14,
+                width: 12,
+                height: 44,
+            },
+            rx: 6.0,
+            ry: 6.0,
+        };
+        let counter_rect = Rect {
+            x: 36,
+            y: 8,
+            width: 52,
+            height: 50,
+        };
+        let star_counter = vec![
+            Point { x: 62, y: 16 },
+            Point { x: 67, y: 30 },
+            Point { x: 80, y: 30 },
+            Point { x: 70, y: 38 },
+            Point { x: 74, y: 52 },
+            Point { x: 62, y: 44 },
+            Point { x: 50, y: 52 },
+            Point { x: 54, y: 38 },
+            Point { x: 44, y: 30 },
+            Point { x: 57, y: 30 },
+        ];
+        let taper = vec![
+            Point { x: 108, y: 58 },
+            Point { x: 120, y: 20 },
+            Point { x: 136, y: 20 },
+            Point { x: 148, y: 58 },
+        ];
+        let oval = Ellipse {
+            cx: 170.0,
+            cy: 39.0,
+            rx: 10.0,
+            ry: 19.0,
+        };
+        let terminal = RoundedRect {
+            rect: Rect {
+                x: 210,
+                y: 26,
+                width: 16,
+                height: 32,
+            },
+            rx: 8.0,
+            ry: 8.0,
+        };
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let px = f64::from(x) + 0.5;
+                let py = f64::from(y) + 0.5;
+                let inside_counter_rect = x >= counter_rect.x
+                    && y >= counter_rect.y
+                    && x < counter_rect.x + counter_rect.width
+                    && y < counter_rect.y + counter_rect.height
+                    && !point_inside_polygon(px, py, &star_counter);
+                if point_inside_rounded_rect(x, y, first_round, 0.0)
+                    || inside_counter_rect
+                    || point_inside_polygon(px, py, &taper)
+                    || point_inside_ellipse(x, y, oval, 0.0)
+                    || point_inside_rounded_rect(x, y, terminal, 0.0)
+                {
+                    raw.extend_from_slice(&[76, 29, 149, 255]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+
+        let mask = raw
+            .chunks_exact(4)
+            .map(|pixel| if pixel[3] > 0 { 255 } else { 0 })
+            .collect::<Vec<_>>();
+        let components = detect_lettering_component_primitives(&mask, width, height).unwrap();
+        assert_eq!(components.len(), 5);
+        assert!(matches!(components[0], ComponentPrimitive::RoundedRect(_)));
+        assert!(matches!(
+            components[1],
+            ComponentPrimitive::RectPolygonCutout(cutout)
+                if cutout.cutout.point_count == 10
+        ));
+        assert!(matches!(components[2], ComponentPrimitive::Polygon(_)));
+        assert!(matches!(components[3], ComponentPrimitive::Ellipse(_)));
+        assert!(matches!(components[4], ComponentPrimitive::RoundedRect(_)));
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
+
+        assert_eq!(vectorization.path_count, 5);
+        assert!(vectorization.scene_graph.nodes.iter().any(|node| {
+            node.kind == "compound_path"
+                && node.metadata["negative_shape_hint"] == "polygon"
+                && node.metadata["cutout_point_count"] == 10
+        }));
+        let lettering_group = vectorization
+            .scene_graph
+            .groups
+            .iter()
+            .find(|group| group.metadata["relationship"] == "lettering_like_group")
+            .unwrap();
+        assert_eq!(
+            lettering_group.metadata["lettering_group_kind"],
+            "mixed_component_logotype"
+        );
+        assert_eq!(lettering_group.metadata["glyph_component_count"], 5);
+        assert_eq!(lettering_group.metadata["counter_count"], 1);
+        assert_eq!(lettering_group.metadata["polygon_counter_count"], 1);
+        assert_eq!(lettering_group.metadata["star_counter_count"], 1);
         assert_eq!(lettering_group.metadata["polygon_component_count"], 1);
         assert_eq!(lettering_group.metadata["nonuniform_spacing"], true);
         assert_eq!(

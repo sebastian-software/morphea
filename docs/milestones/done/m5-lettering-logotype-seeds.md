@@ -42,6 +42,8 @@ Status: Seeded
   preserved together as one editable compound-path counter glyph.
 - Cross-counter wordmark grouping with a cross-shaped cutout preserved as an
   editable compound-path counter glyph.
+- Star-counter wordmark grouping with a non-convex ten-point cutout preserved
+  as an editable compound-path counter glyph.
 - Slot-counter wordmark grouping with two line-like rectangular cutouts
   preserved as editable compound-path counters.
 - Stacked wordmark row grouping that splits a same-color two-line mark into
@@ -60,12 +62,12 @@ Status: Seeded
 
 ## Current Synthetic Logo Corpus
 
-Twenty-seven synthetic logo/logotype Golden fixtures are gated: two segment
+Twenty-eight synthetic logo/logotype Golden fixtures are gated: two segment
 logotypes, six icon/wordmark logos, one multicolor wordmark, one tricolor
 wordmark, one contrast wordmark, one variable-spacing wordmark, one
 rounded-counter wordmark, one polygon-counter wordmark, one lobe-bridge
 wordmark, one ellipse-counter wordmark, one mixed-counter wordmark, one
-cross-counter wordmark, one slot-counter wordmark, one stacked wordmark, one
+cross-counter wordmark, one star-counter wordmark, one slot-counter wordmark, one stacked wordmark, one
 accent wordmark, one multi-accent wordmark, one mixed-accent wordmark, one
 curved wordmark, one mixed-component wordmark, one slanted wordmark, and one
 tapered wordmark.
