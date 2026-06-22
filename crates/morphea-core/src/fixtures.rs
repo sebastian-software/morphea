@@ -2275,6 +2275,39 @@ impl PrimitiveFixtureSpec {
                 .collect();
         }
 
+        if self.primitive_kind == "lettering_slot_counter_mark" {
+            let shape_kinds = [
+                "rounded_rectangle",
+                "compound_path",
+                "polygon",
+                "compound_path",
+                "ellipse",
+                "rounded_rectangle",
+            ];
+            return shape_kinds
+                .iter()
+                .enumerate()
+                .map(|(index, kind)| {
+                    let color = self
+                        .palette
+                        .get(index)
+                        .or_else(|| self.palette.last())
+                        .copied()
+                        .unwrap_or("#000000");
+                    ShapeTruth {
+                        shape_id: format!("shape_{index:03}"),
+                        kind: (*kind).to_owned(),
+                        expected_strategy: format!("primitive-{kind}"),
+                        params: Metadata::new(),
+                        fill: Some(color.to_owned()),
+                        stroke: None,
+                        visible_mask: Some(format!("masks/visible_shape_{index:03}.png")),
+                        amodal_mask: None,
+                    }
+                })
+                .collect();
+        }
+
         if self.primitive_kind == "lettering_contrast_mark" {
             let shape_kinds = [
                 "rounded_rectangle",
@@ -4646,6 +4679,15 @@ impl PrimitiveFixtureSpec {
                 "rounded_rectangle".to_owned(),
                 "ellipse".to_owned(),
             ]
+        } else if self.primitive_kind == "lettering_slot_counter_mark" {
+            vec![
+                "rounded_rectangle".to_owned(),
+                "compound_path".to_owned(),
+                "polygon".to_owned(),
+                "compound_path".to_owned(),
+                "ellipse".to_owned(),
+                "rounded_rectangle".to_owned(),
+            ]
         } else if self.primitive_kind == "lettering_contrast_mark" {
             vec![
                 "rounded_rectangle".to_owned(),
@@ -5157,6 +5199,27 @@ impl PrimitiveFixtureSpec {
                 .collect(),
             }];
         }
+        if self.primitive_kind == "lettering_slot_counter_mark" {
+            return vec![GroupTruth {
+                group_id: "group_000".to_owned(),
+                children: (0..self.shape_count())
+                    .map(|index| format!("shape_{index:03}"))
+                    .collect(),
+                kind: "lettering_like_group".to_owned(),
+                metadata: [
+                    (
+                        "expected_lettering_group_kind".to_owned(),
+                        serde_json::json!("mixed_component_logotype"),
+                    ),
+                    (
+                        "expected_nonuniform_spacing".to_owned(),
+                        serde_json::json!(true),
+                    ),
+                ]
+                .into_iter()
+                .collect(),
+            }];
+        }
         if self.primitive_kind == "lettering_stacked_mark" {
             return vec![
                 GroupTruth {
@@ -5278,6 +5341,7 @@ impl PrimitiveFixtureSpec {
                 | "lettering_contrast_mark"
                 | "lettering_variable_spacing_mark"
                 | "lettering_rounded_counter_mark"
+                | "lettering_slot_counter_mark"
                 | "lettering_stacked_mark"
                 | "lettering_accent_mark"
                 | "lettering_multi_accent_mark"
@@ -8023,6 +8087,23 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 2,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "logotype-sora-craft-slot-counter-wordmark",
+            title: "Synthetic Logotype Sora Craft Slot Counter Wordmark",
+            primitive_kind: "lettering_slot_counter_mark",
+            family: "synthetic-logo",
+            svg_body: r##"  <rect id="shape_000" x="36" y="184" width="28" height="144" rx="14" fill="#0f172a"/>
+  <path id="shape_001" fill="#0f172a" fill-rule="evenodd" d="M96 188 H158 V328 H96 Z M103 253 H151 V263 H103 Z"/>
+  <path id="shape_002" fill="#0f172a" d="M188 328 L214 206 L250 206 L282 328 Z"/>
+  <path id="shape_003" fill="#0f172a" fill-rule="evenodd" d="M318 204 H376 V328 H318 Z M323 262 H371 V272 H323 Z"/>
+  <ellipse id="shape_004" cx="422" cy="260" rx="20" ry="68" fill="#0f172a"/>
+  <rect id="shape_005" x="474" y="224" width="28" height="104" rx="14" fill="#0f172a"/>"##,
+            palette: &["#0f172a"],
+            fill: None,
+            stroke: None,
+            connected_components: 6,
+            holes: 2,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "logotype-varo-craft-variable-spacing-wordmark",
             title: "Synthetic Logotype Varo Craft Variable Spacing Wordmark",
             primitive_kind: "lettering_variable_spacing_mark",
@@ -9152,7 +9233,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 214);
+        assert_eq!(summary.fixture_count, 215);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());

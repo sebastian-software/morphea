@@ -34,6 +34,8 @@ Status: Seeded
   explicit `nonuniform_spacing` recovery.
 - Rounded-counter wordmark grouping with rounded-rectangle cutouts preserved as
   editable compound-path counters.
+- Slot-counter wordmark grouping with two line-like rectangular cutouts
+  preserved as editable compound-path counters.
 - Stacked wordmark row grouping that splits a same-color two-line mark into
   independent mixed-component `lettering_like_group`s.
 - Segmented synthetic logotype groups for rectangle stem/bar logos.
@@ -48,12 +50,13 @@ Status: Seeded
 
 ## Current Synthetic Logo Corpus
 
-Twenty-one synthetic logo/logotype Golden fixtures are gated: two segment
+Twenty-two synthetic logo/logotype Golden fixtures are gated: two segment
 logotypes, six icon/wordmark logos, one multicolor wordmark, one tricolor
 wordmark, one contrast wordmark, one variable-spacing wordmark, one
-rounded-counter wordmark, one stacked wordmark, one accent wordmark, one
-multi-accent wordmark, one mixed-accent wordmark, one curved wordmark, one
-mixed-component wordmark, one slanted wordmark, and one tapered wordmark.
+rounded-counter wordmark, one slot-counter wordmark, one stacked wordmark, one
+accent wordmark, one multi-accent wordmark, one mixed-accent wordmark, one
+curved wordmark, one mixed-component wordmark, one slanted wordmark, and one
+tapered wordmark.
 
 ## Still Not Claimed
 

@@ -12,12 +12,13 @@ the state-sorted companion to the long-form
 | Area | Document | Current done state |
 | --- | --- | --- |
 | M0 | [Repository and Runtime Foundation](m0-foundation.md) | Workspace, CLI, schemas, runtime contracts, and CI smoke exist. |
-| M1 | [Fixtures and Evaluation](m1-fixtures-evaluation.md) | 214 Golden fixture bundles, drift checks, evaluation output, and qualitative-gate contract are seeded. |
+| M1 | [Fixtures and Evaluation](m1-fixtures-evaluation.md) | 215 Golden fixture bundles, drift checks, evaluation output, and qualitative-gate contract are seeded. |
 | M2 | [Raster Evidence and Logo Normalization](m2-raster-evidence.md) | Raster analysis, palette/background handling, overlays, and Rust-core logo normalization are implemented. |
 | M3 | [Baseline Vectorization and Logo Smoke](m3-vectorization-logo-smoke.md) | Deterministic SVG export, SceneGraph/RegionGraph reports, compatibility gates, and generated-logo smoke exist. |
 | M4 | [Topology and Layer Seeds](m4-topology-layer-seeds.md) | Topology, cutout, occlusion, same-color, export-equivalence, and layer-order seed cases are gated. |
-| M5 | [Strokes, Repetition, and Lettering Seeds](m5-lettering-logotype-seeds.md) | Stroke, repetition, pseudo-lettering, icon/wordmark, curved, mixed, slanted, tapered, mixed icon-wordmark, counter-rich icon-wordmark, multicolor icon-wordmark, icon curved-wordmark, multicolor wordmark, tricolor wordmark, accent wordmark, multi-accent wordmark, mixed-accent wordmark, contrast wordmark, variable-spacing wordmark, rounded-counter wordmark, and stacked wordmark groups are seeded. |
-| M5 | [Icon Curved Wordmark](m5-icon-curved-wordmark.md) | The latest synthetic logo slice validates icon separation with a curved editable wordmark group. |
+| M5 | [Strokes, Repetition, and Lettering Seeds](m5-lettering-logotype-seeds.md) | Stroke, repetition, pseudo-lettering, icon/wordmark, curved, mixed, slanted, tapered, mixed icon-wordmark, counter-rich icon-wordmark, multicolor icon-wordmark, icon curved-wordmark, multicolor wordmark, tricolor wordmark, accent wordmark, multi-accent wordmark, mixed-accent wordmark, contrast wordmark, variable-spacing wordmark, rounded-counter wordmark, slot-counter wordmark, and stacked wordmark groups are seeded. |
+| M5 | [Slot-Counter Wordmark](m5-slot-counter-wordmark.md) | The latest synthetic logotype slice validates two line-like counters inside one editable mixed-component wordmark group. |
+| M5 | [Icon Curved Wordmark](m5-icon-curved-wordmark.md) | A synthetic logo slice validates icon separation with a curved editable wordmark group. |
 | M5 | [Tricolor Wordmark](m5-tricolor-wordmark.md) | A synthetic logotype slice validates three editable mixed-component wordmark color groups. |
 | M5 | [Rounded-Counter Wordmark](m5-rounded-counter-wordmark.md) | A synthetic logotype slice validates rounded-rectangle counters inside an editable lettering group. |
 | M5 | [Variable-Spacing Wordmark](m5-variable-spacing-wordmark.md) | A synthetic logotype slice validates non-template-like glyph spacing inside one editable lettering group. |
@@ -31,16 +32,16 @@ the state-sorted companion to the long-form
 
 ## Latest Done Slice
 
-The latest validated slice adds the icon curved-wordmark gate. See
-[Icon Curved Wordmark](m5-icon-curved-wordmark.md) for the small standalone
+The latest validated slice adds the slot-counter wordmark gate. See
+[Slot-Counter Wordmark](m5-slot-counter-wordmark.md) for the small standalone
 record.
 
-- `logo-liora-salon-icon-curved-wordmark` brings the Golden fixture corpus to 214
+- `logotype-sora-craft-slot-counter-wordmark` brings the Golden fixture corpus to 215
   committed fixture bundles.
-- A fictional salon-style logo now gates a separate `icon_group` plus an
-  editable curved `lettering_like_group`.
-- The recovered wordmark keeps rounded, ellipse, compound-counter, curved
-  grouping, and nonuniform spacing geometry while preserving `ocr_text: null`.
+- A fictional craft-style logotype now gates one editable mixed-component
+  `lettering_like_group`.
+- The recovered wordmark keeps two line-like slot counters as `compound_path`
+  nodes with `negative_shape_hint = "line"` while preserving `ocr_text: null`.
 
 ## Promotion Rule
 
