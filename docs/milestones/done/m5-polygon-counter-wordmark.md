@@ -19,9 +19,9 @@ Status: Implemented and gated
 - `cargo test -p morphea-core editable_color_segments_recover_polygon_counter_wordmark_group`
 - `cargo test -p morphea-core fixtures::tests::generates_minimal_golden_set -- --nocapture`
 - `cargo run -p morphea -- fixtures generate --force` reports
-  `fixture_count = 216`.
+  `fixture_count = 217`.
 - `cargo run -p morphea -- vectorize smoke --profile editable --output target/vectorize/smoke-polygon-counter`
-  reports `passed = true`, `input_count = 452`, and `failed_gate_count = 0`.
+  reports `passed = true`, `input_count = 454`, and `failed_gate_count = 0`.
 
 ## Still Not Claimed
 

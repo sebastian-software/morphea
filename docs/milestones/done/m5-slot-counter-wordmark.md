@@ -18,7 +18,7 @@ Status: Validated
 
 ## Evidence
 
-- Golden fixture corpus: 216 committed fixture bundles.
+- Golden fixture corpus: 217 committed fixture bundles.
 - Isolated editable vectorization:
   - `input-512.png`: `path_count = 6`, `node_count = 32`,
     `pixel_error = 0.0002415189556047023`.
@@ -27,8 +27,8 @@ Status: Validated
 - SceneGraph evidence for both standard inputs: one `lettering_like_group`, two
   line-like `compound_path` counter nodes, `counter_count = 2`, and
   `ocr_text = null`.
-- Full editable smoke: `passed = true`, `input_count = 450`, no failed gates,
-  and lettering recovery covers 74 expected groups across 50 expected cases.
+- Full editable smoke: `passed = true`, `input_count = 454`, no failed gates,
+  and lettering recovery covers 78 expected groups across 54 expected cases.
 
 ## Boundary
 

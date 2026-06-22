@@ -2359,6 +2359,30 @@ impl PrimitiveFixtureSpec {
                 .collect();
         }
 
+        if self.primitive_kind == "lettering_lobe_bridge_mark" {
+            let shape_kinds = [
+                "rounded_rectangle",
+                "compound_shape",
+                "polygon",
+                "ellipse",
+                "rounded_rectangle",
+            ];
+            return shape_kinds
+                .iter()
+                .enumerate()
+                .map(|(index, kind)| ShapeTruth {
+                    shape_id: format!("shape_{index:03}"),
+                    kind: (*kind).to_owned(),
+                    expected_strategy: format!("primitive-{kind}"),
+                    params: Metadata::new(),
+                    fill: self.palette.first().map(|color| (*color).to_owned()),
+                    stroke: None,
+                    visible_mask: Some(format!("masks/visible_shape_{index:03}.png")),
+                    amodal_mask: None,
+                })
+                .collect();
+        }
+
         if self.primitive_kind == "lettering_rounded_counter_mark"
             || self.primitive_kind == "lettering_polygon_counter_mark"
         {
@@ -4704,10 +4728,15 @@ impl PrimitiveFixtureSpec {
         } else if self.primitive_kind == "lettering_variable_spacing_mark"
             || self.primitive_kind == "lettering_rounded_counter_mark"
             || self.primitive_kind == "lettering_polygon_counter_mark"
+            || self.primitive_kind == "lettering_lobe_bridge_mark"
         {
             vec![
                 "rounded_rectangle".to_owned(),
-                "compound_path".to_owned(),
+                if self.primitive_kind == "lettering_lobe_bridge_mark" {
+                    "compound_shape".to_owned()
+                } else {
+                    "compound_path".to_owned()
+                },
                 "polygon".to_owned(),
                 "ellipse".to_owned(),
                 "rounded_rectangle".to_owned(),
@@ -5181,6 +5210,35 @@ impl PrimitiveFixtureSpec {
                 .collect(),
             }];
         }
+        if self.primitive_kind == "lettering_lobe_bridge_mark" {
+            return vec![GroupTruth {
+                group_id: "group_000".to_owned(),
+                children: (0..self.shape_count())
+                    .map(|index| format!("shape_{index:03}"))
+                    .collect(),
+                kind: "lettering_like_group".to_owned(),
+                metadata: [
+                    (
+                        "expected_lettering_group_kind".to_owned(),
+                        serde_json::json!("mixed_component_logotype"),
+                    ),
+                    (
+                        "expected_stroke_contrast_component_count".to_owned(),
+                        serde_json::json!(1),
+                    ),
+                    (
+                        "expected_lobe_bridge_component_count".to_owned(),
+                        serde_json::json!(1),
+                    ),
+                    (
+                        "expected_nonuniform_spacing".to_owned(),
+                        serde_json::json!(true),
+                    ),
+                ]
+                .into_iter()
+                .collect(),
+            }];
+        }
         if self.primitive_kind == "lettering_rounded_counter_mark"
             || self.primitive_kind == "lettering_polygon_counter_mark"
         {
@@ -5347,6 +5405,7 @@ impl PrimitiveFixtureSpec {
                 | "lettering_variable_spacing_mark"
                 | "lettering_rounded_counter_mark"
                 | "lettering_polygon_counter_mark"
+                | "lettering_lobe_bridge_mark"
                 | "lettering_slot_counter_mark"
                 | "lettering_stacked_mark"
                 | "lettering_accent_mark"
@@ -5752,7 +5811,9 @@ impl PrimitiveFixtureSpec {
     }
 
     fn baseline_vectorize_pixel_gate(&self) -> f64 {
-        if self.fixture_id == "mark-same-color-repeat-stars-grid" {
+        if self.fixture_id == "mark-same-color-repeat-stars-grid"
+            || self.primitive_kind == "lettering_lobe_bridge_mark"
+        {
             0.0015
         } else {
             0.001
@@ -8158,6 +8219,22 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 1,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "logotype-mira-salon-lobe-bridge-wordmark",
+            title: "Synthetic Logotype Mira Salon Lobe Bridge Wordmark",
+            primitive_kind: "lettering_lobe_bridge_mark",
+            family: "synthetic-logo",
+            svg_body: r##"  <rect id="shape_000" x="42" y="184" width="28" height="144" rx="14" fill="#7c2d12"/>
+  <path id="shape_001" fill="#7c2d12" d="M84 260 C84 222 100 192 118 192 C136 192 152 222 152 246 H178 C178 222 194 192 212 192 C230 192 246 222 246 260 C246 298 230 328 212 328 C194 328 178 298 178 274 H152 C152 298 136 328 118 328 C100 328 84 298 84 260 Z"/>
+  <path id="shape_002" fill="#7c2d12" d="M270 328 L298 206 L334 206 L366 328 Z"/>
+  <ellipse id="shape_003" cx="408" cy="260" rx="22" ry="68" fill="#7c2d12"/>
+  <rect id="shape_004" x="456" y="226" width="46" height="102" rx="23" fill="#7c2d12"/>"##,
+            palette: &["#7c2d12"],
+            fill: None,
+            stroke: None,
+            connected_components: 5,
+            holes: 0,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "logotype-taro-craft-stacked-wordmark",
             title: "Synthetic Logotype Taro Craft Stacked Wordmark",
             primitive_kind: "lettering_stacked_mark",
@@ -9255,7 +9332,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 216);
+        assert_eq!(summary.fixture_count, 217);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());

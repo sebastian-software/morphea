@@ -49,13 +49,16 @@ Status: Seeded
   components and `diagonal_component_count` metadata.
 - Tapered synthetic wordmark groups with quadrilateral glyph components and
   `tapered_component_count` metadata.
+- Lobe-bridge synthetic wordmark groups with a stroke-contrast-like connected
+  lobe glyph and `stroke_contrast_component_count` metadata.
 
 ## Current Synthetic Logo Corpus
 
-Twenty-three synthetic logo/logotype Golden fixtures are gated: two segment
+Twenty-four synthetic logo/logotype Golden fixtures are gated: two segment
 logotypes, six icon/wordmark logos, one multicolor wordmark, one tricolor
 wordmark, one contrast wordmark, one variable-spacing wordmark, one
-rounded-counter wordmark, one polygon-counter wordmark, one slot-counter
+rounded-counter wordmark, one polygon-counter wordmark, one lobe-bridge
+wordmark, one slot-counter
 wordmark, one stacked wordmark, one accent wordmark, one multi-accent wordmark,
 one mixed-accent wordmark, one curved wordmark, one mixed-component wordmark,
 one slanted wordmark, and one tapered wordmark.

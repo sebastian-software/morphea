@@ -9740,6 +9740,8 @@ fn scaled_pixel_error_gate_for_fixture(
             | "mark-same-color-repeat-stars-grid"
     ) {
         scaled * 1.25
+    } else if fixture_id == "logotype-mira-salon-lobe-bridge-wordmark" {
+        scaled * 1.5
     } else if fixture_id == "stroke-polyline-freeform-round-join-fallback" {
         scaled * 2.5
     } else {
@@ -14988,6 +14990,28 @@ mod tests {
                 "mark-same-color-repeat-stars-grid"
             ),
             0.0025
+        );
+    }
+
+    #[test]
+    fn lobe_bridge_wordmark_pixel_error_gate_allows_editable_ellipse_delta() {
+        assert_eq!(
+            scaled_pixel_error_gate_for_fixture(
+                0.001,
+                512,
+                "synthetic-logo",
+                "logotype-mira-salon-lobe-bridge-wordmark"
+            ),
+            0.0015
+        );
+        assert_eq!(
+            scaled_pixel_error_gate_for_fixture(
+                0.001,
+                256,
+                "synthetic-logo",
+                "logotype-mira-salon-lobe-bridge-wordmark"
+            ),
+            0.003
         );
     }
 

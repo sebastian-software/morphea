@@ -73,6 +73,14 @@ struct RectPolygonCutout {
     cutout: PolygonPrimitive,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct LobeBridge {
+    bounds: Rect,
+    left: Ellipse,
+    bridge: Rect,
+    right: Ellipse,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct RectCrossCutout {
     rect: Rect,
@@ -127,6 +135,7 @@ enum ComponentPrimitive {
     RectSingleRectCutout(RectSingleRectCutout),
     RectRoundedRectCutout(RectRoundedRectCutout),
     RectPolygonCutout(RectPolygonCutout),
+    LobeBridge(LobeBridge),
     Polygon(PolygonPrimitive),
 }
 
@@ -145,6 +154,7 @@ impl ComponentPrimitive {
             ComponentPrimitive::RectSingleRectCutout(cutout) => cutout.rect,
             ComponentPrimitive::RectRoundedRectCutout(cutout) => cutout.rect,
             ComponentPrimitive::RectPolygonCutout(cutout) => cutout.rect,
+            ComponentPrimitive::LobeBridge(lobe_bridge) => lobe_bridge.bounds,
             ComponentPrimitive::Polygon(polygon) => polygon.bounds,
         }
     }
@@ -4065,6 +4075,7 @@ fn component_primitive_element(fill: [u8; 4], component: ComponentPrimitive) -> 
             rect_rounded_rect_cutout_element(fill, cutout)
         }
         ComponentPrimitive::RectPolygonCutout(cutout) => rect_polygon_cutout_element(fill, cutout),
+        ComponentPrimitive::LobeBridge(lobe_bridge) => lobe_bridge_element(fill, lobe_bridge),
         ComponentPrimitive::Polygon(polygon) => polygon_element(fill, polygon.points()),
     }
 }
@@ -4107,6 +4118,9 @@ fn component_primitive_scene_node(
         ComponentPrimitive::RectPolygonCutout(cutout) => {
             rect_polygon_cutout_scene_node(node_id, cutout, parent_group)
         }
+        ComponentPrimitive::LobeBridge(lobe_bridge) => {
+            lobe_bridge_scene_node(node_id, lobe_bridge, parent_group)
+        }
         ComponentPrimitive::Polygon(polygon) => {
             let mut node = if let Some(parent_group) = parent_group {
                 scene_node_in_group(node_id, "polygon", parent_group)
@@ -4131,6 +4145,7 @@ fn component_primitive_node_count(component: ComponentPrimitive) -> u32 {
         ComponentPrimitive::RectSingleRectCutout(_) => 8,
         ComponentPrimitive::RectRoundedRectCutout(_) => 12,
         ComponentPrimitive::RectPolygonCutout(cutout) => 4 + cutout.cutout.point_count as u32,
+        ComponentPrimitive::LobeBridge(_) => 12,
         ComponentPrimitive::Polygon(polygon) => polygon.point_count as u32,
     }
 }
@@ -4156,6 +4171,15 @@ fn ellipse_element(fill: [u8; 4], ellipse: Ellipse) -> String {
     }
 }
 
+fn lobe_bridge_element(fill: [u8; 4], lobe_bridge: LobeBridge) -> String {
+    format!(
+        "<g>{}{}{}</g>",
+        ellipse_element(fill, lobe_bridge.left),
+        rect_element(fill, lobe_bridge.bridge),
+        ellipse_element(fill, lobe_bridge.right),
+    )
+}
+
 fn ellipse_scene_node(node_id: &str, ellipse: Ellipse, parent_group: Option<&str>) -> SceneNode {
     let mut node = if (ellipse.rx - ellipse.ry).abs() <= 0.001 {
         scene_node_with_metadata(
@@ -4179,6 +4203,41 @@ fn ellipse_scene_node(node_id: &str, ellipse: Ellipse, parent_group: Option<&str
             ],
         )
     };
+    if let Some(parent_group) = parent_group {
+        node.parent_group = Some(parent_group.to_owned());
+    }
+    node
+}
+
+fn lobe_bridge_scene_node(
+    node_id: &str,
+    lobe_bridge: LobeBridge,
+    parent_group: Option<&str>,
+) -> SceneNode {
+    let mut node = scene_node_with_metadata(
+        node_id,
+        "compound_shape",
+        [
+            ("compound_shape_kind", serde_json::json!("lobe_bridge")),
+            ("construction", serde_json::json!("lobe_bridge")),
+            ("subshape_count", serde_json::json!(3)),
+            ("left_lobe_cx", serde_json::json!(lobe_bridge.left.cx)),
+            ("left_lobe_cy", serde_json::json!(lobe_bridge.left.cy)),
+            ("left_lobe_rx", serde_json::json!(lobe_bridge.left.rx)),
+            ("left_lobe_ry", serde_json::json!(lobe_bridge.left.ry)),
+            ("right_lobe_cx", serde_json::json!(lobe_bridge.right.cx)),
+            ("right_lobe_cy", serde_json::json!(lobe_bridge.right.cy)),
+            ("right_lobe_rx", serde_json::json!(lobe_bridge.right.rx)),
+            ("right_lobe_ry", serde_json::json!(lobe_bridge.right.ry)),
+            ("bridge_x", serde_json::json!(lobe_bridge.bridge.x)),
+            ("bridge_y", serde_json::json!(lobe_bridge.bridge.y)),
+            ("bridge_width", serde_json::json!(lobe_bridge.bridge.width)),
+            (
+                "bridge_height",
+                serde_json::json!(lobe_bridge.bridge.height),
+            ),
+        ],
+    );
     if let Some(parent_group) = parent_group {
         node.parent_group = Some(parent_group.to_owned());
     }
@@ -6683,6 +6742,10 @@ fn lettering_component_group(
         .iter()
         .filter(|component| matches!(component, ComponentPrimitive::Polygon(_)))
         .count();
+    let lobe_bridge_component_count = components
+        .iter()
+        .filter(|component| matches!(component, ComponentPrimitive::LobeBridge(_)))
+        .count();
     let (baseline_component_count, accent_component_count) =
         lettering_baseline_and_accent_counts(&bounds);
     let diagonal_component_count = components
@@ -6758,6 +6821,16 @@ fn lettering_component_group(
         group.metadata.insert(
             "curved_component_count".to_owned(),
             serde_json::json!(curved_component_count),
+        );
+    }
+    if lobe_bridge_component_count > 0 {
+        group.metadata.insert(
+            "lobe_bridge_component_count".to_owned(),
+            serde_json::json!(lobe_bridge_component_count),
+        );
+        group.metadata.insert(
+            "stroke_contrast_component_count".to_owned(),
+            serde_json::json!(lobe_bridge_component_count),
         );
     }
     group.metadata.insert(
@@ -7465,6 +7538,7 @@ fn row_has_expressive_component(components: &[ComponentPrimitive]) -> bool {
                 | ComponentPrimitive::RectCircleCutout(_)
                 | ComponentPrimitive::RectSingleRectCutout(_)
                 | ComponentPrimitive::RectRoundedRectCutout(_)
+                | ComponentPrimitive::LobeBridge(_)
                 | ComponentPrimitive::Polygon(_)
         )
     })
@@ -7542,6 +7616,7 @@ fn detect_accented_lettering_components(
                 | ComponentPrimitive::RectSingleRectCutout(_)
                 | ComponentPrimitive::RectRoundedRectCutout(_)
                 | ComponentPrimitive::RectPolygonCutout(_)
+                | ComponentPrimitive::LobeBridge(_)
                 | ComponentPrimitive::Polygon(_)
         ) {
             return None;
@@ -7560,10 +7635,11 @@ fn detect_lettering_component_primitive_candidates(
     width: u32,
     height: u32,
 ) -> Option<Vec<ComponentPrimitive>> {
-    let components = mask_components(mask, width, height);
+    let mut components = mask_components(mask, width, height);
     if components.len() < 4 {
         return None;
     }
+    components.sort_by_key(|(rect, _)| (rect.x, rect.y));
 
     let mut primitives = Vec::with_capacity(components.len());
     let mut has_expressive_component = false;
@@ -7589,6 +7665,11 @@ fn detect_lettering_component_primitive_candidates(
         if let Some(polygon) = detect_lettering_polygon_component(&component_mask, width, height) {
             has_expressive_component = true;
             primitives.push(ComponentPrimitive::Polygon(polygon));
+            continue;
+        }
+        if let Some(lobe_bridge) = detect_lobe_bridge_component(&component_mask, width, height) {
+            has_expressive_component = true;
+            primitives.push(ComponentPrimitive::LobeBridge(lobe_bridge));
             continue;
         }
         if let Some(cutout) = detect_rect_with_circle_cutout(&component_mask, width, height) {
@@ -7637,6 +7718,151 @@ fn detect_lettering_polygon_component(
         .or_else(|| detect_simple_polygon(mask, width, height, 6))
         .or_else(|| detect_small_diamond_polygon(mask, width, height))?;
     polygon_primitive_from_points(&points)
+}
+
+fn detect_lobe_bridge_component(mask: &[u8], width: u32, height: u32) -> Option<LobeBridge> {
+    let (bounds, visible) = visible_bounding_rect(mask, width, height)?;
+    if bounds.width < 48 || bounds.height < 24 {
+        return None;
+    }
+    if mask_components(mask, width, height).len() != 1 {
+        return None;
+    }
+
+    let fill_ratio = visible as f64 / f64::from(bounds.width * bounds.height);
+    if !(0.40..=0.82).contains(&fill_ratio) {
+        return None;
+    }
+
+    let column_counts = (bounds.x..(bounds.x + bounds.width))
+        .map(|x| {
+            (
+                x,
+                (bounds.y..(bounds.y + bounds.height))
+                    .filter(|&y| is_on(mask, width, height, x, y))
+                    .count() as u32,
+            )
+        })
+        .collect::<Vec<_>>();
+    let max_column = column_counts
+        .iter()
+        .map(|(_, count)| *count)
+        .max()
+        .unwrap_or_default();
+    if max_column < bounds.height.saturating_mul(7) / 10 {
+        return None;
+    }
+
+    let center_start = bounds.x + bounds.width / 3;
+    let center_end = bounds.x + (bounds.width * 2) / 3;
+    let bridge_min = (f64::from(max_column) * 0.18).ceil() as u32;
+    let bridge_max = (f64::from(max_column) * 0.42).floor() as u32;
+    let bridge_candidates = column_counts
+        .iter()
+        .filter_map(|(x, count)| {
+            (*x >= center_start && *x < center_end && *count >= bridge_min && *count <= bridge_max)
+                .then_some(*x)
+        })
+        .collect::<Vec<_>>();
+    let (bridge_x, bridge_end) = longest_contiguous_run(&bridge_candidates)?;
+    let bridge_width = bridge_end - bridge_x;
+    if bridge_width < 6 || bridge_width > bounds.width / 2 {
+        return None;
+    }
+
+    let bridge_rows = (bounds.y..(bounds.y + bounds.height))
+        .filter(|&y| {
+            let row_visible = (bridge_x..bridge_end)
+                .filter(|&x| is_on(mask, width, height, x, y))
+                .count() as u32;
+            row_visible.saturating_mul(2) >= bridge_width
+        })
+        .collect::<Vec<_>>();
+    let (bridge_y, bridge_bottom) = contiguous_span(&bridge_rows)?;
+    let bridge_height = bridge_bottom - bridge_y;
+    if bridge_height < 6 || bridge_height >= bounds.height.saturating_mul(2) / 3 {
+        return None;
+    }
+
+    let left_width = bridge_x.saturating_sub(bounds.x);
+    let right_width = bounds.x + bounds.width - bridge_end;
+    let min_lobe_width = bounds.height.saturating_mul(45) / 100;
+    if left_width < min_lobe_width || right_width < min_lobe_width {
+        return None;
+    }
+
+    let center_y = f64::from(bounds.y) + f64::from(bounds.height) / 2.0;
+    let lobe_bridge = LobeBridge {
+        bounds,
+        left: Ellipse {
+            cx: f64::from(bounds.x) + f64::from(left_width) / 2.0,
+            cy: center_y,
+            rx: f64::from(left_width) / 2.0,
+            ry: f64::from(bounds.height) / 2.0,
+        },
+        bridge: Rect {
+            x: bridge_x,
+            y: bridge_y,
+            width: bridge_width,
+            height: bridge_height,
+        },
+        right: Ellipse {
+            cx: f64::from(bridge_end) + f64::from(right_width) / 2.0,
+            cy: center_y,
+            rx: f64::from(right_width) / 2.0,
+            ry: f64::from(bounds.height) / 2.0,
+        },
+    };
+
+    lobe_bridge_matches_mask(mask, width, height, lobe_bridge).then_some(lobe_bridge)
+}
+
+fn longest_contiguous_run(values: &[u32]) -> Option<(u32, u32)> {
+    let mut best: Option<(u32, u32)> = None;
+    let mut start = *values.first()?;
+    let mut previous = start;
+    for &value in values.iter().skip(1) {
+        if value == previous + 1 {
+            previous = value;
+            continue;
+        }
+        if best
+            .map(|(best_start, best_end)| previous + 1 - start > best_end - best_start)
+            .unwrap_or(true)
+        {
+            best = Some((start, previous + 1));
+        }
+        start = value;
+        previous = value;
+    }
+    if best
+        .map(|(best_start, best_end)| previous + 1 - start > best_end - best_start)
+        .unwrap_or(true)
+    {
+        best = Some((start, previous + 1));
+    }
+    best
+}
+
+fn lobe_bridge_matches_mask(mask: &[u8], width: u32, height: u32, lobe_bridge: LobeBridge) -> bool {
+    let mut mismatches = 0_u64;
+    let mut union = 0_u64;
+    for y in lobe_bridge.bounds.y..(lobe_bridge.bounds.y + lobe_bridge.bounds.height) {
+        for x in lobe_bridge.bounds.x..(lobe_bridge.bounds.x + lobe_bridge.bounds.width) {
+            let actual = is_on(mask, width, height, x, y);
+            let expected = point_inside_ellipse(x, y, lobe_bridge.left, 0.08)
+                || point_in_rect(x, y, lobe_bridge.bridge)
+                || point_inside_ellipse(x, y, lobe_bridge.right, 0.08);
+            if actual || expected {
+                union += 1;
+            }
+            if actual != expected {
+                mismatches += 1;
+            }
+        }
+    }
+
+    union > 0 && mismatches as f64 / union as f64 <= 0.13
 }
 
 fn detect_small_diamond_polygon(mask: &[u8], width: u32, height: u32) -> Option<Vec<Point>> {
@@ -7831,7 +8057,7 @@ fn detect_solid_axis_aligned_rounded_rect(
 
     let mismatch_ratio = mismatches as f64 / union as f64;
     let fill_ratio = visible as f64 / (f64::from(rect.width) * f64::from(rect.height));
-    if mismatch_ratio <= 0.035 && fill_ratio >= 0.85 {
+    if mismatch_ratio <= 0.04 && fill_ratio >= 0.85 {
         Some(rounded_rect)
     } else {
         None
@@ -11592,6 +11818,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn editable_color_segments_recover_lobe_bridge_wordmark_fixture_512() {
+        let image = image::open(
+            "../../fixtures/golden/logotype-mira-salon-lobe-bridge-wordmark/input-512.png",
+        )
+        .unwrap()
+        .to_rgba8();
+        let width = image.width();
+        let height = image.height();
+        let raw = image.as_raw();
+        let seed = [124, 45, 18, 255];
+        let mask = color_family_mask(raw, seed, 0);
+        let components = detect_lettering_component_primitive_candidates(&mask, width, height)
+            .expect("512px lobe-bridge fixture should recover editable components");
+
+        assert_eq!(components.len(), 5);
+        assert!(matches!(components[1], ComponentPrimitive::LobeBridge(_)));
+
+        let vectorization = color_segment_editable_from_rgba(raw, width, height, 0, None);
+
+        assert_eq!(vectorization.path_count, 5);
+        assert_eq!(vectorization.node_count, 28);
+        let lettering_group = vectorization
+            .scene_graph
+            .groups
+            .iter()
+            .find(|group| group.metadata["relationship"] == "lettering_like_group")
+            .unwrap();
+        assert_eq!(
+            lettering_group.metadata["lettering_group_kind"],
+            "mixed_component_logotype"
+        );
+        assert_eq!(lettering_group.metadata["lobe_bridge_component_count"], 1);
+        assert_eq!(
+            lettering_group.metadata["stroke_contrast_component_count"],
+            1
+        );
+    }
+
+    #[test]
     fn traces_rectangle_mask_as_single_path() {
         let mask = vec![255, 255, 255, 255, 255, 255];
         let paths = trace_mask_to_svg_paths(&mask, 3, 2);
@@ -12984,6 +13249,120 @@ mod tests {
         assert_eq!(lettering_group.metadata["gap_count"], 4);
         assert_eq!(lettering_group.metadata["gap_variation_count"], 4);
         assert_eq!(lettering_group.metadata["nonuniform_spacing"], true);
+        assert_eq!(
+            lettering_group.metadata["ocr_text"],
+            serde_json::Value::Null
+        );
+    }
+
+    #[test]
+    fn editable_color_segments_recover_lobe_bridge_wordmark_group() {
+        let width = 224;
+        let height = 72;
+        let first_round = RoundedRect {
+            rect: Rect {
+                x: 10,
+                y: 14,
+                width: 12,
+                height: 44,
+            },
+            rx: 6.0,
+            ry: 6.0,
+        };
+        let left_lobe = Ellipse {
+            cx: 54.0,
+            cy: 39.0,
+            rx: 14.0,
+            ry: 22.0,
+        };
+        let bridge = Rect {
+            x: 68,
+            y: 32,
+            width: 10,
+            height: 14,
+        };
+        let right_lobe = Ellipse {
+            cx: 92.0,
+            cy: 39.0,
+            rx: 14.0,
+            ry: 22.0,
+        };
+        let taper = vec![
+            Point { x: 124, y: 58 },
+            Point { x: 134, y: 18 },
+            Point { x: 148, y: 18 },
+            Point { x: 160, y: 58 },
+        ];
+        let oval = Ellipse {
+            cx: 178.0,
+            cy: 39.0,
+            rx: 9.0,
+            ry: 19.0,
+        };
+        let terminal = RoundedRect {
+            rect: Rect {
+                x: 202,
+                y: 22,
+                width: 14,
+                height: 36,
+            },
+            rx: 7.0,
+            ry: 7.0,
+        };
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let px = f64::from(x) + 0.5;
+                let py = f64::from(y) + 0.5;
+                if point_inside_rounded_rect(x, y, first_round, 0.0)
+                    || point_inside_ellipse(x, y, left_lobe, 0.0)
+                    || point_in_rect(x, y, bridge)
+                    || point_inside_ellipse(x, y, right_lobe, 0.0)
+                    || point_inside_polygon(px, py, &taper)
+                    || point_inside_ellipse(x, y, oval, 0.0)
+                    || point_inside_rounded_rect(x, y, terminal, 0.0)
+                {
+                    raw.extend_from_slice(&[124, 45, 18, 255]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+
+        let mask = raw
+            .chunks_exact(4)
+            .map(|pixel| if pixel[3] > 0 { 255 } else { 0 })
+            .collect::<Vec<_>>();
+        let components = detect_lettering_component_primitives(&mask, width, height).unwrap();
+        assert_eq!(components.len(), 5);
+        assert!(matches!(components[0], ComponentPrimitive::RoundedRect(_)));
+        assert!(matches!(components[1], ComponentPrimitive::LobeBridge(_)));
+        assert!(matches!(components[2], ComponentPrimitive::Polygon(_)));
+        assert!(matches!(components[3], ComponentPrimitive::Ellipse(_)));
+        assert!(matches!(components[4], ComponentPrimitive::RoundedRect(_)));
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0, None);
+
+        assert_eq!(vectorization.path_count, 5);
+        assert_eq!(vectorization.node_count, 28);
+        let lettering_group = vectorization
+            .scene_graph
+            .groups
+            .iter()
+            .find(|group| group.metadata["relationship"] == "lettering_like_group")
+            .unwrap();
+        assert_eq!(
+            lettering_group.metadata["lettering_group_kind"],
+            "mixed_component_logotype"
+        );
+        assert_eq!(lettering_group.metadata["glyph_component_count"], 5);
+        assert_eq!(lettering_group.metadata["counter_count"], 0);
+        assert_eq!(lettering_group.metadata["polygon_component_count"], 1);
+        assert_eq!(lettering_group.metadata["lobe_bridge_component_count"], 1);
+        assert_eq!(
+            lettering_group.metadata["stroke_contrast_component_count"],
+            1
+        );
         assert_eq!(
             lettering_group.metadata["ocr_text"],
             serde_json::Value::Null
