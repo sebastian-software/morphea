@@ -32,7 +32,7 @@ Status: Validated
 
 ## Follow-Up Boundary
 
-The next M5 work should add a different failure mode: polygonal accent markers,
-harder counters, less template-like spacing, generated fictional logo batches,
-or broader typographic variation. Repeating another dot-accent wordmark is not
-enough to promote another done slice.
+The next M5 work should add a different failure mode: harder counters, less
+template-like spacing, generated fictional logo batches, or broader typographic
+variation. Repeating another dot-accent wordmark is not enough to promote
+another done slice.

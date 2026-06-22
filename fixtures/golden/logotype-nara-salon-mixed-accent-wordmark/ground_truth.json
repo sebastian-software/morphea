@@ -1,0 +1,92 @@
+{
+  "schema_version": "1.0.0",
+  "fixture_id": "logotype-nara-salon-mixed-accent-wordmark",
+  "viewport": {
+    "width": 512,
+    "height": 512
+  },
+  "palette": [
+    "#7e2d12"
+  ],
+  "shapes": [
+    {
+      "shape_id": "shape_000",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#7e2d12",
+      "visible_mask": "masks/visible_shape_000.png"
+    },
+    {
+      "shape_id": "shape_001",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#7e2d12",
+      "visible_mask": "masks/visible_shape_001.png"
+    },
+    {
+      "shape_id": "shape_002",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#7e2d12",
+      "visible_mask": "masks/visible_shape_002.png"
+    },
+    {
+      "shape_id": "shape_003",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#7e2d12",
+      "visible_mask": "masks/visible_shape_003.png"
+    },
+    {
+      "shape_id": "shape_004",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#7e2d12",
+      "visible_mask": "masks/visible_shape_004.png"
+    },
+    {
+      "shape_id": "shape_005",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#7e2d12",
+      "visible_mask": "masks/visible_shape_005.png"
+    },
+    {
+      "shape_id": "shape_006",
+      "kind": "rectangle",
+      "expected_strategy": "primitive-rectangle",
+      "params": {},
+      "fill": "#7e2d12",
+      "visible_mask": "masks/visible_shape_006.png"
+    }
+  ],
+  "groups": [
+    {
+      "group_id": "group_000",
+      "children": [
+        "shape_000",
+        "shape_001",
+        "shape_002",
+        "shape_003",
+        "shape_004",
+        "shape_005",
+        "shape_006"
+      ],
+      "kind": "lettering_like_group",
+      "metadata": {
+        "expected_lettering_group_kind": "mixed_component_logotype"
+      }
+    }
+  ],
+  "topology": {
+    "connected_components": 7,
+    "holes": 1
+  },
+  "metadata": {}
+}

@@ -6818,12 +6818,13 @@ fn detect_accented_lettering_components(
     }
 
     let baseline_box = rects_bounding_box(&baseline_bounds)?;
+    let max_accent_height = baseline_box.height.saturating_mul(2) / 5;
     for accent in &accent_components {
         let rect = accent.bounds();
         if rect.y + rect.height >= baseline_box.y {
             return None;
         }
-        if rect.height > baseline_box.height / 3 || rect.width > baseline_box.height / 2 {
+        if rect.height > max_accent_height || rect.width > baseline_box.height / 2 {
             return None;
         }
         let center_x = rect.x + rect.width / 2;
@@ -6912,8 +6913,41 @@ fn detect_lettering_polygon_component(
         .or_else(|| detect_upright_pentagon(mask, width, height))
         .or_else(|| detect_upright_hexagon(mask, width, height))
         .or_else(|| detect_upright_star(mask, width, height))
-        .or_else(|| detect_simple_polygon(mask, width, height, 6))?;
+        .or_else(|| detect_simple_polygon(mask, width, height, 6))
+        .or_else(|| detect_small_diamond_polygon(mask, width, height))?;
     polygon_primitive_from_points(&points)
+}
+
+fn detect_small_diamond_polygon(mask: &[u8], width: u32, height: u32) -> Option<Vec<Point>> {
+    let (rect, visible) = visible_bounding_rect(mask, width, height)?;
+    if rect.width < 6 || rect.height < 6 || rect.width > 32 || rect.height > 32 {
+        return None;
+    }
+
+    let aspect = f64::from(rect.width) / f64::from(rect.height);
+    let fill_ratio = visible as f64 / (f64::from(rect.width) * f64::from(rect.height));
+    if !(0.65..=1.45).contains(&aspect) || !(0.35..=0.68).contains(&fill_ratio) {
+        return None;
+    }
+
+    let left = f64::from(rect.x);
+    let top = f64::from(rect.y);
+    let right = f64::from(rect.x + rect.width - 1);
+    let bottom = f64::from(rect.y + rect.height - 1);
+    let center_x = (left + right) / 2.0;
+    let center_y = (top + bottom) / 2.0;
+    let points = vec![
+        point_from_f64(center_x, top),
+        point_from_f64(right, center_y),
+        point_from_f64(center_x, bottom),
+        point_from_f64(left, center_y),
+    ];
+
+    if polygon_matches_mask(mask, width, height, &points, 0.75, 0.08) {
+        Some(points)
+    } else {
+        None
+    }
 }
 
 fn polygon_primitive_from_points(points: &[Point]) -> Option<PolygonPrimitive> {
@@ -11777,6 +11811,118 @@ mod tests {
         assert_eq!(lettering_group.metadata["accent_component_count"], 2);
         assert_eq!(lettering_group.metadata["accented_baseline_group"], true);
         assert_eq!(lettering_group.metadata["counter_count"], 1);
+        assert_eq!(
+            lettering_group.metadata["ocr_text"],
+            serde_json::Value::Null
+        );
+    }
+
+    #[test]
+    fn editable_color_segments_recover_mixed_polygon_accent_wordmark_group() {
+        let width = 176;
+        let height = 80;
+        let first_round = RoundedRect {
+            rect: Rect {
+                x: 10,
+                y: 24,
+                width: 12,
+                height: 42,
+            },
+            rx: 6.0,
+            ry: 6.0,
+        };
+        let counter = RectCircleCutout {
+            rect: Rect {
+                x: 34,
+                y: 30,
+                width: 24,
+                height: 36,
+            },
+            circle: Ellipse {
+                cx: 46.0,
+                cy: 48.0,
+                rx: 6.0,
+                ry: 6.0,
+            },
+        };
+        let taper = vec![
+            Point { x: 70, y: 66 },
+            Point { x: 80, y: 30 },
+            Point { x: 94, y: 30 },
+            Point { x: 102, y: 66 },
+        ];
+        let oval = Ellipse {
+            cx: 124.0,
+            cy: 48.0,
+            rx: 9.0,
+            ry: 18.0,
+        };
+        let terminal = RoundedRect {
+            rect: Rect {
+                x: 148,
+                y: 28,
+                width: 16,
+                height: 38,
+            },
+            rx: 8.0,
+            ry: 8.0,
+        };
+        let dot_accent = Ellipse {
+            cx: 46.0,
+            cy: 15.0,
+            rx: 5.0,
+            ry: 5.0,
+        };
+        let diamond_accent = vec![
+            Point { x: 146, y: 15 },
+            Point { x: 153, y: 8 },
+            Point { x: 160, y: 15 },
+            Point { x: 153, y: 22 },
+        ];
+        let mut raw = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let px = f64::from(x) + 0.5;
+                let py = f64::from(y) + 0.5;
+                let inside_counter = x >= counter.rect.x
+                    && y >= counter.rect.y
+                    && x < counter.rect.x + counter.rect.width
+                    && y < counter.rect.y + counter.rect.height
+                    && !point_inside_ellipse(x, y, counter.circle, 0.0);
+                if point_inside_rounded_rect(x, y, first_round, 0.0)
+                    || inside_counter
+                    || point_inside_polygon(px, py, &taper)
+                    || point_inside_ellipse(x, y, oval, 0.0)
+                    || point_inside_rounded_rect(x, y, terminal, 0.0)
+                    || point_inside_ellipse(x, y, dot_accent, 0.0)
+                    || point_inside_polygon(px, py, &diamond_accent)
+                {
+                    raw.extend_from_slice(&[126, 45, 18, 255]);
+                } else {
+                    raw.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+
+        let vectorization = color_segment_editable_from_rgba(&raw, width, height, 0);
+
+        assert_eq!(vectorization.path_count, 7);
+        let lettering_group = vectorization
+            .scene_graph
+            .groups
+            .iter()
+            .find(|group| group.metadata["relationship"] == "lettering_like_group")
+            .unwrap();
+        assert_eq!(
+            lettering_group.metadata["lettering_group_kind"],
+            "mixed_component_logotype"
+        );
+        assert_eq!(lettering_group.metadata["glyph_component_count"], 7);
+        assert_eq!(lettering_group.metadata["baseline_component_count"], 5);
+        assert_eq!(lettering_group.metadata["accent_component_count"], 2);
+        assert_eq!(lettering_group.metadata["accented_baseline_group"], true);
+        assert_eq!(lettering_group.metadata["counter_count"], 1);
+        assert_eq!(lettering_group.metadata["polygon_component_count"], 3);
         assert_eq!(
             lettering_group.metadata["ocr_text"],
             serde_json::Value::Null

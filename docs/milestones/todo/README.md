@@ -40,6 +40,8 @@ The current multicolor icon/wordmark slice is done and tracked in
 current accent wordmark slice is done and tracked in
 [M5 Accent Wordmark](../done/m5-accent-wordmark.md), and the current
 multi-accent wordmark slice is tracked in
-[M5 Multi-Accent Wordmark](../done/m5-multi-accent-wordmark.md). Further M5
+[M5 Multi-Accent Wordmark](../done/m5-multi-accent-wordmark.md). The current
+mixed-accent wordmark slice is tracked in
+[M5 Mixed-Accent Wordmark](../done/m5-mixed-accent-wordmark.md). Further M5
 work should introduce genuinely new variation rather than repeating those
 cases.

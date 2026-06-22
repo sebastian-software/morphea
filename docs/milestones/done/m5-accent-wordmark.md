@@ -28,6 +28,6 @@ Status: Validated
 ## Follow-Up Boundary
 
 The next M5 work should add a different failure mode: generated fictional logo
-batches, harder counters, less template-like spacing, polygonal accent markers,
-or broader typographic variation. Repeating one small above-baseline marker is
-not enough to promote another done slice.
+batches, harder counters, less template-like spacing, or broader typographic
+variation. Repeating one small above-baseline marker is not enough to promote
+another done slice.
