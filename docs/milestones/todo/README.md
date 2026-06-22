@@ -10,7 +10,7 @@ bars remain in [Implementation Milestones](../../implementation-milestones.md).
 
 | Priority | Area | Document | Next decision or slice |
 | --- | --- | --- | --- |
-| 1 | M5 | [Logotype Variation](m5-logotype-variation.md) | Improve the remaining generated-logo icon/wordmark misses, then add materially different fictional/generated wordmark variation while keeping OCR and font claims out of scope. |
+| 1 | M5 | [Logotype Variation](m5-logotype-variation.md) | Add materially different fictional/generated wordmark variation while keeping OCR and font claims out of scope. |
 | 2 | M1 | [Qualitative Samples](m1-qualitative-samples.md) | Decide approved provenance format before adding real-world or licensed samples. |
 | 3 | M4 | [Layer Policy Depth](m4-layer-policy-depth.md) | Add only materially new amodal, latent-gap, same-color, or layer-order evidence. |
 | 4 | M7 | [Materials and Product Expansion](m7-materials-product-expansion.md) | Expand materials/product reports without creating a parallel unchecked report path. |
@@ -19,9 +19,8 @@ bars remain in [Implementation Milestones](../../implementation-milestones.md).
 
 ## Near-Term Priority
 
-1. M5: improve the remaining generated-logo icon/wordmark misses and broaden
-   synthetic wordmark/logotype variation while staying fully deterministic and
-   green.
+1. M5: broaden synthetic wordmark/logotype variation while staying fully
+   deterministic and green.
 2. M1: curate approved qualitative samples only when source/license/permission
    metadata is explicit.
 3. M4/M7: add depth only where a new evidence family is materially different

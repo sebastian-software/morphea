@@ -24,7 +24,7 @@ Status: Seeded
 - Degradation and generated-logo smoke gates, including the current 8k
   generated-logo node budget.
 - Generated-logo `structure_summary`, currently exposing 0 path-only cases,
-  10 logo path-segment groups, and 7 generated icon/lettering candidate cases.
+  10 logo path-segment groups, and 10 generated icon/lettering candidate cases.
 - Material fixture gates where reconstruction is intentionally supported.
 - Stable machine-readable `batch_report.json` artifacts.
 

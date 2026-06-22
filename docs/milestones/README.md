@@ -28,7 +28,7 @@ evidence stays in [Implementation Progress](../implementation-progress.md).
 | Done | M7 | Degradation fixtures, generated-logo robustness and efficiency smoke, narrow material handling, deterministic mode, and review reports. |
 | Todo | M1 | Curated qualitative samples with explicit source/license/permission provenance. |
 | Todo | M4 | Deeper layer policies, amodal breadth, latent gaps, and blocking same-color export decisions. |
-| Todo | M5 | Improve the remaining generated-logo icon/wordmark misses and broaden synthetic wordmark/logotype variation before any OCR or live-text claims. |
+| Todo | M5 | Broaden synthetic wordmark/logotype variation beyond the current generated-logo corpus before any OCR or live-text claims. |
 | Todo | M6 | Real proposal providers only after rejection/ablation gates are strong enough. |
 | Todo | M7 | Broader material reconstruction and product-surface expansion without forking smoke reports. |
 

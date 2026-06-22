@@ -32,4 +32,4 @@ This reduces path-only generated-logo output to grouped color-family path
 segments. This slice did not classify those segments as icon groups or
 lettering-like groups; the later
 [Generated-Logo Icon and Wordmark Candidates](m5-generated-logo-icon-wordmark-candidates.md)
-slice adds conservative candidates for 7 of the 10 generated-logo cases.
+slice adds conservative candidates for all 10 generated-logo cases.

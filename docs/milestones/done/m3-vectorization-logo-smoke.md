@@ -21,7 +21,7 @@ Status: Implemented seed
 - Logo-normalized generic color-family path nodes are grouped as
   `logo_path_segments` instead of remaining completely path-only.
 - Later M5 logo-layout candidate grouping emits conservative generated-logo
-  `icon_group` and `lettering_like_group` candidates for 7 of 10 cases.
+  `icon_group` and `lettering_like_group` candidates for all 10 cases.
 
 ## Current Generated-Logo Gate
 
@@ -30,8 +30,8 @@ PNGs with normalized render, edge, path-count, node-count, and compatibility
 gates. The current default node-count gate is `8000`; the latest validated run
 observed a maximum of `7876` nodes and `13` paths. The current structure
 summary shows 0 path-only cases, 10 `logo_path_segments` cases, 4 cases with
-primitive/group structure, and 7 cases with generated-logo icon plus lettering
-candidate groups.
+primitive/group structure, and 10 cases with generated-logo icon plus
+lettering candidate groups.
 
 ## Still Not Claimed
 

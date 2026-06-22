@@ -20,9 +20,9 @@ Status: Open near-term work
   primitive geometry.
 - Use the generated-logo `structure_summary` as the near-term diagnostic:
   current logo smoke has 0 path-only cases, 10 `logo_path_segments` cases, and
-  7 generated icon/lettering candidate cases. The next recognition slice should
-  focus on the remaining 3 generated-logo misses before adding more input
-  volume.
+  10 generated icon/lettering candidate cases. The next recognition slice should
+  add materially new generated or authored variation rather than more of the
+  same input volume.
 
 ## Candidate Slices
 
@@ -39,8 +39,9 @@ Status: Open near-term work
   trades, and salon corpus reveals a concrete gap or a new visual family needs
   coverage.
 - Prefer improving recognition on the current generated corpus before adding
-  another generated corpus; the current gap is the remaining 3/10 conservative
-  icon/lettering misses and stronger wordmark variation, not input volume.
+  another generated corpus; the current 10-logo generated corpus is fully
+  covered by conservative icon/lettering candidates, so the remaining gap is
+  stronger wordmark variation rather than input volume.
 - Add further icon/wordmark separation only when it introduces a new failure
   mode beyond the current segmented, mixed, counter-rich, multicolor, and
   curved-wordmark icon cases.

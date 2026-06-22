@@ -20,7 +20,7 @@ the state-sorted companion to the long-form
 | M3/M7 | [Generated-Logo Path Segment Grouping](m3-logo-path-segment-grouping.md) | Logo-normalized generic color-family paths are grouped as `logo_path_segments`, reducing path-only generated-logo cases to zero. |
 | M4 | [Topology and Layer Seeds](m4-topology-layer-seeds.md) | Topology, cutout, occlusion, same-color, export-equivalence, and layer-order seed cases are gated. |
 | M5 | [Strokes, Repetition, and Lettering Seeds](m5-lettering-logotype-seeds.md) | Stroke, repetition, pseudo-lettering, icon/wordmark, curved, mixed, slanted, tapered, mixed icon-wordmark, counter-rich icon-wordmark, multicolor icon-wordmark, icon curved-wordmark, multicolor wordmark, tricolor wordmark, accent wordmark, multi-accent wordmark, mixed-accent wordmark, contrast wordmark, variable-spacing wordmark, rounded-counter wordmark, slot-counter wordmark, and stacked wordmark groups are seeded. |
-| M5 | [Generated-Logo Icon and Wordmark Candidates](m5-generated-logo-icon-wordmark-candidates.md) | Seven generated-logo smoke cases now emit conservative `icon_group` and `lettering_like_group` candidates from logo layout contours. |
+| M5 | [Generated-Logo Icon and Wordmark Candidates](m5-generated-logo-icon-wordmark-candidates.md) | All 10 generated-logo smoke cases now emit conservative `icon_group` and `lettering_like_group` candidates from logo layout contours. |
 | M5 | [Slot-Counter Wordmark](m5-slot-counter-wordmark.md) | The latest synthetic logotype slice validates two line-like counters inside one editable mixed-component wordmark group. |
 | M5 | [Icon Curved Wordmark](m5-icon-curved-wordmark.md) | A synthetic logo slice validates icon separation with a curved editable wordmark group. |
 | M5 | [Tricolor Wordmark](m5-tricolor-wordmark.md) | A synthetic logotype slice validates three editable mixed-component wordmark color groups. |
@@ -43,7 +43,7 @@ the small standalone record.
 - Logo-normalized contour path nodes now carry segment bounds.
 - The current 10-logo corpus has `path_only_case_count = 0`.
 - All 10 generated-logo cases now have `logo_path_segments`.
-- 7 of 10 generated-logo cases now have both `icon_group` and
+- All 10 generated-logo cases now have both `icon_group` and
   `lettering_like_group` candidates with `ocr_text: null`.
 
 ## Promotion Rule
