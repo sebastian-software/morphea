@@ -17,6 +17,9 @@ Status: Seeded
   independent mixed-component wordmark color groups.
 - Multicolor wordmark separation into two independent mixed-component
   `lettering_like_group`s, each preserving editable primitive geometry.
+- Tricolor wordmark separation into three independent mixed-component
+  `lettering_like_group`s, each preserving editable primitive geometry and
+  nonuniform spacing metadata.
 - Accent wordmark grouping with small above-baseline accent markers preserved
   inside the editable mixed-component `lettering_like_group`.
 - Multi-accent wordmark grouping with two separate above-baseline dot markers
@@ -43,10 +46,10 @@ Status: Seeded
 
 ## Current Synthetic Logo Corpus
 
-Nineteen synthetic logo/logotype Golden fixtures are gated: two segment
-logotypes, five icon/wordmark logos, one multicolor wordmark, one contrast
-wordmark, one variable-spacing wordmark, one rounded-counter wordmark, one
-stacked wordmark, one accent wordmark, one multi-accent wordmark, one
+Twenty synthetic logo/logotype Golden fixtures are gated: two segment logotypes,
+five icon/wordmark logos, one multicolor wordmark, one tricolor wordmark, one
+contrast wordmark, one variable-spacing wordmark, one rounded-counter wordmark,
+one stacked wordmark, one accent wordmark, one multi-accent wordmark, one
 mixed-accent wordmark, one curved wordmark, one mixed-component wordmark, one
 slanted wordmark, and one tapered wordmark.
 

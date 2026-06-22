@@ -7,13 +7,14 @@ Status: Open near-term work
 
 - Continue beyond segmented, curved-component, mixed-component, slanted,
   tapered, counter-rich icon/wordmark, multicolor icon/wordmark, multicolor
-  wordmark, accent wordmark, multi-accent wordmark, mixed-accent wordmark,
-  contrast wordmark, variable-spacing wordmark, rounded-counter wordmark, and
-  stacked wordmark logotypes toward broader synthetic wordmark variation.
+  wordmark, tricolor wordmark, accent wordmark, multi-accent wordmark,
+  mixed-accent wordmark, contrast wordmark, variable-spacing wordmark,
+  rounded-counter wordmark, and stacked wordmark logotypes toward broader
+  synthetic wordmark variation.
 - Add generated or authored fictional wordmark fixtures with broader
   stroke-contrast-like glyph geometry, materially different counters,
-  additional curved/tapered components, icon/wordmark separation, and
-  multi-color mixed-component marks.
+  additional curved/tapered components, icon/wordmark separation, and generated
+  fictional logo batches.
 - Gate recovery as `lettering_like_group` or wordmark grouping while preserving
   primitive geometry.
 
@@ -24,7 +25,7 @@ Status: Open near-term work
   variable-spacing, rounded-counter, and stacked wordmark seeds.
 - Add broader multicolor wordmark variants only when they introduce a new
   primitive-family, icon separation, or spacing failure mode beyond the current
-  multicolor icon/wordmark seed.
+  multicolor icon/wordmark, multicolor wordmark, and tricolor wordmark seeds.
 - Add accent/dot wordmark variants only when they introduce a materially new
   marker shape, placement, or grouping failure mode beyond the current single-,
   multi-, and mixed-accent seeds.

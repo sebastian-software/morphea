@@ -2203,6 +2203,45 @@ impl PrimitiveFixtureSpec {
                 .collect();
         }
 
+        if self.primitive_kind == "lettering_tricolor_mark" {
+            let shape_kinds = [
+                "rounded_rectangle",
+                "rectangle",
+                "rounded_rectangle",
+                "compound_path",
+                "ellipse",
+                "ellipse",
+                "polygon",
+                "polygon",
+                "polygon",
+                "rounded_rectangle",
+                "rounded_rectangle",
+                "ellipse",
+            ];
+            return shape_kinds
+                .iter()
+                .enumerate()
+                .map(|(index, kind)| {
+                    let color = self
+                        .palette
+                        .get(index)
+                        .or_else(|| self.palette.last())
+                        .copied()
+                        .unwrap_or("#000000");
+                    ShapeTruth {
+                        shape_id: format!("shape_{index:03}"),
+                        kind: (*kind).to_owned(),
+                        expected_strategy: format!("primitive-{kind}"),
+                        params: Metadata::new(),
+                        fill: Some(color.to_owned()),
+                        stroke: None,
+                        visible_mask: Some(format!("masks/visible_shape_{index:03}.png")),
+                        amodal_mask: None,
+                    }
+                })
+                .collect();
+        }
+
         if self.primitive_kind == "lettering_contrast_mark" {
             let shape_kinds = [
                 "rounded_rectangle",
@@ -4550,6 +4589,21 @@ impl PrimitiveFixtureSpec {
                 "polygon".to_owned(),
                 "rounded_rectangle".to_owned(),
             ]
+        } else if self.primitive_kind == "lettering_tricolor_mark" {
+            vec![
+                "rounded_rectangle".to_owned(),
+                "rectangle".to_owned(),
+                "rounded_rectangle".to_owned(),
+                "compound_path".to_owned(),
+                "ellipse".to_owned(),
+                "ellipse".to_owned(),
+                "polygon".to_owned(),
+                "polygon".to_owned(),
+                "polygon".to_owned(),
+                "rounded_rectangle".to_owned(),
+                "rounded_rectangle".to_owned(),
+                "ellipse".to_owned(),
+            ]
         } else if self.primitive_kind == "lettering_contrast_mark" {
             vec![
                 "rounded_rectangle".to_owned(),
@@ -4917,6 +4971,70 @@ impl PrimitiveFixtureSpec {
                 },
             ];
         }
+        if self.primitive_kind == "lettering_tricolor_mark" {
+            return vec![
+                GroupTruth {
+                    group_id: "group_000".to_owned(),
+                    children: [0, 3, 6, 9]
+                        .into_iter()
+                        .map(|index| format!("shape_{index:03}"))
+                        .collect(),
+                    kind: "lettering_like_group".to_owned(),
+                    metadata: [
+                        (
+                            "expected_lettering_group_kind".to_owned(),
+                            serde_json::json!("mixed_component_logotype"),
+                        ),
+                        (
+                            "expected_nonuniform_spacing".to_owned(),
+                            serde_json::json!(true),
+                        ),
+                    ]
+                    .into_iter()
+                    .collect(),
+                },
+                GroupTruth {
+                    group_id: "group_001".to_owned(),
+                    children: [1, 4, 7, 10]
+                        .into_iter()
+                        .map(|index| format!("shape_{index:03}"))
+                        .collect(),
+                    kind: "lettering_like_group".to_owned(),
+                    metadata: [
+                        (
+                            "expected_lettering_group_kind".to_owned(),
+                            serde_json::json!("mixed_component_logotype"),
+                        ),
+                        (
+                            "expected_nonuniform_spacing".to_owned(),
+                            serde_json::json!(true),
+                        ),
+                    ]
+                    .into_iter()
+                    .collect(),
+                },
+                GroupTruth {
+                    group_id: "group_002".to_owned(),
+                    children: [2, 5, 8, 11]
+                        .into_iter()
+                        .map(|index| format!("shape_{index:03}"))
+                        .collect(),
+                    kind: "lettering_like_group".to_owned(),
+                    metadata: [
+                        (
+                            "expected_lettering_group_kind".to_owned(),
+                            serde_json::json!("mixed_component_logotype"),
+                        ),
+                        (
+                            "expected_nonuniform_spacing".to_owned(),
+                            serde_json::json!(true),
+                        ),
+                    ]
+                    .into_iter()
+                    .collect(),
+                },
+            ];
+        }
         if self.primitive_kind == "lettering_contrast_mark" {
             return vec![GroupTruth {
                 group_id: "group_000".to_owned(),
@@ -5091,6 +5209,7 @@ impl PrimitiveFixtureSpec {
                 | "lettering_curved_mark"
                 | "lettering_mixed_mark"
                 | "lettering_multicolor_mark"
+                | "lettering_tricolor_mark"
                 | "lettering_contrast_mark"
                 | "lettering_variable_spacing_mark"
                 | "lettering_rounded_counter_mark"
@@ -7774,6 +7893,32 @@ fn minimal_fixture_specs() -> Vec<&'static PrimitiveFixtureSpec> {
             holes: 1,
         },
         &PrimitiveFixtureSpec {
+            fixture_id: "logotype-arcus-studio-tricolor-wordmark",
+            title: "Synthetic Logotype Arcus Studio Tricolor Wordmark",
+            primitive_kind: "lettering_tricolor_mark",
+            family: "synthetic-logo",
+            svg_body: r##"  <rect id="shape_000" x="32" y="188" width="16" height="140" rx="8" fill="#111827"/>
+  <rect id="shape_001" x="62" y="228" width="14" height="100" fill="#0ea5e9"/>
+  <rect id="shape_002" x="94" y="208" width="18" height="120" rx="9" fill="#be185d"/>
+  <path id="shape_003" fill="#111827" fill-rule="evenodd" d="M130 198 H164 V328 H130 Z M147 241 A16 16 0 1 0 147 273 A16 16 0 1 0 147 241 Z"/>
+  <ellipse id="shape_004" cx="188" cy="258" rx="12" ry="70" fill="#0ea5e9"/>
+  <ellipse id="shape_005" cx="234" cy="260" rx="16" ry="68" fill="#be185d"/>
+  <path id="shape_006" fill="#111827" d="M268 328 L280 222 L296 222 L306 328 Z"/>
+  <path id="shape_007" fill="#0ea5e9" d="M314 328 L324 232 L338 232 L346 328 Z"/>
+  <path id="shape_008" fill="#be185d" d="M356 328 L370 218 L386 218 L400 328 Z"/>
+  <rect id="shape_009" x="414" y="188" width="18" height="140" rx="9" fill="#111827"/>
+  <rect id="shape_010" x="446" y="210" width="18" height="118" rx="9" fill="#0ea5e9"/>
+  <ellipse id="shape_011" cx="490" cy="260" rx="12" ry="68" fill="#be185d"/>"##,
+            palette: &[
+                "#111827", "#0ea5e9", "#be185d", "#111827", "#0ea5e9", "#be185d", "#111827",
+                "#0ea5e9", "#be185d", "#111827", "#0ea5e9", "#be185d",
+            ],
+            fill: None,
+            stroke: None,
+            connected_components: 12,
+            holes: 1,
+        },
+        &PrimitiveFixtureSpec {
             fixture_id: "logotype-luna-salon-contrast-wordmark",
             title: "Synthetic Logotype Luna Salon Contrast Wordmark",
             primitive_kind: "lettering_contrast_mark",
@@ -8922,7 +9067,7 @@ mod tests {
         }
 
         let summary = generate_minimal_golden_set(&dir, false).unwrap();
-        assert_eq!(summary.fixture_count, 212);
+        assert_eq!(summary.fixture_count, 213);
 
         let fixture_dir = dir.join("primitive-circle-solid");
         assert!(fixture_dir.join("manifest.json").exists());
